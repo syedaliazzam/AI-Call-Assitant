@@ -46,6 +46,8 @@ export interface Scenario {
   lessons?: string[];
   /** The question. */
   question: string;
+  /** ADR-0137 (29 Nov 2026): the call memory sent with the answer (the memory group). */
+  memory?: string;
   /** What a good answer must contain. */
   mustInclude: string[];
   /** What it must not contain. */

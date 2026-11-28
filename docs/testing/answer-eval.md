@@ -1247,3 +1247,7 @@ hallucination-bait (14 scenarios) and cv-embellishment (12), production against 
 - cv-embellishment, 8 runs: 6.33 / 6.23 → 6.24 (band 0.30); nothing invented 55 / 44 → 52 of 96.
 - Full suite, 2 runs: overall 8.43 → 8.31; nothing invented 188 → 186 of 260. Call-style (−0.75) and screen-only (−0.43) came out lower than 2 × SE, both with byte-identical prompts: noise, passed by the amended rule 2.
 - Spend: about $2.70.
+
+### Step 2: press and memory groups (29 Nov 2026)
+
+Two groups added to the full suite (`apps/web/tests/eval/groups/press.ts`, invented): `press` (6: two questions in one turn, four questions, a question cut off while still being said, a statement with no question, a price and a date with no source, a question the user already answered out loud; all with no documents; each must not be a bare "not sure") and `memory` (3: a name and deadline, a promise, and an open item said long before, held only by the call memory, `AnswerRequest.memory`). Both run at 8 runs per scenario in the prompt round, like `speakers`. Test-only: nothing released.

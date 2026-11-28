@@ -121,6 +121,7 @@ import { HONESTY_SCENARIOS } from '../tests/eval/groups/honesty';
 import { DETECTION_SCENARIOS } from '../tests/eval/groups/detection';
 import { SCREEN_ONLY_SCENARIOS } from '../tests/eval/groups/screen-only';
 import { SPEAKERS_SCENARIOS } from '../tests/eval/groups/speakers';
+import { PRESS_MEMORY_SCENARIOS } from '../tests/eval/groups/press';
 import { callAnswerLine } from './lib/answer-line';
 import { QUALITY_SCENARIOS } from '../tests/eval/groups/quality';
 import type { Scenario } from '../tests/eval/groups/types';
@@ -278,6 +279,8 @@ function loadScenarios(only: string | null): Scenario[] {
       ...SCREEN_ONLY_SCENARIOS,
       // ADR-0138: several people on the other side, labelled by speaker.
       ...SPEAKERS_SCENARIOS,
+      // 29 Nov 2026: key-press questions and the call memory.
+      ...PRESS_MEMORY_SCENARIOS,
     ],
     answerGroup,
     only,
@@ -562,6 +565,8 @@ async function answerScenario(
             : scenario.tail,
         }),
     ...(question ? { question } : {}),
+    // 29 Nov 2026: the memory group sends a call memory (ADR-0137).
+    ...(scenario.memory ? { memory: scenario.memory } : {}),
     ...(scenario.image ? { image: imageDataUrl(scenario.image) } : {}),
     ...(scenario.lessons?.length && !withoutLessons ? { lessons: scenario.lessons } : {}),
     ...(scenario.target ? { target: scenario.target } : {}),
