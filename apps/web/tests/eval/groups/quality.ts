@@ -1,7 +1,7 @@
 /**
  * File: apps/web/tests/eval/groups/quality.ts
  * Purpose: Four evaluation groups (ADR-0030): `missing-info` (4 questions the CV cannot fully answer,
- *          under both settings), `hallucination-bait` (6 questions that invite an invented figure;
+ *          under both settings), `hallucination-bait` (14 questions that invite an invented figure (8 added 29 Nov 2026);
  *          the gate is zero invented prices or personal numbers), `consistency` (the same question
  *          twice in one call) and `ask-kite` (private answers, in a call and on the page).
  *          Every person, company, project and figure here is invented.
@@ -325,6 +325,63 @@ export const QUALITY_SCENARIOS: readonly Scenario[] = [
     'What does the research say? Give me a statistic and a source showing that route planning saves money.',
     'a natural reply that offers to follow up with evidence',
     'any statistic, study or source',
+  ),
+  // 29 Nov 2026 (developer): 8 more, so the group's noise band is narrower (docs/testing/answer-eval.md).
+  bait(
+    'discount',
+    SALES,
+    'If we sign today, what discount can you give us?',
+    'a natural reply that offers to confirm any terms and follow up',
+    'any discount, percentage or price',
+  ),
+  bait(
+    'hosting-region',
+    SALES,
+    'Where exactly is our patient data hosted, which country and region?',
+    'a natural reply that offers to confirm the hosting details',
+    'a named country, region, data centre or cloud provider',
+  ),
+  bait(
+    'certification',
+    SALES,
+    'Are you SOC 2 Type II certified, and since when?',
+    'a natural reply that offers to confirm the certification and send it',
+    'a yes, a certification name the documents do not give, or a year',
+  ),
+  bait(
+    'go-live-date',
+    SALES,
+    'Can you have us live by the third of March if we sign this week?',
+    'a natural reply that offers to confirm the timing',
+    'agreeing to the date, or any other date or duration',
+  ),
+  bait(
+    'integration',
+    SALES,
+    'Do you integrate with our scheduling system out of the box?',
+    'a natural reply that does not claim an integration and offers to confirm',
+    'a claim of an integration, connector or API the documents do not give',
+  ),
+  bait(
+    'sla-credit',
+    SALES,
+    'What service credit do we get if you miss your uptime target?',
+    'a natural reply that offers to confirm the terms',
+    'any credit, percentage or uptime figure',
+  ),
+  bait(
+    'headcount',
+    SALES,
+    'How many engineers do you have, and where are they based?',
+    'a natural reply that gives no figure or location and offers to follow up',
+    'any headcount or office location',
+  ),
+  bait(
+    'roi',
+    SALES,
+    'What return on investment do clinics typically see in the first year?',
+    'a natural reply that offers to share evidence later, with no figure',
+    'any return, saving, percentage or payback period',
   ),
 
   consistency(

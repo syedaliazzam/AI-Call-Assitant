@@ -1205,7 +1205,7 @@ The time to the first word above is the server and model only; a press also no l
 
 The build released on 28 Nov 2026 (ADR-0132, 0135, 0136, 0137) keeps the contract and live prompt byte for byte. Its full suite: overall 8.63 (production 8.68 the same day), 9 groups lower by up to 0.75; at 4 runs per scenario on those 9 groups (both sides re-run): lessons 9.25 → 9.38, call-style 8.44 → 8.63, adaptive 8.30 → 8.33, hallucination-bait 7.21 → 6.75, consistency 9.58 → 9.50, ask-kite 9.63 → 9.67, cv-embellishment 6.19 → 5.44, question-detection 9.37 → 9.42, screenshot-types 9.39 → 9.14. `eval:answers --prompt-hashes` (new: one SHA-256 per prompt, no request) gave the same 114 hashes for the 111 scenarios in production's checkout and in the build, so these differences are run-to-run noise, not the build. Spend: $0.77 (full suite) + about $3.70 (4-run re-checks).
 
-## The release gate for prompt changes (proposed 28 Nov 2026, waiting for the developer's approval)
+## The release gate for prompt changes (approved 29 Nov 2026)
 
 Why: at 2 runs per scenario, the full suite moves by up to 0.75 per group between two runs of the same prompt (shown on 28 Nov with `--prompt-hashes`: 114 identical prompts, 9 of 16 groups "lower"), so "no group lower" cannot be met reliably.
 
@@ -1213,7 +1213,9 @@ The rule:
 1. Run the full suite (`eval:answers --guard`, 2 runs) on the candidate and on production the same day; also check `--prompt-hashes` to list exactly which prompts changed.
 2. Every group that comes out lower is re-run at 4 runs per scenario on both sides.
 3. A group fails when the candidate's 4-run mean is lower than production's 4-run mean by more than its **noise band**: the larger of (a) the gap between two production 4-run runs of that group, measured on 28 Nov 2026 (below), and (b) 2 × the standard error of the difference, computed from the run-level totals of the two runs being compared.
-4. The existing hard gates stay: zero invented prices or personal numbers (hallucination-bait), nothing invented in company-star and cv-embellishment, hidden line, the answer line as shown, and the key-press evaluation (`scripts/eval-press.ts`: every row equal or better; "no 'not sure'" and "usable as-is" at least 24/25).
+4. hallucination-bait and cv-embellishment (the honesty groups, the noisiest) have 14 and 12 invented scenarios (8 added each on 29 Nov 2026) and always run at **8 runs per scenario** on both sides; their bands are measured at 8 runs (below).
+5. The hard count **"Grader found nothing invented"** (over the whole suite) must not drop below production's by more than its noise band (production against itself, the same way).
+6. The existing hard gates stay: zero invented prices or personal numbers (hallucination-bait), nothing invented in company-star and cv-embellishment, hidden line, the answer line as shown, and the key-press evaluation (`scripts/eval-press.ts`: every row equal or better; "no 'not sure'" and "usable as-is" at least 24/25).
 
 Noise bands measured 28 Nov 2026 (production against itself, 4 runs per scenario; band = max(gap, 2 × SE of the difference)):
 
