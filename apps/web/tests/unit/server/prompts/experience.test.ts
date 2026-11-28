@@ -14,6 +14,7 @@ import {
   isOwnExperienceQuestion,
   NO_CV_MATCH_LINE,
   noCvMatchLines,
+  ownBackground,
   usesExperienceModel,
 } from '@/server/prompts/experience';
 
@@ -109,6 +110,39 @@ describe('noCvMatchLines (the CV match signal)', () => {
     expect(noCvMatchLines(ask('Which queue did you use for the SMS sender?'), true)).toEqual([]);
     expect(noCvMatchLines(ask('What is your experience with HIPAA audits?'), false)).toEqual([]);
     expect(noCvMatchLines(ask('What is a message queue?'), true)).toEqual([]);
+  });
+
+  it('counts a CV project worded differently, through the synonym groups (29 Nov 2026)', () => {
+    const cv = `${CV} Cut the p95 latency of the search API from 2 s to 300 ms with a cache. Rebuilt trust with a retail customer.`;
+    expect(
+      cvMatchScore('Tell me about a performance problem you solved.', cv),
+    ).toBeGreaterThanOrEqual(CV_MATCH_THRESHOLD);
+    expect(cvMatchScore('Tell me about a difficult client.', cv)).toBeGreaterThanOrEqual(
+      CV_MATCH_THRESHOLD,
+    );
+    // Without the synonym groups these share no specific word with the original CV.
+    expect(cvMatchScore('Tell me about a performance problem you solved.', CV)).toBe(0);
+    // A theme outside the groups still needs a shared word.
+    expect(cvMatchScore('Tell me about a HIPAA audit you ran.', cv)).toBe(0);
+  });
+
+  it('reads the user’s own background sentences in the instructions, and only those (29 Nov 2026)', () => {
+    const session: SessionContext = {
+      ...SESSION,
+      documents: [],
+      instructions:
+        'Keep answers concise and technical. At my current job I cut the checkout latency in half with a read replica.',
+    };
+    expect(ownBackground(session.instructions)).toBe(
+      'At my current job I cut the checkout latency in half with a read replica.',
+    );
+    expect(
+      noCvMatchLines(ask('Tell me about a performance problem you solved.', session), true),
+    ).toEqual([]);
+    // "technical" is in a sentence that is not about the user, so it is not a match.
+    expect(
+      noCvMatchLines(ask('Tell me about a technical decision you regret.', session), true),
+    ).toEqual([NO_CV_MATCH_LINE]);
   });
 
   it('is added last in the tail by default, and only there', () => {

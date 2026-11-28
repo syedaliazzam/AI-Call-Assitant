@@ -65,6 +65,75 @@ export function isOwnExperienceQuestion(question: string): boolean {
 }
 
 /**
+ * 29 Nov 2026 (call-types evaluation): words that name the same kind of work, so a CV project worded
+ * differently from the question still counts ("a performance problem you solved" against "reduced the p95
+ * latency"; "a difficult client" against "a retail customer", the misfire measured on 19 Nov). Only specific
+ * themes: a generic word such as "problem" or "issue" would match almost any CV and silence the signal where
+ * no close project exists. Each group is written as terms() returns words (lower case, plural "s" removed).
+ */
+const SYNONYM_GROUPS: readonly (readonly string[])[] = [
+  'performance latency slow slower faster speed throughput p95 p99 optimise optimize optimised optimized optimisation optimization bottleneck',
+  'scale scaling scalability load traffic',
+  'client customer stakeholder',
+  'outage incident downtime postmortem',
+  // No migration group: measured 29 Nov 2026, "led a team through a difficult migration" then matched "moved
+  // the invoicing service" and the answer claimed the lead role (m-team-lead-approach 4/4 runs invented,
+  // production 1/8).
+  'security vulnerability breach',
+  'conflict disagreement disagree',
+  'deadline deadlines late',
+  'mentor mentored mentoring coach coached junior',
+].map((group) => terms(group));
+
+/**
+ * The question's specific words with the other words of each synonym group they belong to.
+ *
+ * @param words The question's specific words.
+ * @returns The words plus their synonyms, without repeats.
+ * Called from: cvMatchScore()
+ */
+function withSynonyms(words: readonly string[]): string[] {
+  const result = new Set(words);
+  for (const group of SYNONYM_GROUPS) {
+    if (group.some((word) => result.has(word))) for (const word of group) result.add(word);
+  }
+  return [...result];
+}
+
+/**
+ * 29 Nov 2026 (call-types evaluation): the sentences of the session's instructions in which the user states
+ * something about themselves ("I built…", "My current job…"). Users often write their background there
+ * instead of attaching a CV; without this, the signal said "No CV project matches" and the real story the
+ * instructions give was replaced by an approach. A sentence such as "Keep answers concise" is left out, so
+ * its words never count as a match.
+ *
+ * @param instructions The session's instructions.
+ * @returns Those sentences, one per line ('' for none).
+ * Called from: noCvMatchLines()
+ */
+export function ownBackground(instructions: string): string {
+  return instructions
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => /\b(?:I|I'm|I’m|I've|I’ve|my|My)\b/.test(sentence))
+    .join('\n');
+}
+
+/**
+ * Whether a text shares a specific word of the question (not GENERIC_PAST_WORDS), synonyms included.
+ *
+ * @param question The question.
+ * @param text     The text (the user's background sentences).
+ * @returns True when one is shared.
+ * Called from: noCvMatchLines(); tests (through it)
+ */
+function sharesSpecificWord(question: string, text: string): boolean {
+  const words = new Set(terms(text));
+  return withSynonyms(
+    [...new Set(terms(question))].filter((word) => !GENERIC_PAST_WORDS.has(word)),
+  ).some((word) => words.has(word));
+}
+
+/**
  * The session's CV text: a document of kind 'resume', or (evaluation scenarios name it) one named like
  * a CV or resume.
  *
@@ -89,7 +158,9 @@ function cvText(documents: SessionContext['documents']): string {
  * Called from: noCvMatchLines(); tests
  */
 export function cvMatchScore(question: string, cv: string): number {
-  const wanted = [...new Set(terms(question))].filter((word) => !GENERIC_PAST_WORDS.has(word));
+  const wanted = withSynonyms(
+    [...new Set(terms(question))].filter((word) => !GENERIC_PAST_WORDS.has(word)),
+  );
   const clauses = cv
     .split(/[\n;]|\.(?=\s|$)/)
     .map((clause) => terms(clause))
@@ -157,8 +228,14 @@ function ownExperienceRequest(request: AnswerRequest, experienceRules: boolean):
  */
 export function noCvMatchLines(request: AnswerRequest, experienceRules: boolean): string[] {
   if (!request.session || !ownExperienceRequest(request, experienceRules)) return [];
-  const score = cvMatchScore(questionOf(request), cvText(request.session.documents));
-  return score < CV_MATCH_THRESHOLD ? [NO_CV_MATCH_LINE] : [];
+  const question = questionOf(request);
+  const matched =
+    cvMatchScore(question, cvText(request.session.documents)) >= CV_MATCH_THRESHOLD ||
+    // 29 Nov 2026: or one of the user's own background sentences in the instructions shares a specific word.
+    // A word match, not BM25: the threshold was set on CVs of many clauses, and a few sentences give every
+    // word too low a weight to reach it.
+    sharesSpecificWord(question, ownBackground(request.session.instructions));
+  return matched ? [] : [NO_CV_MATCH_LINE];
 }
 
 /**
