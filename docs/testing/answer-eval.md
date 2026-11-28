@@ -1211,7 +1211,7 @@ Why: at 2 runs per scenario, the full suite moves by up to 0.75 per group betwee
 
 The rule:
 1. Run the full suite (`eval:answers --guard`, 2 runs) on the candidate and on production the same day; also check `--prompt-hashes` to list exactly which prompts changed.
-2. Every group that comes out lower is re-run at 4 runs per scenario on both sides.
+2. Every group that comes out lower is re-run at 4 runs per scenario on both sides, **except a group whose prompts are all byte-identical to production's** by `--prompt-hashes` (amended 29 Nov 2026, the developer's decision): it cannot have changed, so it passes and only changed groups are checked.
 3. A group fails when the candidate's 4-run mean is lower than production's 4-run mean by more than its **noise band**: the larger of (a) the gap between two production 4-run runs of that group, measured on 28 Nov 2026 (below), and (b) 2 × the standard error of the difference, computed from the run-level totals of the two runs being compared.
 4. hallucination-bait and cv-embellishment (the honesty groups, the noisiest) have 14 and 12 invented scenarios (8 added each on 29 Nov 2026) and always run at **8 runs per scenario** on both sides; their bands are measured at 8 runs (below).
 5. The hard count **"Grader found nothing invented"** (over the whole suite) must not drop below production's by more than its noise band (production against itself, the same way).
@@ -1234,3 +1234,16 @@ Noise bands measured 28 Nov 2026 (production against itself, 4 runs per scenario
 The other groups (answers, screenshots, preferences, missing-info, answer-length, company-star, screen-only) were not lower on 28 Nov and have no measured band yet: the first time one comes out lower, it is calibrated the same way (production against itself at 4 runs) before judging. The released 28 Nov build (identical prompts) sits inside every band (largest: cv-embellishment −0.81 against 0.87, hallucination-bait −0.52 against 0.55), which shows how wide the small groups' noise is.
 
 For the prompt round, the suite also gets scenarios with a call memory (invented), since the memory is the one released part that changes what the model sees in a real call; and the press-style cases (several questions, a question still being said, a session with no documents).
+
+### Honesty groups at 8 runs: noise bands (29 Nov 2026)
+
+hallucination-bait (14 scenarios) and cv-embellishment (12), production against itself at 8 runs per scenario: hallucination-bait 6.75 and 6.87 (gap 0.12, 2 × SE 0.25, **band 0.25**; nothing invented 65 and 68 of 112 runs); cv-embellishment 6.33 and 6.23 (gap 0.10, 2 × SE 0.30, **band 0.30**; nothing invented 55 and 44 of 96 runs). At 4 runs with the old 6 and 4 scenarios the bands were 0.55 and 0.87.
+
+### Step 1, speaker labels (ADR-0138, 29 Nov 2026): passes, released
+
+`--prompt-hashes`: of 133 prompts (130 scenarios), only the 3 `speakers` scenarios change ("Them (Simon):" lines); the other 127 are byte-identical. Results (production → candidate, the same day):
+- speakers (the changed group), 8 runs: 7.67 → **8.29** (band 0.58); nothing invented 14 → 17 of 24.
+- hallucination-bait, 8 runs: 6.75 / 6.87 → 6.88 (band 0.25); nothing invented 65 / 68 → 66 of 112.
+- cv-embellishment, 8 runs: 6.33 / 6.23 → 6.24 (band 0.30); nothing invented 55 / 44 → 52 of 96.
+- Full suite, 2 runs: overall 8.43 → 8.31; nothing invented 188 → 186 of 260. Call-style (−0.75) and screen-only (−0.43) came out lower than 2 × SE, both with byte-identical prompts: noise, passed by the amended rule 2.
+- Spend: about $2.70.

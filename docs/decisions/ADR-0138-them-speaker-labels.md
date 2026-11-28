@@ -1,8 +1,8 @@
 # ADR-0138: Speaker labels for "Them"
 
-- **Status:** Proposed (released only if it passes the gate in `docs/testing/answer-eval.md`)
+- **Status:** Accepted (released 29 Nov 2026; gate results in `docs/testing/answer-eval.md`)
 - **Date:** 2026-11-29
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §7.1, §7.2
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` (4.71.0) §5, §7.1, §7.2
 - **Supersedes / superseded by:** none
 
 ## Context
