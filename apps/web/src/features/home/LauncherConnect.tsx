@@ -136,7 +136,7 @@ export function LauncherConnect({
   onBack,
   onConnected,
 }: LauncherConnectProps) {
-  // ADR-0128: the Rec key in this computer's words (⌃ ⌥ R on a Mac), from the one source.
+  // ADR-0128: the Rec key in this computer's words (⌘ ⌥ R on a Mac), from the one source.
   const mac = useIsMac();
   useHeldHotkeys();
   const [phase, setPhase] = useState<Phase>('idle');

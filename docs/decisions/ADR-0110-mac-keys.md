@@ -3,7 +3,7 @@
 - **Status:** Accepted (19 Nov 2026, the developer's brief: "Mac shortcut set that doesn't take over text-editing keys")
 - **Date:** 2026-11-19
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.3 (hotkeys) (version 4.48.0)
-- **Supersedes / superseded by:** updates ADR-0082 (ParakeetAI's call keys, held globally during a call) and ADR-0095 (the jumps on Ctrl+Shift+Arrows) for macOS only; Windows is unchanged. **Amended 25 Nov 2026** (see the end): the keys were reviewed and stay; Settings and the call say what a key another app holds still does. **Amended 27 Nov 2026** (Mac 1.8.1, ADR-0127): the same keys as Windows with Control (⌃); this replaces the Mac key set below.
+- **Supersedes / superseded by:** updates ADR-0082 (ParakeetAI's call keys, held globally during a call) and ADR-0095 (the jumps on Ctrl+Shift+Arrows) for macOS only; Windows is unchanged. **Amended 25 Nov 2026** (see the end): the keys were reviewed and stay; Settings and the call say what a key another app holds still does. **Amended 27 Nov 2026** (Mac 1.8.1, ADR-0127): the same keys as Windows with Control (⌃); this replaces the Mac key set below. **Superseded for the Mac keys by ADR-0139** (29 Nov 2026, Mac 1.8.3): the same keys as Windows with Command (⌘).
 
 ## Context
 

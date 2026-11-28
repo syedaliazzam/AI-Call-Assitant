@@ -1,41 +1,62 @@
 /**
  * File: apps/web/src/features/settings/HotkeyList.tsx
- * Purpose: Settings → Hotkeys: every shortcut with its keys and where it works, and, in the desktop
- *          app, any global shortcut another app already uses (ADR-0029). v1.3.0 (ADR-0056): the overlay's
- *          jump and nudge keys, and Transcript (Ctrl+Alt+T, checked like the others), for a desktop app
- *          with the six positions and the browser; an older desktop app sees its own move row. ADR-0095: a row
- *          shows the keys the desktop app reports holding, so a 1.3.0–1.6.5 app still shows Ctrl+Alt+Arrows.
- *          1.8.0 (ADR-0110): a Mac sees the Mac's keys (⌃⌥ for Clear, previous / next and zoom).
- *          ADR-0110 (amended 25 Nov 2026): in a browser the desktop-only shortcuts (show or hide, moves,
- *          Click-through, Rec) say "Desktop app only"; a shortcut another app holds says whether it still works
- *          with Paramount AI in front (the page handles it) or not at all; on a Mac a note says macOS may not
- *          report a shortcut another app holds. ADR-0055 (amended 26 Nov 2026): when another app holds the
- *          Click-through key, a warning says it is the one way to turn Click-through off from the overlay.
- *          Mac 1.8.1 (ADR-0110 amended 27 Nov 2026): the Mac keys are the Windows keys with ⌃; on a Mac each row that
- *          shares a macOS shortcut (⌃ ← / → Mission Control, ⌃ ⌫ text, ⌃ ⌥ VoiceOver) says so (macSystemNotes()).
- *          ADR-0128: the list opens on this computer's set, with a Mac / Windows switch to see the other; in the
- *          desktop app this computer's set shows the keys the app reports holding, for a group row too (a Mac
- *          1.8.0 app's ⌃ ⌥ ← / →); Help shows this same list, and the key-caps and tooltips read the same report
- *          (src/ui/shownKeys.ts).
+ * Purpose: Settings → Hotkeys: every shortcut with its keys and where it works, and, in the desktop app, any global
+ *          shortcut another app already uses (ADR-0029). ADR-0139: the rows are grouped by purpose (Answers, Chat,
+ *          Overlay & window, Screenshots, Click-through, Transcript, Recording), each a heading with a list; each row
+ *          shows an icon (the overlay button's own where it has one), the action's name, a one-line description and
+ *          its keys as separate key-cap chips ([⌘] [↵]) with the computer's symbols, which a screen reader reads as
+ *          words ("Command, Enter"). A note above the list says the keys work only during a call.
+ *          Kept from earlier: v1.3.0 (ADR-0056) the overlay's jump and nudge keys and Transcript for a desktop app
+ *          with the six positions and the browser, an older desktop app's own move row; ADR-0095 / ADR-0128 a row
+ *          shows the keys the desktop app reports holding (a Mac 1.8.2 app's ⌃ keys, a Windows app before 1.7.0's
+ *          Ctrl+Alt+Arrows); ADR-0110 (amended 25 Nov 2026) in a browser the desktop-only shortcuts say "Desktop app
+ *          only", and a shortcut another app holds says whether it still works with Paramount AI in front; ADR-0055
+ *          (amended 26 Nov 2026) a warning when another app holds the Click-through key; ADR-0128 the list opens on
+ *          this computer's set with a Mac / Windows switch, and Help shows this same list. ADR-0139: with the Mac set,
+ *          each row that shares a macOS or meeting-app key says so (macSystemNotes()).
  * Used by: src/features/settings/Settings.tsx, src/features/help/HelpPage.tsx (the Hotkeys section)
- * Depends on: @kite/shared (hotkeyRows, heldRowKeys), src/platform, src/ui/KeyCap.tsx, src/ui/useIsMac.ts,
- *             src/ui/shownKeys.ts, src/ui/SegmentedControl.tsx
- * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3; docs/design/parakeet-parity.md; ADR-0128
+ * Depends on: @kite/shared (hotkeyRows, heldRowKeys, keyCombos, spokenKeys, HOTKEY_GROUPS), src/platform,
+ *             src/ui/KeyCap.tsx (KEY_ICONS), src/ui/icons.tsx, lucide-react, src/ui/useIsMac.ts, src/ui/shownKeys.ts,
+ *             src/ui/SegmentedControl.tsx
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3; docs/design/parakeet-parity.md; ADR-0128, ADR-0139
+ * Theme: tokens from src/ui/tokens/theme.css
  */
 'use client';
 
 import {
+  askKiteHeldOutsideCalls,
   desktopOnlyRow,
   heldRowKeys,
+  HOTKEY_GROUPS,
   hotkeyLabel,
   hotkeyRows,
+  keycapParts,
+  keyCombos,
   macSystemNotes,
+  spokenKeys,
+  type HotkeyGroupInfo,
+  type HotkeyIcon,
   type HotkeyRow,
   type HotkeyStatus,
 } from '@kite/shared';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  ArrowLeftRight,
+  AudioLines,
+  Camera,
+  Captions,
+  Circle,
+  Crosshair,
+  Eraser,
+  Eye,
+  MousePointerClick,
+  PanelTop,
+  ZoomIn,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { getPlatform } from '@/platform';
-import { KeyCap } from '@/ui/KeyCap';
+import { ChatIcon, MoveIcon, PersonIcon, SparkIcon } from '@/ui/icons';
+import { KEY_ICONS } from '@/ui/KeyCap';
 import { SegmentedControl } from '@/ui/SegmentedControl';
 import { rememberHeldHotkeys } from '@/ui/shownKeys';
 import { useIsMac } from '@/ui/useIsMac';
@@ -76,12 +97,34 @@ export function hotkeyRowsFor(
   );
 }
 
+/** ADR-0139: one group of the list, with the rows it shows. */
+export interface RowGroup {
+  /** The group (its id and heading). */
+  group: HotkeyGroupInfo;
+  /** Its rows, in the table's order (most used first). */
+  rows: readonly HotkeyRow[];
+}
+
+/**
+ * ADR-0139: the rows by group, in HOTKEY_GROUPS' order; a group with no rows (Recording without recording) is left
+ * out.
+ *
+ * @param rows The rows to show (hotkeyRowsFor()).
+ * @returns The groups with their rows.
+ * Called from: HotkeyList; tests
+ */
+export function groupRows(rows: readonly HotkeyRow[]): RowGroup[] {
+  return HOTKEY_GROUPS.map((group) => ({
+    group,
+    rows: rows.filter((row) => row.group === group.id),
+  })).filter((entry) => entry.rows.length > 0);
+}
+
 /**
  * The keys a row shows: its own, or (ADR-0095) the ones the desktop app reports it really holds when they
- * differ. A desktop app before 1.7.0 still moves the overlay with Ctrl+Alt+Arrows (1.7.0: Ctrl+Shift+Arrows),
- * and its list must say so until it updates. ADR-0128: a group row ("Control+Left / Right", the zoom keys) shows
- * the held modifiers too, so a Mac 1.8.0 app reads ⌃ ⌥ ← / → and ⌃ ⌥ = / - / 0 (until then it showed the new
- * keys there); the rule is the shared heldRowKeys(), which Help uses through this list.
+ * differ. ADR-0128: a group row ("Command+Left / Right", the zoom keys) shows the held modifiers too, so a Mac 1.8.2
+ * app reads ⌃ ← / → (ADR-0139) and a Mac 1.8.0 app ⌃ ⌥ ← / →; the rule is the shared heldRowKeys(), which Help uses
+ * through this list.
  *
  * @param row      The row.
  * @param statuses What the desktop app reported (null in a browser, before it answers, or for the other
@@ -108,7 +151,7 @@ const KEY_SETS = [
 ] as const;
 
 /**
- * ADR-0110 (amended 25 Nov 2026): what the Works column says for a row.
+ * ADR-0110 (amended 25 Nov 2026): where a row works.
  *
  * @param row     The row.
  * @param desktop True in the desktop app (false in a browser).
@@ -163,10 +206,111 @@ export function clickThroughClashWarning(keys: string): string {
 
 /**
  * ADR-0110 (amended 25 Nov 2026): on a Mac, macOS may give a shortcut to Paramount AI even when another app
- * (a window tool, VoiceOver) uses the same keys, so "In use by another app" may never show there.
+ * (a window tool) uses the same keys, so "In use by another app" may never show there.
  */
 export const MAC_CLASH_NOTE =
-  'On a Mac, macOS may not tell Paramount AI that another app uses the same keys, so a clash may not show here. If a key does nothing during a call, check window tools such as Rectangle or Magnet and VoiceOver (⌃ ⌥). The notes under a row name the macOS shortcuts it shares.';
+  'On a Mac, macOS may not tell Paramount AI that another app uses the same keys, so a clash may not show here. If a key does nothing during a call, check window tools such as Rectangle or Magnet. The notes under a row name the other apps’ shortcuts it shares.';
+
+/**
+ * ADR-0139: the note above the list: the keys work only during a call, and are given back when it ends.
+ *
+ * @param mac     True while the list shows the Mac's set.
+ * @param desktop True in the desktop app (false in a browser, which adds when its keys work).
+ * @returns The note.
+ * Called from: HotkeyList; tests
+ */
+export function callOnlyNote(mac: boolean, desktop: boolean): string {
+  const examples = mac
+    ? '⌘ ← / →, ⌘ = / - / 0, ⌘ ↵ and the others'
+    : 'Ctrl+← / →, Ctrl+= / - / 0, Ctrl+Enter and the others';
+  const askAi = askKiteHeldOutsideCalls(mac)
+    ? ' Open Ask AI is the one exception: it works whenever the desktop app runs.'
+    : '';
+  const browser = desktop
+    ? ''
+    : ' In a browser they work while the Paramount AI tab has the keyboard, except the ones marked “Desktop app only”.';
+  return `Hotkeys work only during a call. When the call ends, Paramount AI lets go of them, so ${examples} work as usual in other apps again.${askAi}${browser}`;
+}
+
+/**
+ * ADR-0139: with the Mac set, what an older Mac app holds until it updates (the browser cannot ask the app; the
+ * call's own bars show the keys it holds).
+ */
+export const OLD_MAC_APP_NOTE =
+  'Mac desktop app 1.8.2 or earlier uses ⌃ (Control) in place of ⌘ until it updates itself. The call’s bars show the keys your app holds.';
+
+/** ADR-0139: the picture for each kind of row (the overlay button's own icon where it has one). */
+const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => ReactNode>> = {
+  answer: SparkIcon,
+  'own-question': PersonIcon,
+  'prev-next': lucide(ArrowLeftRight),
+  clear: lucide(Eraser),
+  // The overlay's Chat button.
+  chat: ChatIcon,
+  'show-hide': lucide(Eye),
+  zoom: lucide(ZoomIn),
+  'script-bar': lucide(PanelTop),
+  // The overlay's drag handle.
+  move: MoveIcon,
+  nudge: lucide(Crosshair),
+  screenshot: lucide(Camera),
+  'screenshot-voice': lucide(AudioLines),
+  'click-through': lucide(MousePointerClick),
+  transcript: lucide(Captions),
+  'clear-transcript': lucide(Eraser),
+  record: lucide(Circle),
+};
+
+/**
+ * A Lucide icon drawn like the named ones in src/ui/icons.tsx (hidden from screen readers, the same stroke).
+ *
+ * @param Glyph The Lucide icon.
+ * @returns The icon component.
+ * Called from: ROW_ICONS
+ */
+function lucide(Glyph: LucideIcon) {
+  return function RowIcon({ size = 16 }: { size?: number }) {
+    return <Glyph aria-hidden="true" size={size} strokeWidth={1.75} />;
+  };
+}
+
+/** What a chip shows for the "…+Arrows" part (the four arrow keys). */
+const ARROWS_CHIP = '← → ↑ ↓';
+
+/**
+ * ADR-0139: a row's keys as separate key-cap chips, one combination after another ("[⌘] [←] / [⌘] [→]"). The chips
+ * are hidden from screen readers, which read the words instead ("Command, Left arrow or Command, Right arrow").
+ *
+ * @param props.keys The row's keys (rowKeys()).
+ * @param props.mac  True for the Mac's symbols and key names.
+ * @returns The chips.
+ * Rendered by: HotkeyList
+ */
+export function KeyChips({ keys, mac }: { keys: string; mac: boolean }) {
+  const combos = keyCombos(keys);
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-1" data-key-chips="">
+      <span className="sr-only">{combos.map((combo) => spokenKeys(combo, mac)).join(' or ')}</span>
+      {combos.map((combo, index) => (
+        <span key={combo} aria-hidden="true" className="inline-flex items-center gap-1">
+          {index > 0 && <span className="px-0.5 text-ui-muted">/</span>}
+          {keycapParts(combo, mac).map((part, at) => {
+            const Icon = KEY_ICONS[part];
+            return (
+              <kbd
+                key={`${part}-${at}`}
+                data-key-chip={part}
+                className="inline-flex h-6 min-w-6 items-center justify-center rounded-[6px] border border-ui-border bg-ui-keycap px-1.5 font-sans text-chip text-ui-text whitespace-nowrap"
+              >
+                {Icon ? <Icon size={14} /> : part === 'Arrows' ? ARROWS_CHIP : part}
+              </kbd>
+            );
+          })}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /**
  * Never changes after load (the platform is fixed for the page's life).
@@ -194,13 +338,23 @@ export function statusesForView(
   return viewMac === thisMac ? statuses : null;
 }
 
+/** Props for HotkeyList. */
+export interface HotkeyListProps {
+  /**
+   * ADR-0139: the level of the group headings, under the heading the list sits in (Settings' and Help's "Hotkeys"
+   * are h2, so the groups are h3 by default).
+   */
+  headingLevel?: 3 | 4;
+}
+
 /**
- * The shortcut list, with the Mac / Windows switch (ADR-0128).
+ * The shortcut list, grouped, with the Mac / Windows switch (ADR-0128, ADR-0139).
  *
+ * @param props See HotkeyListProps.
  * @returns The list.
  * Rendered by: Settings.tsx, HelpPage.tsx
  */
-export function HotkeyList() {
+export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
   const [reported, setReported] = useState<HotkeyStatus[] | null>(null);
   useEffect(() => {
     getPlatform()
@@ -225,7 +379,7 @@ export function HotkeyList() {
     () => false,
   );
   const thisMac = useIsMac();
-  // ADR-0128: the set shown ("mac" shows ⌃ ⌥ ⇧, "windows" Ctrl Alt Shift), this computer's until picked.
+  // ADR-0128: the set shown ("mac" shows ⌘ ⌥ ⇧, "windows" Ctrl Alt Shift), this computer's until picked.
   const mac = picked === null ? thisMac : picked === 'mac';
   const statuses = statusesForView(mac, thisMac, reported);
   // ADR-0110 (amended 25 Nov 2026): a browser has no global shortcuts, and none of the desktop-only ones.
@@ -234,20 +388,19 @@ export function HotkeyList() {
     () => getPlatform().kind === 'desktop',
     () => false,
   );
+  const idBase = useId();
   const rows = hotkeyRowsFor(positions, recording, mac);
   const conflicts = rows.filter((row) => rowHasConflict(row, statuses));
   // ADR-0055 (amended 26 Nov 2026): Click-through's key taken gets a warning of its own.
   const clickThroughClash = conflicts.find(isClickThroughRow);
+  const Heading = headingLevel === 4 ? 'h4' : 'h3';
   return (
-    <>
-      <p className="mb-3 text-[13px] text-ui-muted">
-        &ldquo;Any app&rdquo; shortcuts work from every app in the desktop app, during a call; Open
-        Ask AI works whenever the desktop app is running. &ldquo;Paramount AI in front&rdquo; ones
-        never take keys from other apps. In a browser, they work while the Paramount AI tab has the
-        keyboard, except the ones marked &ldquo;Desktop app only&rdquo;.
+    <div data-hotkey-list="" data-key-set={mac ? 'mac' : 'windows'}>
+      <p className="mb-3 text-[13px] text-ui-muted" data-call-only-note="">
+        {callOnlyNote(mac, desktop)}
       </p>
       {/* ADR-0128: a small switch to see the other computer's keys; it opens on this computer's. */}
-      <div className="mb-3 w-56" data-key-set={mac ? 'mac' : 'windows'}>
+      <div className="mb-3 w-56">
         <SegmentedControl
           label="Keys for"
           options={KEY_SETS}
@@ -258,58 +411,74 @@ export function HotkeyList() {
       {mac !== thisMac && (
         <p className="mb-3 text-[13px] text-ui-muted">
           {mac
-            ? 'These are the keys on a Mac (Mac desktop app 1.8.1 or later, or a browser on a Mac).'
+            ? 'These are the keys on a Mac (Mac desktop app 1.8.3 or later, or a browser on a Mac).'
             : 'These are the keys on Windows (Windows desktop app 1.7.5 or later, or a browser on Windows).'}
+        </p>
+      )}
+      {/* ADR-0139: the browser cannot ask an older Mac app which keys it holds, so this says it. */}
+      {mac && (
+        <p className="mb-3 text-[13px] text-ui-muted" data-old-mac-note="">
+          {OLD_MAC_APP_NOTE}
         </p>
       )}
       {mac && thisMac && desktop && (
         <p className="mb-3 text-[13px] text-ui-muted">{MAC_CLASH_NOTE}</p>
       )}
-      <table className="w-full text-left text-[13px]">
-        <thead>
-          <tr className="border-b border-ui-border text-ui-muted">
-            <th scope="col" className="py-2 pr-4 font-semibold">
-              Action
-            </th>
-            <th scope="col" className="py-2 pr-4 font-semibold">
-              Keys
-            </th>
-            <th scope="col" className="py-2 font-semibold">
-              Works
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label} className="border-b border-ui-border">
-              <th scope="row" className="py-2 pr-4 font-semibold text-ui-text">
-                {row.label}
-              </th>
-              <td className="py-2 pr-4 text-ui-muted">
-                <KeyCap accelerator={rowKeys(row, statuses, mac)} mac={mac} />
-              </td>
-              <td className="py-2 text-ui-muted">
-                {rowWhere(row, desktop)}
-                {mac &&
-                  macSystemNotes(row).map((note) => (
-                    <span
-                      key={note}
-                      data-mac-note=""
-                      className="mt-1 block text-[12px] text-ui-muted"
-                    >
-                      {note}
+      {groupRows(rows).map(({ group, rows: groupRowList }) => {
+        const headingId = `${idBase}-${group.id}`;
+        return (
+          <section
+            key={group.id}
+            aria-labelledby={headingId}
+            data-hotkey-group={group.id}
+            className="mt-5 first-of-type:mt-2"
+          >
+            <Heading id={headingId} className="mb-1 text-[14px] font-semibold text-ui-heading">
+              {group.title}
+            </Heading>
+            {/* role="list": list-style none removes the list from some screen readers otherwise. */}
+            <ul role="list" className="divide-y divide-ui-border border-y border-ui-border">
+              {groupRowList.map((row) => {
+                const Icon = ROW_ICONS[row.icon];
+                const keys = rowKeys(row, statuses, mac);
+                const taken = rowHasConflict(row, statuses);
+                return (
+                  <li
+                    key={row.id}
+                    data-hotkey-row={row.id}
+                    className="flex flex-wrap items-start gap-x-3 gap-y-2 py-2.5"
+                  >
+                    <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-control bg-ui-keycap text-ui-text">
+                      <Icon size={16} />
                     </span>
-                  ))}
-                {rowHasConflict(row, statuses) && (
-                  <span className="ml-2 text-ui-danger">
-                    In use by another app: {conflictEffect(row)}
-                  </span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                    <div className="min-w-0 flex-1 basis-48">
+                      <p className="text-[13px] font-semibold text-ui-text">{row.label}</p>
+                      <p className="text-[12px] text-ui-muted">
+                        {row.description}{' '}
+                        <span data-hotkey-where="">· {rowWhere(row, desktop)}</span>
+                      </p>
+                      {mac &&
+                        macSystemNotes(row).map((note) => (
+                          <p key={note} data-mac-note="" className="mt-1 text-[12px] text-ui-muted">
+                            {note}
+                          </p>
+                        ))}
+                      {taken && (
+                        <p className="mt-1 text-[12px] text-ui-danger">
+                          In use by another app: {conflictEffect(row)}
+                        </p>
+                      )}
+                    </div>
+                    <div className="ml-10 shrink-0 sm:ml-0">
+                      <KeyChips keys={keys} mac={mac} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
       {conflicts.length > 0 && (
         <p role="status" className="mt-3 text-[13px] text-ui-danger">
           Another app uses {conflicts.map((row) => row.label).join(', ')}. Close that app or change
@@ -326,6 +495,6 @@ export function HotkeyList() {
           {clickThroughClashWarning(hotkeyLabel(rowKeys(clickThroughClash, statuses, mac), mac))}
         </p>
       )}
-    </>
+    </div>
   );
 }

@@ -1,8 +1,8 @@
 /**
  * File: apps/web/src/features/help/guideKeys.ts
  * Purpose: ADR-0128: the user guide on /help names keys for the computer it is read on. The guide is written with
- *          the Windows keys in bold ("**Ctrl+Alt+K**"); on a Mac those words become the Mac's keys ("⌃ ⌥ K"). The
- *          Mac keys are the Windows keys with Control for Ctrl and Option for Alt (ADR-0110 amended 27 Nov 2026),
+ *          the Windows keys in bold ("**Ctrl+Alt+K**"); on a Mac those words become the Mac's keys ("⌘ ⌥ K"). The
+ *          Mac keys are the Windows keys with Command for Ctrl and Option for Alt (ADR-0139; Control in Mac 1.8.1 and 1.8.2),
  *          so the shared macKeys() and hotkeyLabel() make them, as they make the Mac set everywhere else. The
  *          guide's Hotkeys section is not text at all: /help shows Settings → Hotkeys' own list there.
  * Used by: src/features/help/HelpPage.tsx
@@ -40,7 +40,7 @@ export function guideAccelerator(words: string): string {
  *
  * @param text The bold words (for example "Ctrl+Alt+K", or "Click-through on — press Ctrl+Alt+X to turn off").
  * @param mac  True on a Mac.
- * @returns The same words, with the Mac's keys on a Mac ("⌃ ⌥ K"); unchanged elsewhere.
+ * @returns The same words, with the Mac's keys on a Mac ("⌘ ⌥ K"); unchanged elsewhere.
  * Called from: HelpPage.tsx (bold pieces); tests
  */
 export function guideKeysFor(text: string, mac: boolean): string {

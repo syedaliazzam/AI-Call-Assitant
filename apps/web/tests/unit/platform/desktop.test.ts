@@ -72,7 +72,7 @@ describe('createDesktopPlatform', () => {
     expect(await mac.getShareProtection()).toEqual({ on: false, supported: false });
   });
 
-  it('onHotkey listens for the in-page shortcuts with Ctrl, Control (⌃) on a Mac since 1.8.1', () => {
+  it('onHotkey listens for the in-page shortcuts with Ctrl, and Command (⌘) on a Mac (ADR-0139)', () => {
     const target = new EventTarget();
     vi.stubGlobal('window', target);
     const onMac = vi.fn();
@@ -93,12 +93,15 @@ describe('createDesktopPlatform', () => {
         altKey: false,
         repeat: false,
       });
+    // Ctrl+← on Windows; on a Mac ⌃← stays Mission Control's (Mac 1.8.1 and 1.8.2 used it).
     target.dispatchEvent(left(false));
-    expect(onMac).toHaveBeenCalledWith('prev');
     expect(onWindows).toHaveBeenCalledWith('prev');
-    // ⌘← is the Mac's start of the line again.
+    expect(onMac).not.toHaveBeenCalled();
+    // ⌘← on a Mac; with the Windows key on Windows it is no shortcut.
     target.dispatchEvent(left(true));
+    expect(onMac).toHaveBeenCalledWith('prev');
     expect(onMac).toHaveBeenCalledTimes(1);
+    expect(onWindows).toHaveBeenCalledTimes(1);
     for (const stop of stops) stop();
   });
 });
