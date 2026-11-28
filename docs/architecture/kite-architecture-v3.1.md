@@ -1,8 +1,8 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.69.0"
+version: "4.72.0"
 status: "Current: the single document the team builds from"
-date: "2026-11-27"
+date: "2026-11-29"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
 authoritative_source: "docs/architecture/kite-architecture-v3.1.md"
 doc_label: "ARCHITECTURE AND BUILD PLAN"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.71.0, **Current**: the only document to build from |
+| Version | 4.72.0, **Current**: the only document to build from |
+| Changes in 4.72.0 | **Mac keys with Command (⌘); no key held outside a call on a Mac; Settings → Hotkeys grouped** (ADR-0139; web, and the Mac desktop app 1.8.3). §7.3: a Mac uses every Windows key with ⌘ for Ctrl and ⌥ for Alt (`macKeys()`: `Command+…`; Mac 1.8.1 and 1.8.2 used ⌃), as ParakeetAI does; the page reads ⌘ on a Mac (`platform/keymap.ts`). Mac 1.8.3 holds Ask AI's key only during a call too (`askKiteHeldOutsideCalls()`, `askKiteDuringCallOnly`), so outside a call it holds no key; Windows is unchanged (Ask AI always, ADR-0030). An older Mac app's reported ⌃ keys still show in its own windows (`heldAccelerator()`), and Settings says what 1.8.2 or earlier holds. Settings → Hotkeys and Help: rows grouped by purpose (Answers, Chat, Overlay & window, Screenshots, Click-through, Transcript, Recording), each with an icon, a name, a one-line description and separate key-cap chips that screen readers read as words (`keyCombos()`, `spokenKeys()`); a note says hotkeys work only during a call. The Mac notes name what each ⌘ key takes from macOS, Chrome (Meet), Teams and Zoom during a call (`MAC_SYSTEM_CLASHES`). |
 | Changes in 4.71.0 | **Speaker labels for the other side** (ADR-0138; web only, desktop unchanged). §7.1: with cloud transcription a third Deepgram socket, the labeller (Nova-3, `diarize=true`), hears the same "Them" audio as Flux and gives each word a speaker; Flux now passes its word times; `core/transcript/voices.ts` matches labels to words by time, numbers the call's voices 1, 2, 3… by first appearance, and splits "Them" at speaker changes and pauses of 2 s or more (a finished run is committed while the turn goes on once its labels are final). Lines keep their voice (`Utterance.voice`, `StoredUtterance.voice`); two voices never merge. §5: with two or more voices the transcript, overlay, session page, TXT/PDF downloads, Drive files and notes say "Speaker 1", "Speaker 2"…, renamable in place during and after the call (`StoredCall.voiceNames`); one voice reads as before. §7.2: Claude reads "Them (Speaker 2):" / "Them (Simon):" (`CallLine.who`); a one-voice call sends the same bytes. On by default; Settings → Transcription → Speaker labels; `KITE_STT_DIARIZE=off` switches it off for everyone. About +$0.41 per call-hour of Deepgram while on. |
 | Changes in 4.70.0 | **A key press answers at once and is updated once; no split sentences; key terms everywhere; call memory** (ADR-0132, ADR-0135, ADR-0136, ADR-0137; web only, desktop unchanged; the contract and live prompt are unchanged, byte for byte). §6.1: a press never waits for the other side to be transcribed (no 300 ms catch-up on Deepgram, no 8 s wait on the on-device engine); a press made while the other side was speaking is watched and asked again once, in place, with no blank card or notice, when their new words started within 2 s and their turn is over (`pressUpdateDue()`; the window stays on the device, the request is production's). §5: the card cuts an answer line only between whole sentences and joins a line that continues one; a card with no clean question shows at most 12 words; Key terms always show in session setup. §7.1: keyterms also come from the session's instructions and description, capped at 1,200 characters (Deepgram's 500-token limit), and the answer model gets the same list. §7.2: `POST /api/memory` keeps a running call memory (fast model, in the background, about $0.006 per call-hour), sent with every answer in the uncached tail. ADR-0133 (one reply for every open question) and ADR-0134 (confident replies) are proposed for a separate, measured prompt round. |
 | Changes in 4.69.0 | **No system notifications or unrequested pop-ups; Drive status on the session; the model ✦ at normal brightness** (ADR-0131, ADR-0130; web, and desktop Mac 1.8.2 / Windows 1.7.6). §5: the "saved to Drive" notification and the dashboard's "saved" banner are gone (a shared screen would show them after a call); each session card (dashboard and desktop "Your sessions") says "Uploading…", "Saved to Drive ✓" (the folder) or "Upload failed —" Retry (`driveStatusWords()`), and the session page's call list uses the same words. The page has no way to ask for a notification any more (`platform.drive.notify` removed). Bar 1's model chip draws the default model's ✦ in the normal text colour (it was muted, which read as disabled); another model keeps the accent ✦ and ring. §7.3: the shell's `kite:show-notice` answers `false` and shows nothing (`drive/notice.ts` deleted); no notification when the app runs on to finish uploads (the tray says it); `updater.ts` never asks to restart on its own (not on download, at the end of a call, or when uploads finish): a downloaded update installs at the next quit, and **Check for Updates…** still offers Restart now / Later. Kept, because the user asked or before any call: Check for Updates…, "Quit now?", the save-recording dialog, the startup error box, macOS permission prompts. Nothing uses the browser Notification API, and the shell denies its permission. |
@@ -470,21 +471,23 @@ Default hotkeys (ADR-0029). The page's keys are in `platform/keymap.ts` and do n
 
 4.67.0 (ADR-0128): Settings → Hotkeys opens on this computer's set, with a Mac / Windows switch. Every screen (Settings, Help, key-caps, tooltips, notices) reads keys through `src/ui/shownKeys.ts`: the keys the desktop app reports holding (`checkHotkeys()`, asked once per page), else this table's; a group row shows an older app's modifiers (`heldRowKeys()`).
 
-| Action | macOS (1.8.1, and the web app on a Mac) | Windows | Works |
+4.72.0 (ADR-0139): macOS uses the Windows keys with Command (⌘) for Ctrl (Mac 1.8.3, and the web app on a Mac; Mac 1.8.1 and 1.8.2 hold ⌃ until they update). Every global key is registered only while a call runs, Ask AI's too on a Mac; Windows holds Ask AI for as long as the app runs. Settings → Hotkeys groups the rows by purpose, with an icon, a description and key-cap chips.
+
+| Action | macOS (1.8.3, and the web app on a Mac) | Windows | Works |
 |---|---|---|---|
-| Answer (4.61.0, ADR-0123: on a call the other person, on your own what you said since your last answer; 4.65.0: greetings included) | ⌃ Enter | Ctrl+Enter | Any app, during a call |
-| Screenshot (4.66.0: the screen under the mouse pointer) | ⌃ Shift Enter | Ctrl+Shift+Enter | Any app, during a call |
-| What you said since your last answer (4.61.0, ADR-0123, 4.65.0; it was the voice question, 4.22.0) | ⌃ Shift Space | Ctrl+Shift+Space | Any app, during a call |
-| Screenshot and voice question (4.22.0) | ⌃ ⌥ Enter | Ctrl+Alt+Enter | Any app, during a call |
-| Previous / next answer (Mac: Mission Control's ⌃← / ⌃→ take them unless turned off) | ⌃ ← / ⌃ → | Ctrl+← / Ctrl+→ | Any app, during a call (desktop 1.6.4; before: Kite focused only) |
-| Clear answers (4.22.0: clears them from the screen) | ⌃ Backspace | Ctrl+Backspace | Any app, during a call (desktop 1.6.4) |
-| Clear transcript | ⌃ Shift Backspace | Ctrl+Shift+Backspace | Any app, during a call (desktop 1.6.4) |
-| Zoom in / out / reset (4.22.0) | ⌃ = / ⌃ - / ⌃ 0 | Ctrl+= / Ctrl+- / Ctrl+0 | Any app, during a call (desktop 1.6.4) |
+| Answer (4.61.0, ADR-0123: on a call the other person, on your own what you said since your last answer; 4.65.0: greetings included) | ⌘ Enter | Ctrl+Enter | Any app, during a call |
+| Screenshot (4.66.0: the screen under the mouse pointer) | ⌘ Shift Enter | Ctrl+Shift+Enter | Any app, during a call |
+| What you said since your last answer (4.61.0, ADR-0123, 4.65.0; it was the voice question, 4.22.0) | ⌘ Shift Space | Ctrl+Shift+Space | Any app, during a call |
+| Screenshot and voice question (4.22.0) | ⌘ ⌥ Enter | Ctrl+Alt+Enter | Any app, during a call |
+| Previous / next answer (Mac: during a call other apps lose ⌘← / ⌘→, line start / end and Back / Forward) | ⌘ ← / ⌘ → | Ctrl+← / Ctrl+→ | Any app, during a call (desktop 1.6.4; before: Kite focused only) |
+| Clear answers (4.22.0: clears them from the screen) | ⌘ Backspace | Ctrl+Backspace | Any app, during a call (desktop 1.6.4) |
+| Clear transcript | ⌘ Shift Backspace | Ctrl+Shift+Backspace | Any app, during a call (desktop 1.6.4) |
+| Zoom in / out / reset (4.22.0) | ⌘ = / ⌘ - / ⌘ 0 | Ctrl+= / Ctrl+- / Ctrl+0 | Any app, during a call (desktop 1.6.4) |
 | Escape: cancel a voice question (4.22.0) | Esc | Esc | Any app, only while it listens (desktop 1.6.4) |
-| Show or hide overlay (4.66.0, ADR-0127; Ctrl+Alt+H before Windows 1.7.5 / Mac 1.8.1) | ⌃ ⌥ Y | Ctrl+Alt+Y | Any app, during a call |
-| Start or stop recording (asks first unless consent was ticked at Connect; ADR-0068, ADR-0082) | ⌃ ⌥ R | Ctrl+Alt+R | Any app, during a call (desktop 1.5.0) |
-| Click-through, Transcript, Script bar, Ask AI (4.60.0: during an overlay call Ask AI's key opens the chat bar) | ⌃ ⌥ X / T / S / K | Ctrl+Alt+X / T / S / K | As before (Transcript: while the bars have focus) |
-| Jump between the six positions (ADR-0095) / nudge | ⌃ Shift Arrows / ⌃ ⌥ Shift Arrows | Ctrl+Shift+Arrows / Ctrl+Alt+Shift+Arrows | Any app, during a call |
+| Show or hide overlay (4.66.0, ADR-0127; Ctrl+Alt+H before Windows 1.7.5 / Mac 1.8.1) | ⌘ ⌥ Y | Ctrl+Alt+Y | Any app, during a call |
+| Start or stop recording (asks first unless consent was ticked at Connect; ADR-0068, ADR-0082) | ⌘ ⌥ R | Ctrl+Alt+R | Any app, during a call (desktop 1.5.0) |
+| Click-through, Transcript, Script bar, Ask AI (4.60.0: during an overlay call Ask AI's key opens the chat bar) | ⌘ ⌥ X / T / S / K | Ctrl+Alt+X / T / S / K | As before (Transcript: while the bars have focus; Ask AI: Windows any time, Mac 1.8.3 during a call only) |
+| Jump between the six positions (ADR-0095) / nudge | ⌘ Shift Arrows / ⌘ ⌥ Shift Arrows | Ctrl+Shift+Arrows / Ctrl+Alt+Shift+Arrows | Any app, during a call |
 
 ### 7.4 Data model (IndexedDB, Dexie)
 

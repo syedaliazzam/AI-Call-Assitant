@@ -26,15 +26,15 @@ describe('shownAccelerator / shownKeyLabel', () => {
   it('gives the table’s keys before any report', () => {
     expect(shownAccelerator('answer', false)).toBe('CommandOrControl+Enter');
     expect(shownKeyLabel('answer', false)).toBe('Ctrl+↵');
-    expect(shownKeyLabel('answer', true)).toBe('⌃ ↵');
-    expect(shownKeyLabel('record', true)).toBe('⌃ ⌥ R');
+    expect(shownKeyLabel('answer', true)).toBe('⌘ ↵');
+    expect(shownKeyLabel('record', true)).toBe('⌘ ⌥ R');
   });
 
   it('gives the keys the desktop app reports holding once it has answered', () => {
     rememberHeldHotkeys(MAC_180_ANSWER);
     expect(shownKeyLabel('answer', true)).toBe('⌘ ↵');
     // A shortcut the report does not name keeps the table's keys.
-    expect(shownKeyLabel('screenshot', true)).toBe('⌃ ⇧ ↵');
+    expect(shownKeyLabel('screenshot', true)).toBe('⌘ ⇧ ↵');
   });
 
   it('takes a newer report (Settings → Hotkeys checks again) and a null one (nothing held)', () => {
@@ -42,7 +42,7 @@ describe('shownAccelerator / shownKeyLabel', () => {
     rememberHeldHotkeys([{ action: 'answer', accelerator: 'Control+Enter', registered: true }]);
     expect(shownKeyLabel('answer', true)).toBe('⌃ ↵');
     rememberHeldHotkeys(null);
-    expect(shownKeyLabel('answer', true)).toBe('⌃ ↵');
+    expect(shownKeyLabel('answer', true)).toBe('⌘ ↵');
   });
 });
 

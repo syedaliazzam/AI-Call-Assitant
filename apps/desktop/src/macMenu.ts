@@ -12,7 +12,8 @@
  *          ADR-0120: no page zoom (⌘0 / ⌘+ / ⌘−). Those roles were Chromium's own zoom, which nothing in the
  *          app limits or follows: ⌘+ on the overlay shrank its page in CSS pixels, so the transcript and the
  *          answer stacked, and the shell's window sizing (made for Kite's own zoom) no longer fitted it.
- *          Kite's own zoom stays: ⌃⌥= / ⌃⌥− / ⌃⌥0 during a call (ADR-0110) and Settings → Zoom.
+ *          Kite's own zoom stays: ⌘= / ⌘− / ⌘0 during a call (ADR-0139; ⌃ in Mac 1.8.1 and 1.8.2) and Settings → Zoom.
+ *          The menu holds no ⌘ key the call uses (its keys: ⌘Q, ⌘H, ⌥⌘H, ⌘Z / ⇧⌘Z / ⌘X / ⌘C / ⌘V / ⌘A, ⌃⌘F).
  * Used by: src/main.ts (start() and the 'web-contents-created' handler, on macOS); tests/unit/macMenu.test.ts
  * Depends on: electron (MenuItemConstructorOptions and WebContents types)
  * Architecture: docs/decisions/ADR-0111-mac-parity.md, ADR-0120
@@ -66,7 +67,7 @@ export function macMenuTemplate(
 
 /**
  * ADR-0120: puts a page's Chromium zoom back to 100 % each time it loads, on a Mac. Kite never uses Chromium's
- * page zoom (its own zoom is CSS zoom, Settings → Zoom and ⌃⌥= / − / 0). The 1.8.0 test builds' menu had
+ * page zoom (its own zoom is CSS zoom, Settings → Zoom and ⌘= / − / 0 during a call). The 1.8.0 test builds' menu had
  * ⌘+ / ⌘−, and Chromium applies a zoom level to every window of the same site (so ⌘+ in the dashboard zoomed the
  * overlay too); whatever level is left, a load puts it back, so it cannot shrink the overlay's page and stack its
  * panels. A page at 100 % already is left as it is.

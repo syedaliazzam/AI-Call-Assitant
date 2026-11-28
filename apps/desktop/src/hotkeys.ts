@@ -12,8 +12,10 @@
  *          (v1.3.2, ADR-0061: Ctrl+Alt+X) goes to the page like the script bar. 1.6.4 (ADR-0082): the
  *          screenshot and voice question (Ctrl+Alt+Enter), Clear answers, Clear transcript, previous / next
  *          answer and the zoom keys are held for the whole call too, and Escape only while a voice question
- *          listens. 1.8.0 (ADR-0110): on macOS main.ts passes the Mac keys (globalHotkeys(true)), which
- *          leave the Mac's text-editing and window keys (⌘←/→, ⌘⌫, ⌘= / - / 0, ⌘⇧ arrows, ⌘⌥H) to other apps.
+ *          listens. On macOS main.ts passes the Mac keys (globalHotkeys(true)): ⌘ for Ctrl from Mac 1.8.3
+ *          (ADR-0139; ⌃ in 1.8.1 and 1.8.2). ADR-0139: on a Mac, Ask AI's key is held only during a call too
+ *          (askKiteDuringCallOnly), so outside a call the app holds no key at all and every ⌘ key is the other
+ *          apps'. Windows keeps Ask AI for as long as the app runs (ADR-0030).
  * Used by: src/main.ts (installHotkeys)
  * Depends on: electron (globalShortcut, ipcMain types), @kite/shared (DEFAULT_GLOBAL_HOTKEYS,
  *             HOTKEY_ACTIONS, HotkeyStatus), src/channels.ts
@@ -74,7 +76,8 @@ export interface HotkeyController {
   /** True while the shortcuts are on. */
   enabled(): boolean;
   /**
-   * Holds the Ask Kite shortcut for as long as the app runs (ADR-0030). disable() leaves it.
+   * Holds the Ask Kite shortcut for as long as the app runs (ADR-0030, Windows). disable() leaves it, unless the
+   * controller holds it only during calls (ADR-0139, Mac), where enable() and disable() hold and release it.
    *
    * @returns Whether it could be registered.
    */
@@ -92,7 +95,7 @@ export interface HotkeyController {
   check(): HotkeyStatus[];
 }
 
-/** Mac 1.8.1: the keys of the two shortcuts held outside the call set (ADR-0110 amended 27 Nov 2026). */
+/** Mac 1.8.1: the keys of the two shortcuts outside the call set (ADR-0110 amended 27 Nov 2026; ⌘ from 1.8.3). */
 export interface OwnKeys {
   /** Ask Kite's keys (held for as long as the app runs). */
   askKite: string;
@@ -107,8 +110,10 @@ export interface OwnKeys {
  * @param send           Carries out a shortcut (the page's actions go to the page, the overlay's
  *                       to the overlay window).
  * @param accelerators   The shortcuts (default DEFAULT_GLOBAL_HOTKEYS).
- * @param own            Ask Kite's and Transcript's keys (Mac 1.8.1: with Control on a Mac; default the Windows
- *                       keys).
+ * @param own            Ask Kite's and Transcript's keys (on a Mac the Mac's; default the Windows keys).
+ * @param askKiteWithCall ADR-0139 (Mac 1.8.3): true to hold Ask Kite's key only during a call: enable() registers it
+ *                       with the call's keys and disable() releases it. False (Windows, default): enableAskKite()
+ *                       holds it for as long as the app runs.
  * @returns The controller.
  * Called from: installHotkeys(); tests
  */
@@ -120,6 +125,7 @@ export function createHotkeys(
     askKite: ASK_KITE_HOTKEY,
     transcript: TRANSCRIPT_HOTKEY,
   },
+  askKiteWithCall = false,
 ): HotkeyController {
   /** The Ask Kite shortcut, once the app has asked for it. */
   let askKite: HotkeyStatus | null = null;
@@ -136,12 +142,38 @@ export function createHotkeys(
     voiceCancel = null;
   };
 
+  /**
+   * Registers Ask Kite's key (once; a second call keeps the first status).
+   *
+   * @returns Whether it could be registered.
+   */
+  const holdAskKite = (): HotkeyStatus => {
+    if (askKite?.registered) return askKite;
+    let ok = false;
+    try {
+      ok = globalShortcut.register(own.askKite, () => send('ask-kite'));
+    } catch {
+      // An accelerator the OS cannot register at all counts as unavailable.
+      ok = false;
+    }
+    askKite = { action: 'ask-kite', accelerator: own.askKite, registered: ok };
+    return askKite;
+  };
+
+  /** Releases Ask Kite's key, if held. */
+  const releaseAskKite = () => {
+    if (askKite?.registered) globalShortcut.unregister(own.askKite);
+    askKite = null;
+  };
+
   const disable = () => {
     for (const accelerator of registered) globalShortcut.unregister(accelerator);
     registered = [];
     on = false;
     // Escape never outlives the call.
     releaseVoiceCancel();
+    // ADR-0139 (Mac): Ask AI's key ends with the call too, so no key is held outside one.
+    if (askKiteWithCall) releaseAskKite();
   };
 
   /**
@@ -164,7 +196,8 @@ export function createHotkeys(
       if (ok) registered.push(accelerator);
       return { action, accelerator, registered: ok };
     });
-    return statuses;
+    // ADR-0139 (Mac): Ask AI's key is one of the call's keys (kept apart from statuses, which check() adds it to).
+    return askKiteWithCall ? [...statuses, holdAskKite()] : statuses;
   };
 
   return {
@@ -194,21 +227,10 @@ export function createHotkeys(
       }
       return voiceCancel;
     },
-    enableAskKite() {
-      let ok = false;
-      try {
-        ok = globalShortcut.register(own.askKite, () => send('ask-kite'));
-      } catch {
-        // An accelerator the OS cannot register at all counts as unavailable.
-        ok = false;
-      }
-      askKite = { action: 'ask-kite', accelerator: own.askKite, registered: ok };
-      return askKite;
-    },
+    enableAskKite: holdAskKite,
     releaseAll() {
       disable();
-      if (askKite?.registered) globalShortcut.unregister(own.askKite);
-      askKite = null;
+      releaseAskKite();
     },
     check() {
       const always = askKite ? [askKite] : [];
@@ -226,9 +248,10 @@ export function createHotkeys(
       };
       // 1.6.4 (ADR-0082): Ctrl+Alt+Enter is one of the call shortcuts, so it is in the statuses.
       if (on) return [...statuses, tryTranscript(), ...always];
+      // Outside a call: each key for a moment (on a Mac Ask AI's too, which disable() releases again).
       const found = enable();
       disable();
-      return [...found, tryTranscript(), ...always];
+      return [...found, tryTranscript(), ...(askKiteWithCall ? [] : always)];
     },
   };
 }
@@ -280,6 +303,11 @@ export interface HotkeyDeps {
    */
   ownKeys?: OwnKeys;
   /**
+   * ADR-0139 (Mac 1.8.3): true to hold Ask Kite's key only during a call (!askKiteHeldOutsideCalls(mac)); false or
+   * absent (Windows, tests): held from the start for as long as the app runs (ADR-0030).
+   */
+  askKiteDuringCallOnly?: boolean;
+  /**
    * ADR-0055 (amended 26 Nov 2026): told when the page turns the call's shortcuts on (a call started) or off
    * (it ended), so the tray offers "Turn click-through off" only during a call. Optional in tests.
    */
@@ -307,9 +335,13 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
     },
     deps.accelerators,
     deps.ownKeys,
+    deps.askKiteDuringCallOnly === true,
   );
-  const askKite = controller.enableAskKite();
-  if (!askKite.registered) console.info('desktop: Ask Kite shortcut taken by another app');
+  // ADR-0139: on a Mac nothing is held until a call starts.
+  if (deps.askKiteDuringCallOnly !== true) {
+    const askKite = controller.enableAskKite();
+    if (!askKite.registered) console.info('desktop: Ask Kite shortcut taken by another app');
+  }
   deps.ipcMain.handle(CHECK_HOTKEYS_CHANNEL, (event) => {
     if (!isKiteSender(event, deps.allowedOrigin)) {
       throw new Error('Hotkeys can only be checked by the Kite page');

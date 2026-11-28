@@ -1,6 +1,6 @@
 /**
  * Tests apps/web/src/features/help/guideKeys.ts and the guide's keys (ADR-0128): on a Mac, /help writes the keys in
- * bold as the Mac's (⌃ ⌥ K), groups too (⌃ ← / ⌃ →, ⌃ ⇧ ← / →); elsewhere it leaves them as written. Every key the
+ * bold as the Mac's (⌘ ⌥ K, ADR-0139), groups too (⌘ ← / ⌘ →, ⌘ ⇧ ← / →); elsewhere it leaves them as written. Every key the
  * guide names in bold is one of the shared table's, so the guide cannot drift from Settings. The guide's Hotkeys
  * section is the {{hotkeys}} marker (Settings → Hotkeys' own list), not a hand-written table, and no longer says
  * ⌘ ⌥ X for Click-through on a Mac.
@@ -18,16 +18,16 @@ import { USER_GUIDE_MD } from '@/features/help/guideText';
 
 describe('guideKeysFor', () => {
   it('writes the Mac’s keys on a Mac', () => {
-    expect(guideKeysFor('Ctrl+Alt+K', true)).toBe('⌃ ⌥ K');
-    expect(guideKeysFor('Ctrl+Enter', true)).toBe('⌃ ↵');
-    expect(guideKeysFor('Ctrl+Shift+Space', true)).toBe('⌃ ⇧ ␣');
-    expect(guideKeysFor('Ctrl+=', true)).toBe('⌃ =');
-    expect(guideKeysFor('Ctrl+-', true)).toBe('⌃ -');
-    expect(guideKeysFor('Ctrl+Left / Ctrl+Right', true)).toBe('⌃ ← / ⌃ →');
-    expect(guideKeysFor('Ctrl+Shift+Left / Right', true)).toBe('⌃ ⇧ ← / →');
-    expect(guideKeysFor('Ctrl+Alt+Shift+Arrows', true)).toBe('⌃ ⌥ ⇧ Arrows');
+    expect(guideKeysFor('Ctrl+Alt+K', true)).toBe('⌘ ⌥ K');
+    expect(guideKeysFor('Ctrl+Enter', true)).toBe('⌘ ↵');
+    expect(guideKeysFor('Ctrl+Shift+Space', true)).toBe('⌘ ⇧ ␣');
+    expect(guideKeysFor('Ctrl+=', true)).toBe('⌘ =');
+    expect(guideKeysFor('Ctrl+-', true)).toBe('⌘ -');
+    expect(guideKeysFor('Ctrl+Left / Ctrl+Right', true)).toBe('⌘ ← / ⌘ →');
+    expect(guideKeysFor('Ctrl+Shift+Left / Right', true)).toBe('⌘ ⇧ ← / →');
+    expect(guideKeysFor('Ctrl+Alt+Shift+Arrows', true)).toBe('⌘ ⌥ ⇧ Arrows');
     expect(guideKeysFor('Click-through on — press Ctrl+Alt+X to turn off', true)).toBe(
-      'Click-through on — press ⌃ ⌥ X to turn off',
+      'Click-through on — press ⌘ ⌥ X to turn off',
     );
   });
 

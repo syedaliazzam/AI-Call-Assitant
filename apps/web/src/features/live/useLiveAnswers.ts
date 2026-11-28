@@ -159,7 +159,7 @@ export const ALREADY_ANSWERING_NOTICE = 'Already answering — the answer is on 
 
 /**
  * ADR-0076 (G3): a press with nothing at all to answer. ADR-0128: the keys come from the one source, so a Mac reads
- * ⌃ ↵ and ⌃ ⇧ ␣ (this said Ctrl+Enter everywhere until then).
+ * ⌘ ↵ and ⌘ ⇧ ␣ (ADR-0139; ⌃ in Mac 1.8.1 and 1.8.2; this said Ctrl+Enter everywhere until ADR-0128).
  *
  * @param mac True on a Mac.
  * @returns The notice.
