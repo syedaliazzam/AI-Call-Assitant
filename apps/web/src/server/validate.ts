@@ -38,6 +38,7 @@ import {
   MAX_NOTES_CHARS,
   MAX_NOTES_LINES,
   MAX_TAIL_LINES,
+  MAX_WHO_CHARS,
   MAX_CALL_MEMORY_CHARS,
   MAX_CALL_MEMORY_LINES,
   type CallMemoryRequest,
@@ -145,6 +146,8 @@ const callLineSchema = z
     speaker: z.enum(['you', 'them']),
     text: z.string().max(MAX_LINE_CHARS),
     at: atSchema,
+    // ADR-0138: who among the other side's people said it (speaker labels), when the call has several.
+    who: z.string().trim().min(1).max(MAX_WHO_CHARS).optional(),
   })
   .strict();
 

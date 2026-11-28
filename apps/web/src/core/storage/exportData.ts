@@ -173,6 +173,8 @@ const UtteranceSchema = z.object({
   text: z.string(),
   tStart: z.number(),
   tEnd: z.number(),
+  // ADR-0138: the other side's voice (speaker labels), kept on import.
+  voice: z.number().int().min(1).optional(),
 });
 const AnswerSchema = z.object({
   id: z.string().min(1),

@@ -96,6 +96,12 @@ export interface CloudSttHandlers {
    * Without this handler no voice stream is opened.
    */
   onVoiceEvent?: (event: CloudEvent) => void;
+  /**
+   * ADR-0138: speaker labels for "Them" from the labeller socket. `socket` counts the labeller sockets of
+   * this call (1, 2…): Deepgram's speaker numbers restart with each one. Without this handler no labeller
+   * is opened (the page leaves it out when the user turned speaker labels off).
+   */
+  onLabels?: (event: Extract<CloudEvent, { type: 'labels' }>, socket: number) => void;
 }
 
 /** ADR-0101: after the voice stream failed to open or dropped, how long until it is tried again, ms. */
@@ -296,6 +302,12 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
   let voiceRetryAt = 0;
   // Whether the voice stream ever opened in this call (a first one gets the backlog, a reopened one not).
   let voiceOpenedOnce = false;
+  // ADR-0138: the "Them" labeller socket (speaker labels), whether it is being opened, when to try again, and
+  // how many have opened in this call.
+  let labelSocket: DeepgramChannel | null = null;
+  let labelOpening = false;
+  let labelRetryAt = 0;
+  let labelSockets = 0;
 
   /**
    * A fresh channel state.
@@ -626,6 +638,94 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     })();
   }
 
+  /**
+   * ADR-0138: opens the "Them" labeller: Nova-3 with diarize=true on the same audio as the Flux socket, used
+   * only for each word's speaker (Flux's words stay the transcript). English sessions only, when the page
+   * listens for labels and the server allows them (models.labels; KITE_STT_DIARIZE=off removes it). The
+   * first one also gets the last VOICE_BACKLOG_S of audio. Failures are traced and retried after
+   * VOICE_RETRY_MS; they never affect the transcript.
+   */
+  function openLabels(): void {
+    if (stopped || labelSocket || labelOpening) return;
+    if (options.language !== 'en' || !handlers.onLabels || !channels.them.attached) return;
+    labelOpening = true;
+    const startedAt = deps.now();
+    void (async () => {
+      try {
+        const reply = await getToken();
+        const model = reply.models.labels;
+        if (!model || kindOf(model) !== 'nova') {
+          // Switched off on the server (or not a Nova model): never retried in this call.
+          labelOpening = false;
+          labelRetryAt = Number.POSITIVE_INFINITY;
+          trace('labels-off', {});
+          return;
+        }
+        const number = labelSockets + 1;
+        const socket: DeepgramChannel = new DeepgramChannel({
+          channel: 'them',
+          url: buildListenUrl({
+            host: reply.host,
+            model,
+            language: 'en',
+            keyterms: [],
+            optional: false,
+            diarize: true,
+          }),
+          kind: 'nova',
+          labels: true,
+          token: reply.token,
+          clockOffsetMs: () => clockOffset ?? 0,
+          now: deps.now,
+          ...(deps.createSocket ? { createSocket: deps.createSocket } : {}),
+          onEvent: (event) => {
+            if (!stopped && labelSocket === socket && event.type === 'labels') {
+              handlers.onLabels?.(event, number);
+            }
+          },
+          onMessage: () => undefined,
+          onClose: (closed) => {
+            trace('labels-socket-close', { code: closed.code, expected: closed.expected });
+            if (labelSocket !== socket) return;
+            labelSocket = null;
+            labelRetryAt = deps.now() + VOICE_RETRY_MS;
+          },
+          onConfigured: () => undefined,
+        });
+        await socket.open(OPEN_TIMEOUT_MS);
+        labelOpening = false;
+        if (stopped || !channels.them.attached) {
+          socket.close();
+          return;
+        }
+        if (labelSockets === 0 && clockOffset !== null) {
+          const newest = channels.them.ring.newestEnd();
+          const from = Math.max(
+            channels.them.attachedFrom ?? 0,
+            newest === null ? 0 : newest - VOICE_BACKLOG_S,
+          );
+          for (const kept of channels.them.ring.since(from)) {
+            socket.send(toLinear16(kept.samples), kept.endTime);
+          }
+        }
+        labelSockets = number;
+        labelSocket = socket;
+        trace('labels-socket-open', { ms: deps.now() - startedAt });
+      } catch {
+        labelOpening = false;
+        labelRetryAt = deps.now() + VOICE_RETRY_MS;
+        trace('labels-socket-open-failed', { ms: deps.now() - startedAt });
+      }
+    })();
+  }
+
+  /** ADR-0138: closes the labeller (the other side's audio stopped, or the call ended). */
+  function closeLabels(): void {
+    const socket = labelSocket;
+    labelSocket = null;
+    socket?.close();
+  }
+
   /** Closes the voice stream (the microphone stopped, or the call ended). */
   function closeVoice(): void {
     const socket = voiceSocket;
@@ -644,6 +744,8 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     const online = deps.online();
     // ADR-0101: the voice stream comes back by itself after a failure.
     if (online && !voiceSocket && !voiceOpening && now >= voiceRetryAt) openVoice();
+    // ADR-0138: so does the labeller.
+    if (online && !labelSocket && !labelOpening && now >= labelRetryAt) openLabels();
     for (const channel of ['them', 'you'] as const) {
       const state = channels[channel];
       if (!state.attached) continue;
@@ -699,6 +801,8 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     }
     // ADR-0101: the microphone's audio also goes to the voice stream (whatever engine the transcript uses).
     if (message.channel === 'you' && voiceSocket) voiceSocket.send(message.pcm, message.endTime);
+    // ADR-0138: the labeller hears the same "Them" audio as the transcript socket.
+    if (message.channel === 'them' && labelSocket) labelSocket.send(message.pcm, message.endTime);
     if (state.failover.engine === 'local') {
       options.local()?.accept(message.channel, message.samples, message.endTime);
     }
@@ -775,6 +879,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       state.opening = true;
       // ADR-0101: the microphone's voice stream opens alongside (English sessions).
       if (channel === 'you') openVoice();
+      if (channel === 'them') openLabels();
       // Connect never waits for Deepgram: the socket opens in the background, and the audio of the
       // meantime is kept (ring buffer) and sent first once it is open.
       void openSocket(channel).then(
@@ -807,6 +912,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       const state = channels[channel];
       if (!state.attached) return;
       if (channel === 'you') closeVoice();
+      if (channel === 'them') closeLabels();
       state.attached = false;
       state.openSince = null;
       state.attachedFrom = null;
@@ -882,6 +988,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       clearInterval(timer);
       stopWatching();
       closeVoice();
+      closeLabels();
       for (const channel of ['them', 'you'] as const) {
         disconnect(channel);
         channels[channel].socket?.close();

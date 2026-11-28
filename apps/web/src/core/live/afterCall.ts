@@ -361,10 +361,12 @@ export function createAfterCallDeps(): AfterCallDeps {
     documents: listDocuments,
     callData: async (call) => {
       const view = (await loadSessionCalls(call.sessionId)).find((one) => one.id === call.id);
-      const lines = (view?.lines ?? []).map(({ speaker, text, tStart }) => ({
+      const lines = (view?.lines ?? []).map(({ speaker, text, tStart, voice }) => ({
         speaker,
         text,
         tStart,
+        // ADR-0138: the other side's voice, so the notes can say who among them spoke.
+        ...(voice !== undefined ? { voice } : {}),
       }));
       const answers = view?.answers ?? [];
       const lastAt = Math.max(
@@ -381,6 +383,8 @@ export function createAfterCallDeps(): AfterCallDeps {
           ...input,
           callStartedAt: call.startedAt,
           ...(call.themName ? { callTheirName: call.themName } : {}),
+          // ADR-0138: the names given to the other side's voices in this call.
+          ...(call.voiceNames ? { voiceNames: call.voiceNames } : {}),
         },
         {
           save: (stored) =>

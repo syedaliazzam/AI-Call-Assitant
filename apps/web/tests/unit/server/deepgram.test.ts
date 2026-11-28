@@ -30,10 +30,24 @@ describe('getDeepgramConfig', () => {
       host: DEFAULT_DEEPGRAM_HOST,
       themModel: DEFAULT_THEM_MODEL,
       youModel: DEFAULT_YOU_MODEL,
+      // ADR-0138: speaker labels on unless switched off.
+      labelModel: 'nova-3',
     });
     expect(DEFAULT_DEEPGRAM_HOST).toBe('api.eu.deepgram.com');
     expect(DEFAULT_THEM_MODEL).toBe('flux-general-en');
     expect(DEFAULT_YOU_MODEL).toBe('nova-3');
+  });
+
+  it('ADR-0138: KITE_STT_DIARIZE=off switches speaker labels off for everyone (the kill switch)', () => {
+    expect(
+      getDeepgramConfig({ DEEPGRAM_API_KEY: KEY, KITE_STT_DIARIZE: 'off' })?.labelModel,
+    ).toBeNull();
+    expect(
+      getDeepgramConfig({ DEEPGRAM_API_KEY: KEY, KITE_STT_DIARIZE: ' OFF ' })?.labelModel,
+    ).toBeNull();
+    expect(getDeepgramConfig({ DEEPGRAM_API_KEY: KEY, KITE_STT_DIARIZE: 'on' })?.labelModel).toBe(
+      'nova-3',
+    );
   });
 
   it('takes the host and models from the server settings', () => {
@@ -47,6 +61,7 @@ describe('getDeepgramConfig', () => {
       host: 'api.deepgram.com',
       themModel: 'nova-3',
       youModel: 'nova-3-medical',
+      labelModel: 'nova-3',
     });
   });
 

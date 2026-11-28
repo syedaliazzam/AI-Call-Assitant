@@ -81,10 +81,12 @@ import { thisDeviceId } from '@/core/live/deviceId';
 import { saveCall, updateCall, watchCall } from '@/core/storage/calls';
 import { SttHealthMonitor, type SttHealthStatus } from '@/core/stt/health';
 import { createSttEngine, type SttEngine } from '@/core/stt/sttEngine';
+import { SpeakerLabels, ThemSplitter } from '@/core/transcript/voices';
+import { speakerLabelsOn } from '@/core/storage/speakerLabelsPrefs';
 import { createCloudStt, type CloudStt } from '@/core/stt/cloudStt';
 import { withNameKeyterm } from '@/core/stt/sessionHotwords';
 import { findNameOffer, theirLabel, theirName, withTheirName } from '@/core/transcript/theirName';
-import type { CloudEvent } from '@/core/stt/deepgram';
+import type { CloudEvent, LabelWord } from '@/core/stt/deepgram';
 import type { ChannelEngine } from '@/core/stt/failover';
 import { mayRestart, soundCountsForWatchdog, TranscriptWatchdog } from '@/core/stt/watchdog';
 import { accurateWanted, getTranscriptionMode } from '@/core/storage/transcriptionPrefs';
@@ -497,6 +499,8 @@ export function LivePage({
   // ADR-0093: the other person's name for this call, from "Rename Them to …?" ('' none: the session's
   // contact name, else "Interviewer" or "Them"), and the name offered when they introduced themselves.
   const [callTheirName, setCallTheirName] = useState('');
+  // ADR-0138: the names the user gave the other side's voices in this call (saved on the call record).
+  const [voiceNames, setVoiceNames] = useState<Record<string, string>>({});
   const [nameOffer, setNameOffer] = useState<string | null>(null);
   // Names the user said Not now to in this call (never offered again), and the lines already looked at.
   const declinedNames = useRef(new Set<string>());
@@ -542,6 +546,11 @@ export function LivePage({
   const engineRef = useRef<SttEngine | null>(null);
   // ADR-0076: the call's cloud transcription (accounts with cloud transcription only), or null.
   const cloudRef = useRef<CloudStt | null>(null);
+  // ADR-0138: this call's speaker labels, the splitter of the other side's turns, and the labeller socket's
+  // number (Deepgram's speaker numbers restart with each one). Null when the user turned labels off.
+  const speakerLabelsRef = useRef<SpeakerLabels | null>(null);
+  const themSplitterRef = useRef<ThemSplitter | null>(null);
+  const labelSocketRef = useRef(0);
   // ADR-0076: which channels use the on-device engine instead of Deepgram (for the notice and the watchdog).
   const [localChannels, setLocalChannels] = useState<readonly Speaker[]>([]);
   // Batch C (P1-1): the other side's Flux turn events, for the speculative answer's hold (useLiveAnswers).
@@ -845,6 +854,63 @@ export function LivePage({
    */
   const onCloudEvent = useCallback(
     (channel: Speaker, event: CloudEvent) => {
+      // ADR-0138: with speaker labels on, the other side's turn is split by speaker and by pause.
+      const splitter = channel === 'them' ? themSplitterRef.current : null;
+      if (splitter && (event.type === 'partial' || event.type === 'final')) {
+        if (event.text.trim()) {
+          silence.current?.heard(channel, Date.now());
+          dictationRoute.them(event.text, event.tStart, event.tEnd);
+        }
+        if (event.type === 'partial' && event.text === '') {
+          splitter.reset();
+          transcript.addPartial(channel, '', null);
+          return;
+        }
+        if (event.words && event.words.length > 0) {
+          const addLine = (
+            line: { text: string; tStart: number; tEnd: number; voice: number | null },
+            endOfTurn: boolean,
+          ) => {
+            const stored = transcript.addFinal({
+              speaker: channel,
+              text: line.text,
+              tStart: line.tStart,
+              tEnd: line.tEnd,
+              ...(endOfTurn ? { endOfTurn: true } : {}),
+              ...(line.voice !== null ? { voice: line.voice } : {}),
+            });
+            callTimings.noteFinal({
+              id: stored.id,
+              speaker: channel,
+              tStart: line.tStart,
+              tEnd: line.tEnd,
+              engine: 'deepgram',
+            });
+          };
+          if (event.type === 'partial') {
+            const split = splitter.partial(event.text, event.words);
+            for (const line of split.commit) addLine(line, false);
+            if (split.grey) {
+              transcript.addPartial(
+                channel,
+                split.grey.text,
+                split.grey.tStart,
+                split.grey.tEnd,
+                split.grey.voice,
+              );
+            } else if (split.commit.length > 0) transcript.addPartial(channel, '', null);
+            callTimings.notePartial(channel);
+            return;
+          }
+          const lines = splitter.final(event.text, event.words);
+          lines.forEach((line, index) =>
+            addLine(line, event.endOfTurn && index === lines.length - 1),
+          );
+          return;
+        }
+        // No word times on this event: as before.
+        splitter.reset();
+      }
       // ADR-0082: words prove the channel hears sound (never a false "can't hear" warning).
       if ((event.type === 'partial' || event.type === 'final') && event.text.trim()) {
         silence.current?.heard(channel, Date.now());
@@ -896,6 +962,8 @@ export function LivePage({
         if (channel === 'them') themTurns.emit(event.event);
         return;
       }
+      // ADR-0138: labels come through onLabels, never here.
+      if (event.type === 'labels') return;
       callTimings.noteTrace('speech-started', { channel, at: event.at });
     },
     [transcript, dictationRoute, themTurns],
@@ -972,6 +1040,9 @@ export function LivePage({
       // ADR-0076: the call's sockets and audio worker go with the page.
       cloudRef.current?.stop();
       cloudRef.current = null;
+      // ADR-0138: the next call starts with its own labels (and reads the switch again).
+      speakerLabelsRef.current = null;
+      themSplitterRef.current = null;
       cloudVoiceRef.current = null;
       engine.stop();
       engineRef.current = null;
@@ -1134,6 +1205,12 @@ export function LivePage({
       // ADR-0076: a cloud call streams to Deepgram; the on-device engine is its idle fallback. One object
       // per call: a Reconnect re-attaches the same one (its sockets open again).
       if (cloudStt && !cloudRef.current) {
+        // ADR-0138: speaker labels for this call (the switch in Settings → Transcription; on by default).
+        if (speakerLabelsOn()) {
+          speakerLabelsRef.current = new SpeakerLabels();
+          themSplitterRef.current = new ThemSplitter(speakerLabelsRef.current);
+          labelSocketRef.current = 0;
+        }
         cloudRef.current = createCloudStt({
           local: () => engineRef.current,
           // Flux is English only: any other language uses Nova-3 multilingual on both channels.
@@ -1143,6 +1220,22 @@ export function LivePage({
             !transcript.lines().some((line) => line.speaker === channel && !line.final),
           handlers: {
             onEvent: onCloudEvent,
+            // ADR-0138: speaker labels for the other side, unless the user turned them off.
+            ...(themSplitterRef.current && speakerLabelsRef.current
+              ? {
+                  onLabels: (
+                    event: { words: LabelWord[]; final: boolean; from: number; to: number },
+                    socket: number,
+                  ) => {
+                    const labels = speakerLabelsRef.current;
+                    if (!labels) return;
+                    if (labelSocketRef.current !== 0 && socket !== labelSocketRef.current)
+                      labels.newSocket();
+                    labelSocketRef.current = socket;
+                    labels.add(event.words, event.final, event.from, event.to);
+                  },
+                }
+              : {}),
             onEngine: onCloudEngine,
             onGap: (channel, from, to) => {
               transcript.noteGap(channel, from, to);
@@ -1215,6 +1308,7 @@ export function LivePage({
         setCallId(id);
         // ADR-0093: a new call starts with the session's name for the other person, and no offer.
         setCallTheirName('');
+        setVoiceNames({});
         setNameOffer(null);
         declinedNames.current.clear();
         nameCheckedLines.current.clear();
@@ -1426,7 +1520,11 @@ export function LivePage({
     const startedAt = callStartedAt;
     // ADR-0076: the sockets have ended (endCall waited for them); the audio worker goes too.
     cloud?.stop();
-    if (cloudRef.current === cloud) cloudRef.current = null;
+    if (cloudRef.current === cloud) {
+      cloudRef.current = null;
+      speakerLabelsRef.current = null;
+      themSplitterRef.current = null;
+    }
     if (cloudVoiceRef.current === cloud) cloudVoiceRef.current = null;
     setLocalChannels([]);
     // ADR-0066: the user's own saved lines are transcribed again after the call (on-device Accurate);
@@ -1784,6 +1882,23 @@ export function LivePage({
     if (id) void updateCall(id, { themName: clean }).catch(() => false);
   }, []);
 
+  /**
+   * ADR-0138: renames one of the other side's voices for this call ("Speaker 2" → "Simon"), saved on the call.
+   *
+   * @param voice The voice number.
+   * @param name  The new name.
+   */
+  const renameVoice = useCallback((voice: number, name: string) => {
+    const clean = cleanPersonName(name);
+    if (!clean) return;
+    setVoiceNames((current) => {
+      const next = { ...current, [String(voice)]: clean };
+      const id = callIdRef.current;
+      if (id) void updateCall(id, { voiceNames: next }).catch(() => false);
+      return next;
+    });
+  }, []);
+
   /** ADR-0093: Not now on the offer: that name is not offered again in this call. */
   const dismissName = useCallback(() => {
     setNameOffer((offer) => {
@@ -1933,6 +2048,8 @@ export function LivePage({
       youName={accountName}
       startedAt={callStartedAt ?? undefined}
       flush={platform === 'browser'}
+      voiceNames={voiceNames}
+      onRenameVoice={renameVoice}
       {...(answerBridge
         ? {
             onAnswerThis: (group: TranscriptGroup) =>
@@ -1977,6 +2094,7 @@ export function LivePage({
         echoCount={echoStats.count}
         nameOffer={nameOffer}
         onRenameThem={renameThem}
+        voiceNames={voiceNames}
         onDismissName={dismissName}
         {...(recording.available ? { recording } : {})}
         {...(cloudStt

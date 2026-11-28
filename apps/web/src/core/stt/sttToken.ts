@@ -70,6 +70,13 @@ export async function fetchSttToken(fetchImpl: typeof fetch = fetch): Promise<St
     token: body.token,
     expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 60,
     host: body.host,
-    models: { them: body.models.them, you: body.models.you },
+    models: {
+      them: body.models.them,
+      you: body.models.you,
+      // ADR-0138: the speaker-label model, when the server allows labels.
+      ...(typeof body.models.labels === 'string' && body.models.labels !== ''
+        ? { labels: body.models.labels }
+        : {}),
+    },
   };
 }

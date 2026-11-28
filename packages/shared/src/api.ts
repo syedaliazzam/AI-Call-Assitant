@@ -327,6 +327,12 @@ export interface CallLine {
   text: string;
   /** When the line started, in whole seconds since the call connected (shown as mm:ss). */
   at: number;
+  /**
+   * ADR-0138: which of the other side's people said it, when speaker labels found more than one voice in
+   * the call ("Speaker 2", or the name the user gave). Absent otherwise, so a call with one voice keeps its
+   * bytes (prompt caching). At most MAX_WHO_CHARS. Never logged.
+   */
+  who?: string;
 }
 
 /** A stable transcript line in the conversation (final, about 5 s old, not an echo). */
@@ -395,6 +401,9 @@ export const MAX_TAIL_LINES = 100;
 
 /** Longest transcript line or question, in characters. */
 export const MAX_LINE_CHARS = 2_000;
+
+/** ADR-0138: the longest speaker name a line may carry (CallLine.who), in characters. */
+export const MAX_WHO_CHARS = 60;
 
 /**
  * ADR-0133: what a key press on the call sends besides the conversation and the question (which holds
@@ -851,6 +860,11 @@ export interface SttTokenResponse {
     them: string;
     /** Model for the microphone, for example 'nova-3'. */
     you: string;
+    /**
+     * ADR-0138: the speaker-label model for "Them" (a Nova model, with diarize), or absent when speaker labels
+     * are switched off on the server (KITE_STT_DIARIZE=off) or the server is older.
+     */
+    labels?: string;
   };
 }
 

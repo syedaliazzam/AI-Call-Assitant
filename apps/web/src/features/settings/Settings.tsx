@@ -50,6 +50,7 @@ import { DataTransfer } from './DataTransfer';
 import { HotkeyList } from './HotkeyList';
 import { LearnedLessons } from './LearnedLessons';
 import { OverlaySetting } from './OverlaySetting';
+import { SpeakerLabelsSetting } from './SpeakerLabelsSetting';
 import { TranscriptionSetting } from './TranscriptionSetting';
 import { RecordingSetting } from './RecordingSetting';
 import { GoogleDriveSetting } from '@/features/drive/GoogleDriveSetting';
@@ -282,6 +283,8 @@ export function Settings({ isAdmin }: SettingsProps) {
       <Section title="Transcription">
         <div className="flex flex-col gap-5">
           <TranscriptionSetting />
+          {/* ADR-0138: speaker labels for the other side (on by default). */}
+          <SpeakerLabelsSetting />
           {/* 1.5.1 (ADR-0069): the device-side call timing log, for the re-test. */}
           <CallTimingLog />
         </div>

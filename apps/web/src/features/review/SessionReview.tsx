@@ -291,6 +291,32 @@ export function SessionReview({
   }
 
   /**
+   * ADR-0138: renames one of the other side's voices in the shown call ("Speaker 2" → "Simon"): its turns,
+   * downloads and, when the call is already in Google Drive, its transcript PDF there.
+   *
+   * @param voice The voice number.
+   * @param name  The new name.
+   */
+  async function renameVoice(voice: number, name: string) {
+    const call = review?.calls.find((one) => one.id === selectedId) ?? review?.calls[0];
+    if (!review || !call?.record) return;
+    setRenameStatus(null);
+    const next = { ...(call.record.voiceNames ?? {}), [String(voice)]: name };
+    await updateCall(call.id, { voiceNames: next }).catch(() => false);
+    await reload();
+    if (call.record.drive.state !== 'done') return;
+    setRenameStatus('Updating the transcript and notes in Google Drive…');
+    const outcome = await refreshRenamedCall(review.session.id, call.id, accountName);
+    setRenameStatus(
+      outcome === 'replaced'
+        ? 'The transcript and notes in Google Drive now use the new name.'
+        : outcome === 'failed'
+          ? 'The files in Google Drive could not be updated. Rename again to retry.'
+          : null,
+    );
+  }
+
+  /**
    * ADR-0129: copies the session's setup as "Copy of <name>", then opens the copy.
    *
    * @param session The session shown.
@@ -586,6 +612,13 @@ export function SessionReview({
               onChanged={() => void reload()}
               onRename={(name) => void renameCall(name)}
               renameStatus={renameStatus}
+              {...(call?.record
+                ? {
+                    callId: call.record.id,
+                    voiceNames: call.record.voiceNames ?? {},
+                    onRenameVoice: (voice: number, name: string) => void renameVoice(voice, name),
+                  }
+                : {})}
             />
           )}
           {section === 'ask' && <AskSection review={review} />}

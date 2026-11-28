@@ -38,7 +38,15 @@ export interface DeepgramConfig {
   themModel: string;
   /** Model for "You" (a Nova model such as 'nova-3'). */
   youModel: string;
+  /**
+   * ADR-0138: the speaker-label model for "Them" (Nova-3 with diarize; Flux has none), or null when speaker
+   * labels are switched off for everyone (KITE_STT_DIARIZE=off: the kill switch).
+   */
+  labelModel: string | null;
 }
+
+/** ADR-0138: the speaker-label model (Deepgram's Nova-3 streaming diarization). */
+export const DEFAULT_LABEL_MODEL = 'nova-3';
 
 /** A Deepgram token for one browser, as /api/stt/token returns it. */
 export interface MintedToken {
@@ -100,6 +108,9 @@ export function getDeepgramConfig(
     host: hostFrom(env.DEEPGRAM_HOST),
     themModel: (env.DEEPGRAM_MODEL_THEM ?? '').trim() || DEFAULT_THEM_MODEL,
     youModel: (env.DEEPGRAM_MODEL_YOU ?? '').trim() || DEFAULT_YOU_MODEL,
+    // ADR-0138: on unless switched off (the kill switch needs no deploy: change the variable and redeploy env).
+    labelModel:
+      (env.KITE_STT_DIARIZE ?? '').trim().toLowerCase() === 'off' ? null : DEFAULT_LABEL_MODEL,
   };
 }
 

@@ -107,7 +107,12 @@ async function answer(user: TokenUser | null, deps: SttTokenDeps): Promise<Respo
       token: minted.token,
       expiresIn: minted.expiresIn,
       host: config.host,
-      models: { them: config.themModel, you: config.youModel },
+      models: {
+        them: config.themModel,
+        you: config.youModel,
+        // ADR-0138: absent when speaker labels are switched off on the server.
+        ...(config.labelModel ? { labels: config.labelModel } : {}),
+      },
     };
     // A token must never sit in a shared cache.
     return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });

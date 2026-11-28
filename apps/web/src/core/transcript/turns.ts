@@ -19,6 +19,7 @@ import { isBlip } from './blip';
 import { groupLines, type GroupLine, type TranscriptGroup } from './group';
 import type { DisplayTerm } from './display';
 import { isUnclearGroup } from './unclear';
+import { PAUSE_SPLIT_MS } from './voices';
 
 /** A pause longer than this, in ms, starts a new turn even when the same person keeps talking. */
 export const TURN_GAP_MS = 8_000;
@@ -45,6 +46,8 @@ export interface TurnPart {
   tEnd?: number;
   /** True when its words look like noise; absent means work it out from the words. */
   unclear?: boolean;
+  /** ADR-0138: the other side's voice (speaker labels), when known. */
+  voice?: number;
 }
 
 /** One turn: one speaker's consecutive parts with no pause over TURN_GAP_MS between them. */
@@ -65,6 +68,8 @@ export interface Turn<T extends TurnPart = TurnPart> {
   provisionalText: string;
   /** True when every part looks like noise (it collapses into "Unclear speech" in the live panel). */
   unclear: boolean;
+  /** ADR-0138: the other side's voice that spoke the turn (speaker labels), when known. */
+  voice?: number;
 }
 
 /** Options for mergeTurns(). */
@@ -108,8 +113,11 @@ export function mergeTurns<T extends TurnPart>(
       last !== undefined &&
       lastPart !== undefined &&
       last.speaker === part.speaker &&
+      // ADR-0138: one voice per turn, and with speaker labels a pause of PAUSE_SPLIT_MS starts a new block.
+      last.voice === part.voice &&
       last.provisionalText === '' &&
-      part.tStart - last.tEnd <= gapMs &&
+      part.tStart - last.tEnd <=
+        (part.voice !== undefined ? Math.min(gapMs, PAUSE_SPLIT_MS) : gapMs) &&
       !(options.keepUnclearApart && isUnclearGroup(lastPart) !== isUnclearGroup(part));
     if (!joins || !last) {
       turns.push({
@@ -121,6 +129,7 @@ export function mergeTurns<T extends TurnPart>(
         finalText: part.finalText.trim(),
         provisionalText: part.provisionalText.trim(),
         unclear: isUnclearGroup(part),
+        ...(part.voice !== undefined ? { voice: part.voice } : {}),
       });
       continue;
     }

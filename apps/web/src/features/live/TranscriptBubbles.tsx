@@ -20,6 +20,8 @@
  */
 'use client';
 
+import { hasSeveralVoices, voiceName } from '@/core/transcript/voices';
+import { InlineRename } from '@/ui/InlineRename';
 import { useMemo, useState } from 'react';
 import type { TranscriptGroup } from '@/core/transcript/group';
 import {
@@ -41,6 +43,8 @@ export type BubbleGroup = Pick<
   tEnd?: number;
   /** True when its words look like noise; absent means work it out from the words. */
   unclear?: boolean;
+  /** ADR-0138: the other side's voice (speaker labels), when known. */
+  voice?: number;
 };
 
 /** Props for TranscriptBubbles. */
@@ -64,6 +68,10 @@ export interface TranscriptBubblesProps<T extends BubbleGroup = BubbleGroup> {
   answeredIds?: ReadonlySet<string>;
   /** Shown when there are no bubbles yet. */
   emptyText?: string;
+  /** ADR-0138: the names given to the other side's voices in this call ("2" → "Simon"). */
+  voiceNames?: Readonly<Record<string, string>>;
+  /** ADR-0138: renames one of the other side's voices; when given, their names can be renamed in place. */
+  onRenameVoice?: (voice: number, name: string) => void;
 }
 
 /** Text size of each layout (v1.3.0, ADR-0057: the overlay's lines are 17/600). */
@@ -120,7 +128,17 @@ export function TranscriptBubbles<T extends BubbleGroup>({
   onAnswerThis,
   answeredIds,
   emptyText = 'Nothing said yet.',
+  voiceNames,
+  onRenameVoice,
 }: TranscriptBubblesProps<T>) {
+  // ADR-0138: with two or more voices on the other side, each is named ("Speaker 1", or the name given).
+  const severalVoices = useMemo(
+    () =>
+      hasSeveralVoices(
+        groups.filter((group) => group.speaker === 'them').map((group) => group.voice),
+      ),
+    [groups],
+  );
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // Noise stays apart from speech, so it can still collapse (ADR-0044).
   const turns = useMemo(
@@ -147,7 +165,12 @@ export function TranscriptBubbles<T extends BubbleGroup>({
   const row = ({ turn }: ShownTurn<T>) => {
     const style = SPEAKER_STYLE[turn.speaker];
     const you = turn.speaker === 'you';
-    const name = you ? youName?.trim() || DEFAULT_YOU_NAME : themName?.trim() || DEFAULT_THEM_NAME;
+    const voice = !you && severalVoices ? turn.voice : undefined;
+    const name = you
+      ? youName?.trim() || DEFAULT_YOU_NAME
+      : voice !== undefined
+        ? voiceName(voice, voiceNames)
+        : themName?.trim() || DEFAULT_THEM_NAME;
     const target = you ? null : answerTarget(turn);
     const answered = target ? (answeredIds?.has(target.id) ?? false) : false;
     const question = !you && turn.parts.some((part) => part.question);
@@ -158,7 +181,15 @@ export function TranscriptBubbles<T extends BubbleGroup>({
         className="group/bubble flex flex-col gap-0.5"
       >
         <span className={`flex flex-wrap items-center gap-x-2 ${META_SIZE[size]}`}>
-          <span className={`font-semibold ${style.label}`}>{name}</span>
+          {voice !== undefined && onRenameVoice ? (
+            <InlineRename
+              name={name}
+              onRename={(next) => onRenameVoice(voice, next)}
+              className={`font-semibold ${style.label}`}
+            />
+          ) : (
+            <span className={`font-semibold ${style.label}`}>{name}</span>
+          )}
           <span className="tabular-nums text-ui-muted">{formatElapsed(turn.tStart - start)}</span>
           {question && (
             <span

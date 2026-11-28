@@ -79,6 +79,7 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
             size="overlay"
             themName={state?.themName}
             youName={youName}
+            {...(state?.voiceNames ? { voiceNames: state.voiceNames } : {})}
             startedAt={state?.startedAt}
             answeredIds={answeredIds}
             onAnswerThis={(group) => onCommand({ type: 'answer-this', groupId: group.id })}

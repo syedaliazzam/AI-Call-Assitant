@@ -11,6 +11,7 @@
  *
  * memoryDue() and memoryRequest() are pure. The memory is call content: never logged.
  */
+import { whoOf } from '../transcript/voices';
 import {
   MAX_CALL_MEMORY_LINES,
   MAX_LINE_CHARS,
@@ -111,6 +112,8 @@ export function memoryDue(
  * @param previous      The memory so far.
  * @param lines         The lines to add (memoryDue()).
  * @param callStartedAt When the call connected (Unix ms): line times are seconds since then.
+ * @param voiceNames    ADR-0138: the names given to the other side's voices in this call.
+ * @param allLines      ADR-0138: the call's lines so far (whether it has several voices).
  * @returns The request body.
  * Called from: useLiveAnswers.ts; tests
  */
@@ -119,7 +122,11 @@ export function memoryRequest(
   previous: string,
   lines: readonly Utterance[],
   callStartedAt: number,
+  voiceNames: Readonly<Record<string, string>> = {},
+  allLines: readonly Utterance[] = lines,
 ): CallMemoryRequest {
+  // ADR-0138: which of the other side's people said each line, when the call has several voices.
+  const who = whoOf(allLines, voiceNames);
   return {
     session: {
       type: session.type.slice(0, 40),
@@ -131,6 +138,7 @@ export function memoryRequest(
       speaker: line.speaker,
       text: line.text.trim().slice(0, MAX_LINE_CHARS),
       at: Math.max(0, Math.floor((line.tStart - callStartedAt) / 1_000)),
+      ...(who(line) ? { who: who(line)! } : {}),
     })),
   };
 }
