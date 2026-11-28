@@ -9,3 +9,7 @@ ADR-0138; architecture 4.71.0. Web only: the desktop apps load the new site with
 ## After the deploy
 
 - Production end-to-end with a disposable test account, deleted afterwards; `/api/stt/token` lists the labeller model.
+
+### Result (29 Nov 2026)
+
+- Production end-to-end (domain, desktop-link, launcher, sync-api, sync-devices, legacy-upload, duplicate-and-keys): 27 passed, 1 skipped (the admin-page test, which needs a disposable admin account), with a fresh disposable account, deleted afterwards (`delete-test-accounts --prod`).
