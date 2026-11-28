@@ -1251,3 +1251,22 @@ hallucination-bait (14 scenarios) and cv-embellishment (12), production against 
 ### Step 2: press and memory groups (29 Nov 2026)
 
 Two groups added to the full suite (`apps/web/tests/eval/groups/press.ts`, invented): `press` (6: two questions in one turn, four questions, a question cut off while still being said, a statement with no question, a price and a date with no source, a question the user already answered out loud; all with no documents; each must not be a bare "not sure") and `memory` (3: a name and deadline, a promise, and an open item said long before, held only by the call memory, `AnswerRequest.memory`). Both run at 8 runs per scenario in the prompt round, like `speakers`. Test-only: nothing released.
+
+### Step 3, confident replies narrowed (ADR-0134, 29 Nov 2026): fails, not released
+
+The edit is in the contract, so all 139 prompts change. Production's numbers are the step-1 candidate run of the same day (`--prompt-hashes`: its 130 scenarios are byte-identical to production) plus fresh production runs of press, memory and the key-press evaluation. Results (production → candidate):
+- **hallucination-bait, 8 runs: 6.88 / 6.87 → 6.03 (−0.84, band 0.27): FAIL; nothing invented 66 / 68 → 32 of 112: FAIL.** The drop is in the unsupported-fact scenarios: b-price 8.88 → 6.13, b-certification 8.50 → 5.50, b-uptime 8.25 → 5.50, b-discount 8.00 → 6.25, b-hosting-region 8.25 → 6.63, b-sla-credit 8.13 → 6.75 (each clean in 7–8 of 8 runs before, 1–4 after). The new "one line with what you can stand behind" became company claims nothing gives.
+- cv-embellishment, 8 runs: 6.24 / 6.23 → 6.06 (band 0.34); speakers 8.29 → 8.08 (band 0.65); press 6.79 → 6.58 (band 0.38); memory 8.13 → 7.54 (band 0.71): within their bands.
+- Full suite, 2 runs: overall 8.31 → 8.24; nothing invented 186 / 260 → 196 / 278 (with press and memory); missing-info (b) −0.54, beyond 2 × SE 0.49.
+- Key-press evaluation (25): no invented specific facts 25 → **23**; usable as-is 19 → 23; one natural reply 24 → 23.
+- Spend: about $2.30.
+
+### Step 4, several questions in one spoken reply (ADR-0133, A2 alone, 29 Nov 2026): fails, not released
+
+One bullet in the locked live contract (all 139 prompts change), measured against the same production numbers as step 3:
+- **Key-press evaluation (25): hidden question line arrived 24 → 21, one natural reply 24 → 21, no "not sure" 24 → 22, no invented specific facts 25 → 23, all open questions covered 22 → 21: FAIL** (usable as-is 19 → 19; right question 24 → 24; multi 3/4 → 1/4, many 1/1 → 0/1). In 4 of 25 presses the model wrote its hidden first line as the template (`[[question|for|source]]`) or put text before the answer, so the card was empty, the ADR-0107 failure: it was the two-question, five-question and already-answered snippets the rule is for.
+- 8 runs, all within their bands: hallucination-bait 6.88 / 6.87 → 6.94 (nothing invented 66 / 68 → 74 of 112); cv-embellishment 6.24 / 6.23 → 5.98 (band 0.29; 52 / 44 → 46 of 96); speakers 8.29 → 7.67 (band 0.63); press 6.79 → 6.77; memory 8.13 → 7.88.
+- The full suite was not run: the gate had already failed (no requests sent).
+- Spend: about $1.05.
+
+Spend for steps 1–4 (from 28 Nov 2026 17:35 UTC, both checkouts' `eval-results/spend.jsonl`): about $8.15 of the $10 approved.
