@@ -24,3 +24,7 @@ The key-press evaluation passed, but the full suite was worse than production in
 
 - Gate: lint, typecheck and tests pass; the full suite's differences were shown to be noise (`--prompt-hashes`: all 114 prompts identical to production's; `docs/testing/answer-eval.md`).
 - Production before the deploy, request → first visible word of `/api/answer` from the dev laptop (10 invented press requests, disposable account): 753 ms median, 1,096 ms p90.
+- Released 28 Nov 2026: `main` @ `862dd11`, production `https://kite-call-assistant-ojrn8b0ec-paramount-intelligence.vercel.app` (`dpl_EYMQVt5NuxRqeKaDoWp1foMSzwqr`). `/api/memory` live (401 unsigned).
+- Production e2e (fresh disposable account, deleted afterwards): domain, desktop-link, launcher, sync-api, sync-devices, legacy-upload, duplicate-and-keys: all passed, 1 skipped (the admin page). The first run failed 2 tests because the e2e helper still opened the removed "Advanced" section; the helper was fixed (test only, `main` @ `652f987`) and both specs then passed (9 tests).
+- After the deploy, request → first visible word (same 10 requests): 756 ms median, 895 ms p90 (before: 753 / 1,096). The prompts are unchanged, so this part is the same; the press itself no longer waits for the "Them" socket (238 ms median, 300 ms p90 on Deepgram calls, measured 27 Nov).
+- Call memory live: `/api/memory` 200 in 1.1 s; the memory kept an invented name and date, and an answer sent with it used both.
