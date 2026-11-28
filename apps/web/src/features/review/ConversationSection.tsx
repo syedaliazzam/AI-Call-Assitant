@@ -20,6 +20,8 @@
  */
 'use client';
 
+import { hasSeveralVoices, voiceName } from '@/core/transcript/voices';
+import { InlineRename } from '@/ui/InlineRename';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { cardQuestion } from '@/core/answer/format';
 import { AnswerBody } from '@/features/answers/AnswerBody';
@@ -98,6 +100,12 @@ export interface ConversationSectionProps {
   onRename: (name: string) => void;
   /** ADR-0093: what happened after the last rename (the Drive files), or null. */
   renameStatus?: string | null;
+  /** ADR-0138: the shown call's id (its voices' names apply to its lines). */
+  callId?: string;
+  /** ADR-0138: the names given to the other side's voices in the shown call. */
+  voiceNames?: Readonly<Record<string, string>>;
+  /** ADR-0138: renames one of the other side's voices in the shown call. */
+  onRenameVoice?: (voice: number, name: string) => void;
 }
 
 /**
@@ -377,6 +385,9 @@ export function ConversationSection({
   onChanged,
   onRename,
   renameStatus = null,
+  callId,
+  voiceNames,
+  onRenameVoice,
 }: ConversationSectionProps) {
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -392,6 +403,13 @@ export function ConversationSection({
   // v1.3.2: the account's display name on the user's turns, the session's name for the other person.
   const accountName = useAccountName();
   const names = speakerNames(session, accountName);
+  // ADR-0138: with two or more voices on the other side, each is named ("Speaker 2", or the name given).
+  const severalVoices = hasSeveralVoices(
+    lines.filter((line) => line.speaker === 'them').map((line) => line.voice),
+  );
+  // ADR-0138: the downloads name the voices too (for the shown call).
+  const downloadSession =
+    callId && voiceNames ? { ...session, voiceNames: { [callId]: voiceNames } } : session;
 
   /**
    * One answer's card.
@@ -417,13 +435,13 @@ export function ConversationSection({
     downloadFile(
       transcriptFileName(session, 'txt'),
       'text/plain;charset=utf-8',
-      transcriptText(session, items, terms, accountName),
+      transcriptText(downloadSession, items, terms, accountName),
     );
   }
 
   /** Downloads the conversation as a PDF, saying so if some letters cannot be shown in it. */
   function downloadPdf() {
-    const { bytes, lossy } = transcriptPdf(session, items, terms, accountName);
+    const { bytes, lossy } = transcriptPdf(downloadSession, items, terms, accountName);
     downloadFile(transcriptFileName(session, 'pdf'), 'application/pdf', bytes.slice());
     setNotice(
       lossy
@@ -529,6 +547,18 @@ export function ConversationSection({
                 <span className="flex items-center gap-2 text-[13px] leading-5">
                   {you ? (
                     <span className="font-semibold text-ui-you">{names.you}</span>
+                  ) : severalVoices && entry.turn.voice !== undefined ? (
+                    onRenameVoice ? (
+                      <InlineRename
+                        name={voiceName(entry.turn.voice, voiceNames)}
+                        onRename={(next) => onRenameVoice(entry.turn.voice!, next)}
+                        className="font-semibold text-ui-them"
+                      />
+                    ) : (
+                      <span className="font-semibold text-ui-them">
+                        {voiceName(entry.turn.voice, voiceNames)}
+                      </span>
+                    )
                   ) : (
                     <ThemName session={session} name={names.them} onRename={onRename} />
                   )}

@@ -42,6 +42,8 @@ export interface FinalLine {
   nonEnglish?: boolean;
   /** ADR-0076: the speech engine's own end of turn ended it (Flux EndOfTurn). */
   endOfTurn?: boolean;
+  /** ADR-0138: the other side's voice that spoke it (speaker labels), when known. */
+  voice?: number;
 }
 
 /**
@@ -79,6 +81,8 @@ export function shouldMerge(
   if (looksGarbled(previous.text) !== looksGarbled(next.text)) return false;
   // Another language stays apart from English (v1.4), so a question next to it stays clean.
   if (Boolean(previous.nonEnglish) !== Boolean(next.nonEnglish)) return false;
+  // ADR-0138: two of the other side's voices are two lines (speaker labels).
+  if (previous.voice !== next.voice) return false;
   const gap = next.tStart - previous.tEnd;
   return gap <= (gapMs ?? mergeGapFor(previous));
 }

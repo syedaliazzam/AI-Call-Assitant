@@ -14,7 +14,7 @@
 import 'server-only';
 import { MAX_CALL_MEMORY_CHARS, type AnswerUsage, type CallMemoryRequest } from '@kite/shared';
 import { textReply } from './claude';
-import { clockTime } from './prompt';
+import { clockTime, speakerLabel } from './prompt';
 
 /** Most tokens a memory update may write (about MAX_CALL_MEMORY_CHARS, with room for the last line). */
 export const MEMORY_MAX_TOKENS = 800;
@@ -72,7 +72,7 @@ export function memoryPrompt(request: CallMemoryRequest): string {
     '<new_lines>',
     ...request.lines.map(
       (line) =>
-        `[${clockTime(line.at)}] ${line.speaker === 'you' ? 'You' : 'Them'}: ${line.text.replaceAll('<', '‹')}`,
+        `[${clockTime(line.at)}] ${speakerLabel(line, 'Them')}: ${line.text.replaceAll('<', '‹')}`,
     ),
     '</new_lines>',
     '',

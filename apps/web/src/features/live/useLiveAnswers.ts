@@ -408,6 +408,8 @@ const NO_LESSONS: readonly string[] = [];
 
 /** Inputs of useLiveAnswers(). */
 export interface LiveAnswersInput {
+  /** ADR-0138: the names given to the other side's voices in this call (speaker labels). */
+  voiceNames?: Readonly<Record<string, string>>;
   /** The session. */
   session: Session;
   /** Its documents. */
@@ -676,6 +678,11 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   const pressWatchRef = useRef<PressWatch | null>(null);
   // ADR-0137: the call memory (a running summary of the whole call), kept for this call only.
   const memoryRef = useRef<MemoryState>(emptyMemory());
+  // ADR-0138: the newest names of the other side's voices (read when a request is built).
+  const voiceNamesRef = useRef<Readonly<Record<string, string>>>({});
+  useEffect(() => {
+    voiceNamesRef.current = input.voiceNames ?? {};
+  });
   // Looks at the watched press (set after ask is made, below).
   const checkWatchRef = useRef<() => void>(() => undefined);
   /**
@@ -1133,6 +1140,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         ...(options.screenOnly ? { screenOnly: true } : {}),
         // ADR-0137: the call memory goes with every answer once there is one.
         ...(memoryRef.current.text ? { memory: memoryRef.current.text } : {}),
+        // ADR-0138: who among the other side's people said each line, when there are several.
+        voiceNames: voiceNamesRef.current,
         // Found by looking back past a greeting or an instruction: asked as it is.
         ...(picked?.kind === 'question' && (picked.lookedBack || partOfLines)
           ? { question: picked.selected.text }
@@ -1990,6 +1999,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           state.text,
           due,
           callStartedAt,
+          voiceNamesRef.current,
+          lines,
         ),
       ).then((memory) => {
         if (stopped) return;

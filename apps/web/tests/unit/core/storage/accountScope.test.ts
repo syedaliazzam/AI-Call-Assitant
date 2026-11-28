@@ -220,6 +220,8 @@ describe('the key lists', () => {
       'kite-record-consent',
       // ADR-0096: the Meetings library's last opened call (core/storage/meetingsPrefs.ts).
       MEETINGS_LAST_CALL_KEY,
+      // ADR-0138: the speaker labels switch (core/storage/speakerLabelsPrefs.ts).
+      'kite.speakerLabels',
     ]);
     expect(ACCOUNT_TIED_SESSION_KEYS).toContain(RECONNECT_CLOSED_KEY);
   });

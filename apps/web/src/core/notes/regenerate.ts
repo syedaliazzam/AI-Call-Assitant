@@ -52,7 +52,12 @@ export function regenerateInput(review: ReviewData): NotesInput {
     documents: review.documents,
     lines: review.lines
       .filter((line) => line.tStart >= callStartedAt)
-      .map((line) => ({ speaker: line.speaker, text: line.text, tStart: line.tStart })),
+      .map((line) => ({
+        speaker: line.speaker,
+        text: line.text,
+        tStart: line.tStart,
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
+      })),
     answers: review.answers,
     callStartedAt,
   };
@@ -95,11 +100,14 @@ export async function regenerateCallNotes(
         speaker: line.speaker,
         text: line.text,
         tStart: line.tStart,
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
       })),
       answers: call.answers,
       callStartedAt: call.startedAt,
       // ADR-0093: the call's own name for the other person.
       ...(call.record?.themName ? { callTheirName: call.record.themName } : {}),
+      // ADR-0138: the names given to the other side's voices in this call.
+      ...(call.record?.voiceNames ? { voiceNames: call.record.voiceNames } : {}),
     },
     {
       ...deps,

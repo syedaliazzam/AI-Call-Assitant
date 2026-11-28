@@ -14,6 +14,7 @@
  *
  * Runs on this device only; nothing here is sent or logged.
  */
+import { hasSeveralVoices, voiceName } from '../transcript/voices';
 import { cardQuestion, splitAnswer } from '../answer/format';
 import { mergeAnswers } from '../answer/history';
 import { CALL_GAP_MS } from '../storage/migrate';
@@ -326,7 +327,13 @@ export function answerLabel(answer: Pick<StoredAnswer, 'mode' | 'meta'>): string
  * (callers pass the call's own name there, withTheirName()), and the type picks the fallback label.
  */
 type DownloadSession = Pick<Session, 'company' | 'role' | 'contactName'> &
-  Partial<Pick<Session, 'type'>>;
+  Partial<Pick<Session, 'type'>> & {
+    /**
+     * ADR-0138: the names given to the other side's voices, per call (call id → voice number → name). A
+     * call with two or more voices names each ("Speaker 2" when not renamed); one voice keeps the usual name.
+     */
+    voiceNames?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  };
 
 /**
  * The paragraphs of a download, shared by TXT and PDF so they always say the same (v1.3.2, the Otter
@@ -352,6 +359,31 @@ function paragraphs(
     .filter(Boolean)
     .join(' ');
   const names = speakerNames(session, accountName);
+  // ADR-0138: each line's call, and the calls whose other side had two or more voices.
+  const lineCall = new Map<string, string>();
+  const callVoices = new Map<string, (number | undefined)[]>();
+  for (const item of items) {
+    if (item.kind !== 'line' || item.line.speaker !== 'them') continue;
+    const callId = item.line.callId ?? '';
+    lineCall.set(item.line.id, callId);
+    callVoices.set(callId, [...(callVoices.get(callId) ?? []), item.line.voice]);
+  }
+  /**
+   * The name on one of the other side's turns: its voice's name when its call had several voices.
+   *
+   * @param turn The turn.
+   * @returns The name.
+   */
+  const themNameOf = (turn: {
+    voice?: number;
+    parts: readonly { lineIds: readonly string[] }[];
+  }) => {
+    const callId = lineCall.get(turn.parts[0]?.lineIds[0] ?? '') ?? '';
+    if (turn.voice === undefined || !hasSeveralVoices(callVoices.get(callId) ?? [])) {
+      return names.them;
+    }
+    return voiceName(turn.voice, session.voiceNames?.[callId]);
+  };
   const blocks: PdfLine[][] = [
     [{ text: about ? `Paramount AI transcript: ${about}` : 'Paramount AI transcript', bold: true }],
   ];
@@ -366,7 +398,7 @@ function paragraphs(
       continue;
     }
     if (entry.kind === 'turn') {
-      const who = entry.turn.speaker === 'you' ? names.you : names.them;
+      const who = entry.turn.speaker === 'you' ? names.you : themNameOf(entry.turn);
       blocks.push([
         { text: `${who}  ${formatElapsed(entry.elapsed)}`, bold: true },
         { text: entry.turn.finalText },

@@ -173,6 +173,8 @@ export interface LiveAnswersProps {
   nameOffer?: string | null;
   /** ADR-0093: the overlay's Rename on the offer (the live page renames the other person for this call). */
   onRenameThem?: (name: string) => void;
+  /** ADR-0138: the names given to the other side's voices in this call, for the overlay's transcript. */
+  voiceNames?: Record<string, string>;
   /** ADR-0093: the overlay's Not now on the offer. */
   onDismissName?: () => void;
   /**
@@ -334,6 +336,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
   // ADR-0123: no Voice mode any more (its button, menu switch and tip are gone): the user's own spoken questions
   // are answered on a key press instead (Ctrl+Enter on your own, Ctrl+Shift+Space always).
   const answers = useLiveAnswers({
+    // ADR-0138: the names of the other side's voices, for what goes to Claude.
+    ...(props.voiceNames ? { voiceNames: props.voiceNames } : {}),
     // ADR-0123: with no other-side source, Ctrl+Enter answers the user's own questions.
     themConnected: props.audio?.them ?? true,
     chatTarget,
@@ -479,7 +483,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
         question: group.question,
         answered: answeredIds.has(group.id),
         unclear: isUnclearGroup(group),
+        ...(group.voice !== undefined ? { voice: group.voice } : {}),
       })),
+      ...(props.voiceNames && Object.keys(props.voiceNames).length > 0
+        ? { voiceNames: props.voiceNames }
+        : {}),
       // ADR-0093: the call's name for the other person, else "Interviewer" or "Them" by session type.
       themName: speakerNames({ contactName: props.session.contactName, type: props.session.type })
         .them,
@@ -559,6 +567,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
   }, [
     voiceHint,
     recordingCompact,
+    props.voiceNames,
     groups,
     visibleLines,
     answeredSpanList,

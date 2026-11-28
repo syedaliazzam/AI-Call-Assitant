@@ -16,6 +16,7 @@
  *
  * Logs the session id, sizes, timings and token counts only; never transcript or notes text.
  */
+import { whoOf } from '../transcript/voices';
 import {
   MAX_ANSWER_CHARS,
   MAX_LINE_CHARS,
@@ -45,6 +46,8 @@ export interface NotesLine {
   text: string;
   /** Start (Unix ms). */
   tStart: number;
+  /** ADR-0138: the other side's voice (speaker labels), when known. */
+  voice?: number;
 }
 
 /** Everything generateNotes() needs. */
@@ -64,6 +67,8 @@ export interface NotesInput {
    * session's contactName. Absent: the session's.
    */
   callTheirName?: string;
+  /** ADR-0138: the names given to the other side's voices in this call (speaker labels). */
+  voiceNames?: Readonly<Record<string, string>>;
 }
 
 /** What generateNotes() needs from the outside (tests replace them). */
@@ -103,12 +108,15 @@ function secondsSince(unixMs: number, callStartedAt: number): number {
  * Called from: generateNotes(); core/review/ask.ts (askRequest()); tests
  */
 export function notesRequest(input: NotesInput, summary: string | null = null): NotesRequest {
+  // ADR-0138: which of the other side's people said each line, when the call has several voices.
+  const who = whoOf(input.lines, input.voiceNames);
   const lines: CallLine[] = input.lines
     .filter((line) => line.text.trim() !== '')
     .map((line) => ({
       speaker: line.speaker,
       text: line.text.trim().slice(0, MAX_LINE_CHARS),
       at: secondsSince(line.tStart, input.callStartedAt),
+      ...(who(line) ? { who: who(line)! } : {}),
     }));
   let first = Math.max(0, lines.length - MAX_NOTES_LINES);
   let total = lines.slice(first).reduce((sum, line) => sum + line.text.length, 0);

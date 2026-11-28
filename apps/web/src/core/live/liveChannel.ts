@@ -63,6 +63,8 @@ export interface CompactGroup {
   answered: boolean;
   /** True when its words look like noise (it collapses into "Unclear speech"; ADR-0044). */
   unclear: boolean;
+  /** ADR-0138: the other side's voice that spoke it (speaker labels), when known. */
+  voice?: number;
 }
 
 /** Audio levels, 0 to 1, sent on their own because they change many times a second (v1.1.0). */
@@ -280,6 +282,8 @@ export interface CompactState {
    * else "Interviewer" (interviews) or "Them".
    */
   themName?: string;
+  /** ADR-0138: the names given to the other side's voices in this call ("2" → "Simon"). */
+  voiceNames?: Record<string, string>;
   /**
    * ADR-0093: a name the other person gave when introducing themselves, offered as "Rename Them to
    * Sarah?" (one click; never applied by itself). Absent when there is nothing to offer.

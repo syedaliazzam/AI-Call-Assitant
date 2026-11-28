@@ -75,6 +75,31 @@ export interface ListenSettings {
    * failed with them, so an unknown parameter cannot stop cloud transcription altogether.
    */
   optional: boolean;
+  /**
+   * ADR-0138: Nova only: per-word speaker labels (`diarize=true`), for the "Them" labeller socket. Flux
+   * refuses the parameter (HTTP 400, measured 27 Nov 2026), so it is never sent on /v2/listen.
+   */
+  diarize?: boolean;
+}
+
+/** ADR-0138: one word with its times (Unix ms on the capture clock). */
+export interface TimedWord {
+  /** The word as the model wrote it. Never logged. */
+  text: string;
+  /** When it started. */
+  tStart: number;
+  /** When it ended. */
+  tEnd: number;
+}
+
+/** ADR-0138: one word's speaker label from the labeller socket (Unix ms on the capture clock). */
+export interface LabelWord {
+  /** When the word started. */
+  tStart: number;
+  /** When it ended. */
+  tEnd: number;
+  /** Deepgram's speaker number on this socket (0, 1, 2…; it restarts on every new socket). */
+  speaker: number;
 }
 
 /**
@@ -114,6 +139,8 @@ export function buildListenUrl(settings: ListenSettings): string {
     params.set('endpointing', String(ENDPOINTING_MS));
     params.set('utterance_end_ms', String(UTTERANCE_END_MS));
     params.set('vad_events', 'true');
+    // ADR-0138: speaker labels on the Nova-3 labeller socket only.
+    if (settings.diarize) params.set('diarize', 'true');
   }
   // Privacy (investigation C10): out of Deepgram's model improvement programme.
   params.set('mip_opt_out', 'true');
@@ -143,6 +170,8 @@ export type CloudEvent =
        * on-device engine cannot miss a first word the estimate put too late.
        */
       audioFrom?: number;
+      /** ADR-0138, Flux only: the words with their own times, when Flux sent times for every word. */
+      words?: TimedWord[];
     }
   | {
       /** A finished line. */
@@ -163,6 +192,20 @@ export type CloudEvent =
        * Measures FLUX_FIRST_WORDS_LEAD_S on real calls.
        */
       wordLeadMs?: number;
+      /** ADR-0138, Flux only: the words with their own times, when Flux sent times for every word. */
+      words?: TimedWord[];
+    }
+  | {
+      /** ADR-0138: speaker labels from the labeller socket (Nova-3 with diarize). */
+      type: 'labels';
+      /** The words with their speakers, in order. */
+      words: LabelWord[];
+      /** True when these labels will not change (Nova-3 is_final); interim ones are replaced. */
+      final: boolean;
+      /** Where the audio this message covers starts and ends (Unix ms): interim labels in it are replaced. */
+      from: number;
+      /** End of the covered audio (Unix ms). */
+      to: number;
     }
   | {
       /** A Flux turn event. */
@@ -225,7 +268,7 @@ export interface DeepgramMessage {
       /** The words as one text. */
       transcript?: string;
       /** Each word with its times. */
-      words?: { start?: number; end?: number }[];
+      words?: { start?: number; end?: number; speaker?: number }[];
     }[];
   };
   /** Nova-3 UtteranceEnd: the last word's end, s. */
@@ -266,6 +309,8 @@ interface FluxTurn {
   text: string;
   /** Where the words last changed (stream s). */
   lastChange: number;
+  /** ADR-0138: the turn's words with their times (Unix ms), when Flux sent times for every word. */
+  words: TimedWord[] | null;
 }
 
 /** Flux's messages turned into events (one per channel; pure apart from the clock it is given). */
@@ -351,6 +396,7 @@ export class FluxAssembler {
         startOfTurnAt: null,
         text: '',
         lastChange: windowEnd,
+        words: null,
       };
       this.wordLeadMs = null;
     }
@@ -359,6 +405,9 @@ export class FluxAssembler {
       if (text !== '') this.fixStart(turn, message, windowEnd);
       else if (message.event === 'StartOfTurn') turn.startOfTurnAt ??= windowEnd;
     }
+    // ADR-0138: the words with their own times, kept only when every word has both times.
+    const timed = this.timedWords(message);
+    if (timed) turn.words = timed;
     // Before any words the turn has no start of its own yet; an empty partial is only a clear.
     const startUnix = () => this.toUnix(turn.start ?? windowEnd);
     const at = this.toUnix(windowEnd);
@@ -388,6 +437,7 @@ export class FluxAssembler {
           endOfTurn: true,
           ...(turn.source ? { startSource: turn.source } : {}),
           ...(this.wordLeadMs !== null ? { wordLeadMs: this.wordLeadMs } : {}),
+          ...(turn.words ? { words: turn.words } : {}),
         });
       }
       events.push({ type: 'turn', event: 'end', confidence, at });
@@ -407,10 +457,87 @@ export class FluxAssembler {
               tStart: startUnix(),
               tEnd: Math.max(startUnix(), this.toUnix(turn.lastChange)),
               audioFrom: this.toUnix(turn.windowStart),
+              ...(turn.words ? { words: turn.words } : {}),
             },
       );
     }
     return events;
+  }
+
+  /**
+   * ADR-0138: a message's words with their times on the capture clock, or null when any word lacks a time
+   * (the labels are matched to words by time, so a partial list is no use).
+   *
+   * @param message The message.
+   * @returns The words, or null.
+   */
+  private timedWords(message: DeepgramMessage): TimedWord[] | null {
+    const words = message.words ?? [];
+    if (words.length === 0) return null;
+    const timed: TimedWord[] = [];
+    for (const word of words) {
+      const start = seconds(word.start);
+      const end = seconds(word.end);
+      if (start === null || end === null || !word.word) return null;
+      timed.push({ text: word.word, tStart: this.toUnix(start), tEnd: this.toUnix(end) });
+    }
+    return timed;
+  }
+}
+
+/**
+ * ADR-0138: the labeller socket's messages (Nova-3 with diarize=true) turned into labels events. Only the
+ * speaker of each word is used: the words themselves come from Flux. Pure apart from the clock it is given.
+ */
+export class LabelAssembler {
+  /** How far the audio has been labelled, stream seconds, or null (the catch-up reads it). */
+  processedTo: number | null = null;
+
+  /** @param toUnix Stream seconds → Unix ms. */
+  constructor(private readonly toUnix: StreamClock) {}
+
+  /**
+   * Always idle: the labeller holds no turn, so it never stops an engine switch.
+   *
+   * @returns True.
+   */
+  idle(): boolean {
+    return true;
+  }
+
+  /**
+   * Takes one message.
+   *
+   * @param message The parsed message.
+   * @returns At most one labels event.
+   * Called from: DeepgramChannel; tests
+   */
+  handle(message: DeepgramMessage): CloudEvent[] {
+    if (message.type !== 'Results') return [];
+    const start = message.start ?? 0;
+    const end = start + (message.duration ?? 0);
+    this.processedTo = Math.max(this.processedTo ?? 0, end);
+    const words = (message.channel?.alternatives?.[0]?.words ?? [])
+      .filter(
+        (word): word is { start: number; end: number; speaker: number } =>
+          typeof word.start === 'number' &&
+          typeof word.end === 'number' &&
+          typeof word.speaker === 'number',
+      )
+      .map((word) => ({
+        tStart: this.toUnix(word.start),
+        tEnd: this.toUnix(word.end),
+        speaker: word.speaker,
+      }));
+    return [
+      {
+        type: 'labels',
+        words,
+        final: message.is_final === true,
+        from: this.toUnix(start),
+        to: this.toUnix(end),
+      },
+    ];
   }
 }
 
@@ -575,6 +702,8 @@ export interface DeepgramChannelOptions {
   clockOffsetMs: () => number;
   /** Transcript events (not called while muted). */
   onEvent: (event: CloudEvent) => void;
+  /** ADR-0138: true for the "Them" labeller socket (Nova-3 with diarize): it sends labels events only. */
+  labels?: boolean;
   /** Any message at all arrived (health). */
   onMessage?: () => void;
   /** The socket ended. */
@@ -615,7 +744,7 @@ export class DeepgramChannel {
   /** The options. */
   private readonly options: DeepgramChannelOptions;
   /** Flux's or Nova-3's message assembler. */
-  private readonly assembler: FluxAssembler | NovaAssembler;
+  private readonly assembler: FluxAssembler | NovaAssembler | LabelAssembler;
   /** Audio-clock time (s) of the first byte sent, or null before any audio. */
   private streamStart: number | null = null;
   /** Whether the socket opened. */
@@ -639,7 +768,11 @@ export class DeepgramChannel {
     const toUnix: StreamClock = (seconds) =>
       Math.round(((this.streamStart ?? 0) + seconds) * 1000 + options.clockOffsetMs());
     this.assembler =
-      options.kind === 'flux' ? new FluxAssembler(toUnix) : new NovaAssembler(toUnix);
+      options.labels === true
+        ? new LabelAssembler(toUnix)
+        : options.kind === 'flux'
+          ? new FluxAssembler(toUnix)
+          : new NovaAssembler(toUnix);
     const create =
       options.createSocket ??
       ((url: string, protocols: string[]) => new WebSocket(url, protocols) as SocketLike);

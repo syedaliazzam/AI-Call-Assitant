@@ -144,6 +144,11 @@ export interface Utterance {
    * line back, because "Them" was speaking when it arrived. lines() and window() ignore it.
    */
   heldUntil?: number;
+  /**
+   * ADR-0138: which of the other side's voices spoke this line (1, 2, 3… in the call, by first appearance),
+   * when speaker labels are on. Absent on "You" lines and when labels are off or not known yet.
+   */
+  voice?: number;
 }
 
 /** Options for createTranscript(). */
@@ -174,7 +179,13 @@ export interface Transcript {
    * @param tEnd    ADR-0076 (one clock): when the words last changed (Unix ms, capture time); absent:
    *                the transcript's clock now (the on-device engine before ADR-0076).
    */
-  addPartial(speaker: Speaker, text: string, tStart: number | null, tEnd?: number): void;
+  addPartial(
+    speaker: Speaker,
+    text: string,
+    tStart: number | null,
+    tEnd?: number,
+    voice?: number | null,
+  ): void;
   /**
    * Adds a finished line and removes that speaker's partial line. A "You" line is checked for
    * echo first; a "Them" line also re-checks the "You" lines of the last few seconds (the echo
@@ -191,6 +202,8 @@ export interface Transcript {
     nonEnglish?: boolean;
     /** ADR-0076: the speech engine's own end of turn ended this line (Flux EndOfTurn). */
     endOfTurn?: boolean;
+    /** ADR-0138: the other side's voice that spoke it (speaker labels), when known. */
+    voice?: number | null;
   }): Utterance;
   /**
    * ADR-0076 (E3 rule 8): a channel's audio was lost between two moments: a final line reading
@@ -607,7 +620,7 @@ export function createTranscript(
   };
 
   return {
-    addPartial(speaker, text, tStart, tEnd) {
+    addPartial(speaker, text, tStart, tEnd, voice) {
       if (text === '') {
         if (partials.delete(speaker)) changed();
         return;
@@ -634,6 +647,8 @@ export function createTranscript(
         ...(existing?.punctuated && existing.text === text
           ? { punctuated: existing.punctuated }
           : {}),
+        // ADR-0138: the voice speaking the grey words, when speaker labels say.
+        ...(typeof voice === 'number' ? { voice } : {}),
       });
       changed();
     },
@@ -704,6 +719,7 @@ export function createTranscript(
         tEnd: input.tEnd,
         ...(input.nonEnglish ? { nonEnglish: true } : {}),
         ...(input.endOfTurn ? { endOfTurn: true } : {}),
+        ...(typeof input.voice === 'number' ? { voice: input.voice } : {}),
       };
       const hidden = input.nonEnglish ? null : hideReason(line);
       const index = insertionIndex(finals, line.tStart);

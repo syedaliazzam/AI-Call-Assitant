@@ -34,7 +34,7 @@ import {
   type SessionContext,
 } from '@kite/shared';
 import { cachedBlock, jsonReply, ReplyCutOffError } from './claude';
-import { clockTime, smartSessionBlock, themSpeaker } from './prompt';
+import { clockTime, smartSessionBlock, themSpeaker, speakerLabel } from './prompt';
 import { NOTES_CONTRACT, NOTES_END_REMINDER, withGlobalPrompt } from './prompts/contract';
 import { DEFAULT_NOTES_PROMPT } from './prompts/defaults';
 
@@ -172,7 +172,8 @@ export function callRecord(
   const them = themSpeaker(request.session);
   const lines = request.lines.map(
     (line) =>
-      `[${clockTime(line.at)}] ${line.speaker === 'you' ? 'You' : them}: ${escape(line.text)}`,
+      // ADR-0138: which of the other side's people, when speaker labels found several.
+      `[${clockTime(line.at)}] ${speakerLabel(line, them)}: ${escape(line.text)}`,
   );
   return [
     '<transcript>',

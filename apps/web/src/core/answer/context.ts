@@ -20,6 +20,7 @@
  * line; any other change to a sent line is not sent at all (the original stays). Transcript,
  * question and answer text is never logged.
  */
+import { whoOf } from '../transcript/voices';
 import {
   CONVERSATION_CAP_STEP_TOKENS,
   MAX_CALL_MEMORY_CHARS,
@@ -128,6 +129,8 @@ export interface AnswerContextInput {
   alsoAsked?: string;
   /** ADR-0137: the call memory (core/answer/callMemory.ts), sent with the answer when there is one. */
   memory?: string;
+  /** ADR-0138: the names given to the other side's voices in this call (speaker labels). */
+  voiceNames?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -244,6 +247,8 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
   if (input.screenOnly && input.mode === 'screenshot' && input.image)
     return screenOnlyRequest(input);
   const { stable, tail } = splitStable(input.lines, input.now);
+  // ADR-0138: which of the other side's people said each line, when the call has several voices.
+  const who = whoOf(input.lines, input.voiceNames);
   const sentLines = new Map(input.log.sentLines);
   const sentAnswers = new Set(input.log.sentAnswers);
 
@@ -265,6 +270,7 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
         speaker: line.speaker,
         text: text.slice(0, MAX_LINE_CHARS),
         at: secondsSince(line.tStart, input.callStartedAt),
+        ...(who(line) ? { who: who(line)! } : {}),
       },
     });
   }
@@ -297,6 +303,7 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
       speaker: line.speaker,
       text: line.text.trim().slice(0, MAX_LINE_CHARS),
       at: secondsSince(line.tStart, input.callStartedAt),
+      ...(who(line) ? { who: who(line)! } : {}),
     }));
 
   const selected = input.mode === 'answer' && !input.question ? selectQuestion(input.lines) : null;

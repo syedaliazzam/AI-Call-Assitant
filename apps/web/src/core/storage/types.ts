@@ -281,6 +281,11 @@ export interface StoredUtterance {
    * from the id (`<session>:<call>:<line>`) when the session page is read (core/review/calls.ts).
    */
   callId?: string;
+  /**
+   * ADR-0138: which of the other side's voices spoke the line (speaker labels: 1, 2, 3… in its call), when
+   * known. Absent on "You" lines and on calls without labels.
+   */
+  voice?: number;
 }
 
 /** The user's rating of an answer: thumbs up, thumbs down, or not rated. */
@@ -776,6 +781,11 @@ export interface StoredCall {
    * data); never logged.
    */
   themName?: string;
+  /**
+   * ADR-0138: the names the user gave the other side's voices in this call (speaker labels), by voice
+   * number ("2" → "Simon"); a voice with no name reads "Speaker N". Synced with the call; never logged.
+   */
+  voiceNames?: Record<string, string>;
   /** When this record last changed (Unix ms). */
   updatedAt: number;
 }

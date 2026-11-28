@@ -113,7 +113,9 @@ export function startTranscriptSaver(
         previous &&
         previous.text === line.text &&
         previous.tStart === line.tStart &&
-        previous.tEnd === line.tEnd
+        previous.tEnd === line.tEnd &&
+        // ADR-0138: a line whose voice became known is saved again.
+        previous.voice === line.voice
       ) {
         continue;
       }
@@ -127,6 +129,8 @@ export function startTranscriptSaver(
         tEnd: line.tEnd,
         // ADR-0077: the line carries its call when the caller gave the call record's id.
         ...(options.callId ? { callId: options.callId } : {}),
+        // ADR-0138: the other side's voice (speaker labels), when known.
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
       };
       enqueue(() => store.save(utterance));
     }

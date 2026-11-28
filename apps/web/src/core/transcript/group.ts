@@ -43,6 +43,8 @@ export interface GroupLine {
   tStart: number;
   /** End (Unix ms). */
   tEnd: number;
+  /** ADR-0138: the other side's voice (speaker labels), when known. */
+  voice?: number;
 }
 
 /** One bubble: one speaker's lines with short pauses between them. */
@@ -65,6 +67,8 @@ export interface TranscriptGroup {
   question: boolean;
   /** True when every line is final. */
   final: boolean;
+  /** ADR-0138: the other side's voice that spoke the bubble (speaker labels), when known. */
+  voice?: number;
 }
 
 /**
@@ -205,6 +209,8 @@ export function groupLines(
     const joins =
       last !== undefined &&
       last.speaker === line.speaker &&
+      // ADR-0138: one voice per bubble (speaker labels).
+      last.voice === line.voice &&
       line.tStart - last.tEnd <= gapMs &&
       // Words still settling are always the end of a bubble: nothing is joined after them.
       last.provisionalText === '' &&
@@ -226,6 +232,7 @@ export function groupLines(
         tEnd: line.tEnd,
         question: false,
         final: true,
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
       });
       raws.push([]);
     }

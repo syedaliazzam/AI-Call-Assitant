@@ -205,7 +205,13 @@ export async function buildCallViewFiles(
 ): Promise<CallFile[]> {
   const files: CallFile[] = [];
   // ADR-0093: the other person's name for this call (a rename of the call wins over the session's).
-  const named = withTheirName(session, call.record);
+  // ADR-0138: and the names given to the other side's voices in this call.
+  const named = {
+    ...withTheirName(session, call.record),
+    ...(call.record?.voiceNames
+      ? { voiceNames: { [call.record.id]: call.record.voiceNames } }
+      : {}),
+  };
   if (session.saveTranscript && (call.lines.length > 0 || call.answers.length > 0)) {
     const items = conversationItems(call.lines, call.answers);
     const terms = displayTerms(session);

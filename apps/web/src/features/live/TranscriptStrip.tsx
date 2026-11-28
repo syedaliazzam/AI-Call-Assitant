@@ -50,6 +50,10 @@ export interface TranscriptStripProps {
   youName?: string | null | undefined;
   /** v1.3.2: when the call connected (Unix ms), for each turn's mm:ss. */
   startedAt?: number | undefined;
+  /** ADR-0138: the names given to the other side's voices in this call. */
+  voiceNames?: Readonly<Record<string, string>>;
+  /** ADR-0138: renames one of the other side's voices. */
+  onRenameVoice?: (voice: number, name: string) => void;
   /** True for the browser call view: no card around the lines, they sit on the page. */
   flush?: boolean;
 }
@@ -74,6 +78,8 @@ export const TranscriptStrip = memo(function TranscriptStrip({
   youName,
   startedAt,
   flush = false,
+  voiceNames,
+  onRenameVoice,
 }: TranscriptStripProps) {
   const groups = useMemo(() => groupLines(lines, { terms }), [lines, terms]);
   const { fontScale } = useAppearance('call', false);
@@ -108,6 +114,8 @@ export const TranscriptStrip = memo(function TranscriptStrip({
               emptyText="Listening… Lines appear here as you and the other person speak."
               {...(onAnswerThis ? { onAnswerThis } : {})}
               {...(answeredIds ? { answeredIds } : {})}
+              {...(voiceNames ? { voiceNames } : {})}
+              {...(onRenameVoice ? { onRenameVoice } : {})}
             />
           </div>
         </div>

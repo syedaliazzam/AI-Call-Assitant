@@ -21,6 +21,8 @@ const CONFIG: DeepgramConfig = {
   host: 'api.eu.deepgram.com',
   themModel: 'flux-general-en',
   youModel: 'nova-3',
+  // ADR-0138: speaker labels allowed.
+  labelModel: 'nova-3',
 };
 
 /**
@@ -126,11 +128,22 @@ describe('POST /api/stt/token', () => {
       token: 'short-token',
       expiresIn: 60,
       host: 'api.eu.deepgram.com',
-      models: { them: 'flux-general-en', you: 'nova-3' },
+      models: { them: 'flux-general-en', you: 'nova-3', labels: 'nova-3' },
     });
     // The log line has the status and the time only: no token, no account.
     const logged = JSON.stringify(info.mock.calls);
     expect(logged).not.toContain('short-token');
     expect(logged).not.toContain('flagged');
+  });
+
+  it('ADR-0138: says no labeller model when speaker labels are switched off on the server', async () => {
+    const response = await handleSttToken(
+      new Request('http://test/api/stt/token', { method: 'POST' }),
+      deps(
+        { id: 'u1', mustChangePassword: false },
+        { config: () => ({ ...CONFIG, labelModel: null }) },
+      ),
+    );
+    expect((await response.json()).models).toEqual({ them: 'flux-general-en', you: 'nova-3' });
   });
 });

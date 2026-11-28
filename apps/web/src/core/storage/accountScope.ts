@@ -31,6 +31,7 @@ import { AUTO_ANSWER_KEY } from './autoAnswer';
 import { COMPANY_SUGGESTIONS_KEY } from './companyPrefs';
 import { RECONNECT_CLOSED_KEY } from './driveNoticePrefs';
 import { MEETINGS_LAST_CALL_KEY } from './meetingsPrefs';
+import { SPEAKER_LABELS_KEY } from './speakerLabelsPrefs';
 
 /** localStorage key: the id of the last account signed in on this browser profile. */
 export const LAST_ACCOUNT_KEY = 'kite.lastAccount';
@@ -64,6 +65,8 @@ export const ACCOUNT_TIED_KEYS: readonly string[] = [
   CALL_START_KEY,
   RECORD_CONSENT_KEY,
   MEETINGS_LAST_CALL_KEY,
+  // ADR-0138: the speaker labels switch.
+  SPEAKER_LABELS_KEY,
 ];
 
 /**

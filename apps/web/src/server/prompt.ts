@@ -368,8 +368,23 @@ export function themSpeaker(session: Pick<SessionContext, 'themName'> | undefine
 }
 
 /**
+ * ADR-0138: a line's speaker as Claude reads it: "You", or the other side's label, followed by which of
+ * their people said it when speaker labels found several ("Them (Speaker 2)", "Them (Simon)"). The rules'
+ * meaning of "Them" (the other side) stays true, and a call with one voice reads exactly as before.
+ *
+ * @param line The line (CallLine.who when known).
+ * @param them The other side's label (themSpeaker()).
+ * @returns The label.
+ * Called from: lineText(); server/notes.ts callRecord(); server/callMemory.ts memoryPrompt(); tests
+ */
+export function speakerLabel(line: Pick<CallLine, 'speaker' | 'who'>, them: string): string {
+  if (line.speaker === 'you') return 'You';
+  return line.who ? `${them} (${escapeTags(line.who)})` : them;
+}
+
+/**
  * Writes one transcript line as `[mm:ss] Them: text` (ADR-0093: the other person's name instead of
- * "Them" when the session gives one).
+ * "Them" when the session gives one; ADR-0138: and which of their people, when several).
  *
  * @param line  The line.
  * @param them  The other person's speaker label (themSpeaker()).
@@ -377,8 +392,7 @@ export function themSpeaker(session: Pick<SessionContext, 'themName'> | undefine
  * Called from: itemText(), tailText()
  */
 function lineText(line: CallLine, them: string): string {
-  const speaker = line.speaker === 'you' ? 'You' : them;
-  return `[${clockTime(line.at)}] ${speaker}: ${escapeTags(line.text)}`;
+  return `[${clockTime(line.at)}] ${speakerLabel(line, them)}: ${escapeTags(line.text)}`;
 }
 
 /**

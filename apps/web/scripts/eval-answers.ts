@@ -120,6 +120,7 @@ import { COMPANY_SCENARIOS } from '../tests/eval/groups/company';
 import { HONESTY_SCENARIOS } from '../tests/eval/groups/honesty';
 import { DETECTION_SCENARIOS } from '../tests/eval/groups/detection';
 import { SCREEN_ONLY_SCENARIOS } from '../tests/eval/groups/screen-only';
+import { SPEAKERS_SCENARIOS } from '../tests/eval/groups/speakers';
 import { callAnswerLine } from './lib/answer-line';
 import { QUALITY_SCENARIOS } from '../tests/eval/groups/quality';
 import type { Scenario } from '../tests/eval/groups/types';
@@ -275,6 +276,8 @@ function loadScenarios(only: string | null): Scenario[] {
       ...DETECTION_SCENARIOS,
       ...COMPANY_SCENARIOS,
       ...SCREEN_ONLY_SCENARIOS,
+      // ADR-0138: several people on the other side, labelled by speaker.
+      ...SPEAKERS_SCENARIOS,
     ],
     answerGroup,
     only,
