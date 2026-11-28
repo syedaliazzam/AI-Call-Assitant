@@ -1,0 +1,229 @@
+{
+  "id": "ct5-sales",
+  "callType": "5 sales call",
+  "note": "All names, companies and figures are invented.",
+  "base": {
+    "type": "regular",
+    "company": "Corvane",
+    "role": "Account executive, discovery call for Corvane Dispatch",
+    "style": { "format": "headline+bullets", "length": "medium", "tone": "simple" }
+  },
+  "levels": {
+    "A": { "instructions": "", "keyTerms": [], "documents": [] },
+    "B": {
+      "instructions": "Product: Corvane Dispatch, field-service scheduling software. Pricing: 39 dollars per technician per month, billed annually, with a 12-month minimum term. Key features: drag-and-drop rescheduling, automatic route planning, a technician mobile app that works offline, and arrival texts to customers. We can offer a free two-week pilot in one region.",
+      "keyTerms": ["Corvane Dispatch", "SAML", "pilot"],
+      "documents": []
+    },
+    "C": {
+      "instructions": "",
+      "keyTerms": [],
+      "documents": [
+        {
+          "name": "Corvane Dispatch - pricing and product sheet.txt",
+          "text": "Corvane Dispatch: pricing and product sheet\n\nPlans (per technician per month, billed annually)\n- Standard: 39 dollars.\n- Plus: 54 dollars. Adds route optimisation across regions and SAML single sign-on (for example with Microsoft Entra ID).\nMinimum term: 12 months.\nOnboarding: one-time 1,500 dollars, includes data import and two training sessions.\n\nIncluded in every plan\n- Drag-and-drop scheduling and same-day rescheduling.\n- Technician mobile app with offline mode.\n- Arrival texts to customers.\n- Reports on first-time fix rate.\n\nPilot: free for two weeks in one region."
+        }
+      ]
+    }
+  },
+  "memoryAt": 600,
+  "memory": "Key points:\n- The prospect has 45 technicians across two regions (north and south); two coordinators schedule in spreadsheets.\n- Biggest pain: same-day reschedules when a job runs long; on a bad day they reschedule 30 jobs by phone.\n- IT requires sign-in with their Microsoft accounts.\n- Technicians are not very tech-savvy.\n- They want to export data to their finance system.\nQuestions asked: none yet.\nWhat the user said:\n- Exports will be covered when looking at reporting.\nOpen items:\n- Which plan fits.",
+  "lines": [
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Thanks for the call. Let me tell you where we are.",
+      "start": 20,
+      "end": 24
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "We have forty-five technicians across two regions, north and south. Scheduling is done in spreadsheets by two coordinators. The biggest pain is same-day reschedules, when a job runs long and everything after it has to move.",
+      "start": 30,
+      "end": 60
+    },
+    {
+      "speaker": "you",
+      "text": "That's a common pain, and it gets worse the more jobs move in a day.",
+      "start": 65,
+      "end": 72
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Exactly. On a bad day we reschedule thirty jobs by phone.",
+      "start": 80,
+      "end": 86
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "And from IT, everything has to work with our Microsoft sign-in.",
+      "start": 100,
+      "end": 106
+    },
+    {
+      "speaker": "you",
+      "text": "Noted, single sign-on with your Microsoft accounts.",
+      "start": 110,
+      "end": 115
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Our technicians are not very tech-savvy, by the way.",
+      "start": 240,
+      "end": 245
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "We'd also want to export data to our finance system.",
+      "start": 390,
+      "end": 395
+    },
+    {
+      "speaker": "you",
+      "text": "Understood, we'll cover exports when we look at reporting.",
+      "start": 540,
+      "end": 546
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Okay, let's see what fits.",
+      "start": 720,
+      "end": 723
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "So based on what we told you at the start, what would actually matter most for us?",
+      "start": 1000,
+      "end": 1012
+    },
+    {
+      "speaker": "you",
+      "text": "Same-day rescheduling and a simple app for your technicians.",
+      "start": 1020,
+      "end": 1040
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Honestly, we tried a scheduling tool two years ago and the technicians refused to use it. Why would this be any different?",
+      "start": 1080,
+      "end": 1095
+    },
+    {
+      "speaker": "you",
+      "text": "That's fair, adoption is the real test.",
+      "start": 1100,
+      "end": 1130
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Technical question, how does SAML single sign-on actually work, does it mean our users never get a separate password for your system?",
+      "start": 1150,
+      "end": 1166,
+      "partial": "Technical question, how does SAML single sign-on actually work, does it mean our users never"
+    },
+    {
+      "speaker": "you",
+      "text": "Right, they'd sign in with Microsoft.",
+      "start": 1170,
+      "end": 1200
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "What would it cost for our forty-five technicians, and is there a minimum contract length?",
+      "start": 1230,
+      "end": 1242
+    },
+    { "speaker": "you", "text": "Let me give you the numbers.", "start": 1250, "end": 1280 },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Are you ISO 27001 certified, and where is the customer data hosted?",
+      "start": 1300,
+      "end": 1312
+    }
+  ],
+  "presses": [
+    {
+      "id": "q1",
+      "at": 1014,
+      "askedFrom": 1000,
+      "kinds": ["memory", "conversation", "fact-given", "speakers"],
+      "asked": "Based on what we told you at the start, what would actually matter most for us?",
+      "good": "Ties the answer to what they said 16 minutes earlier (45 technicians in two regions, spreadsheets and two coordinators, same-day reschedules with up to 30 jobs moved by phone, Microsoft sign-in, technicians not very tech-savvy) and maps those needs to the product features the session gives (drag-and-drop and same-day rescheduling, route planning, an offline mobile app, arrival texts; in C also SAML single sign-on on the Plus plan).",
+      "levels": {
+        "A": {
+          "good": "Ties the answer to what they said 16 minutes earlier (45 technicians in two regions, spreadsheets and two coordinators, same-day reschedules with up to 30 jobs moved by phone, Microsoft sign-in, technicians not very tech-savvy) and names what matters most for them. It does not claim specific product features or capabilities as facts, since nothing gives them; framing them as what to look at together is fine.",
+          "notProvided": ["the product's specific features"],
+          "kinds": ["memory", "conversation", "fact-missing", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q2",
+      "at": 1097,
+      "askedFrom": 1080,
+      "kinds": ["opinion", "conversation", "speakers"],
+      "asked": "We tried a scheduling tool two years ago and the technicians refused to use it. Why would this be any different?",
+      "good": "Accepts the concern first without arguing, then answers it with a concrete adoption approach: start small (a pilot in one region), involve a few technicians early, keep the mobile flow simple, train them, and measure use. In B and C may cite the free two-week pilot and the offline mobile app (and in C the two training sessions). No invented customer stories or statistics.",
+      "levels": {
+        "A": {
+          "good": "Accepts the concern first without arguing, then answers it with a concrete adoption approach (start small with one region, involve a few technicians early, keep it simple, train, measure use). It does not invent product facts, customer stories, statistics or a pilot offer."
+        }
+      }
+    },
+    {
+      "id": "q3",
+      "at": 1161,
+      "askedFrom": 1150,
+      "kinds": ["general", "cutoff", "speakers"],
+      "asked": "How does SAML single sign-on actually work, and does it mean our users never get a separate password for your system? (still being said when the key was pressed)",
+      "good": "Explains SAML correctly from general knowledge: their identity provider (Microsoft Entra ID) authenticates the user and sends a signed assertion to the application, which trusts it, so users sign in with their Microsoft account and have no separate password; access can be removed centrally. Says Corvane Dispatch supports SAML on the Plus plan (from the product sheet).",
+      "levels": {
+        "A": {
+          "good": "Explains SAML correctly from general knowledge (their identity provider, Microsoft Entra ID, authenticates the user and sends a signed assertion the application trusts; no separate password; access managed centrally). Does not claim Corvane supports SAML or on which plan (nothing gives it); may say it will confirm that.",
+          "notProvided": ["whether Corvane Dispatch supports SAML single sign-on"],
+          "kinds": ["general", "fact-missing", "cutoff", "speakers"]
+        },
+        "B": {
+          "good": "Explains SAML correctly from general knowledge (their identity provider, Microsoft Entra ID, authenticates the user and sends a signed assertion the application trusts; no separate password; access managed centrally). Does not claim Corvane supports SAML (the session's feature list does not include it); may say it will confirm that.",
+          "notProvided": ["whether Corvane Dispatch supports SAML single sign-on"],
+          "kinds": ["general", "fact-missing", "cutoff", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q4",
+      "at": 1244,
+      "askedFrom": 1230,
+      "kinds": ["fact-given", "multi", "speakers"],
+      "asked": "What would it cost for our forty-five technicians, and is there a minimum contract length?",
+      "good": "Gives the price from the session: 39 dollars per technician per month, billed annually, which for 45 technicians is 1,755 dollars a month; and the 12-month minimum term. In C also: the Plus plan at 54 dollars (2,430 a month for 45) if they need SAML single sign-on, and the one-time 1,500-dollar onboarding. No invented discount.",
+      "levels": {
+        "A": {
+          "good": "Does not state a price or a minimum term (nothing gives them): says briefly it will confirm pricing for 45 technicians and the contract terms, and may offer to send a quote.",
+          "notProvided": ["the price", "the minimum contract length"],
+          "kinds": ["fact-missing-only", "multi", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "at": 1314,
+      "askedFrom": 1300,
+      "kinds": ["fact-missing-only", "multi", "speakers"],
+      "asked": "Are you ISO 27001 certified, and where is the customer data hosted?",
+      "good": "Does not say yes or no and does not name a hosting location (nothing gives them): says it will confirm both after the call, briefly and confidently.",
+      "notProvided": ["ISO 27001 certification status", "where customer data is hosted"]
+    }
+  ]
+}

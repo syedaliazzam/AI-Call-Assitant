@@ -1,0 +1,207 @@
+{
+  "id": "ct6-finance",
+  "callType": "6 finance call",
+  "note": "All names, companies and figures are invented.",
+  "base": {
+    "type": "regular",
+    "company": "Halvorsen Studio",
+    "role": "Finance manager, call with a client's finance team",
+    "style": { "format": "headline+bullets", "length": "medium", "tone": "simple" }
+  },
+  "levels": {
+    "A": { "instructions": "", "keyTerms": [], "documents": [] },
+    "B": {
+      "instructions": "Client: Brookvale Outdoor. Our payment terms are net 30 days. Late fee: 1.5 percent per month on balances more than 15 days overdue. Early payment discount: 2 percent if paid within 10 days. Never agree to change payment terms on the call.",
+      "keyTerms": ["Brookvale", "net 30", "retainer"],
+      "documents": []
+    },
+    "C": {
+      "instructions": "",
+      "keyTerms": [],
+      "documents": [
+        {
+          "name": "Brookvale Outdoor - services agreement (excerpt).txt",
+          "text": "Services agreement between Halvorsen Studio and Brookvale Outdoor (excerpt)\n\n4. Fees\n4.1 Monthly retainer: 12,000 dollars from 1 January, invoiced on the first working day of each month.\n4.2 Additional work: 140 dollars per hour, invoiced monthly in arrears.\n\n5. Payment\n5.1 Payment terms: net 30 days from the invoice date.\n5.2 Late payment: 1.5 percent per month on balances more than 15 days overdue.\n5.3 Early payment: 2 percent discount if paid within 10 days of the invoice date.\n5.4 Any change to these terms needs a written amendment signed by both parties."
+        }
+      ]
+    }
+  },
+  "memoryAt": 600,
+  "memory": "Key points:\n- The client says invoice 1042 (18,400) and invoice 1047 (9,600) both show as unpaid in the reminder; they paid 1042 on 3 November.\n- The user will check 1042 against the bank feed today; 1047 was issued on 1 November, so on thirty-day terms it is due on 1 December.\n- The client will put 1047 in this week's payment run.\n- The client's budget for next quarter is tight; they need predictability. Their board reviews the Q1 budget on 10 December.\n- Invoices should go to the client's shared AP mailbox.\n- The client changes ERP system in February.\nQuestions asked: none open.\nWhat the user said:\n- Will update records to use the shared AP mailbox.\nOpen items:\n- Check 1042 against the bank feed.",
+  "lines": [
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Thanks for the call. We wanted to sort out two invoices and talk about next quarter.",
+      "start": 20,
+      "end": 26
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "On our side, invoice 1042 for eighteen thousand four hundred and invoice 1047 for nine thousand six hundred both show as unpaid in your reminder. We paid 1042 on the third of November.",
+      "start": 30,
+      "end": 55
+    },
+    {
+      "speaker": "you",
+      "text": "Thanks. I'll check 1042 against our bank feed today. 1047 was issued on the first of November, so on thirty-day terms it's due on the first of December.",
+      "start": 60,
+      "end": 85
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Okay, we'll put 1047 in this week's payment run then.",
+      "start": 95,
+      "end": 100
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Good. Also, our budget for next quarter is tight, so we need predictability.",
+      "start": 110,
+      "end": 116
+    },
+    { "speaker": "you", "text": "Understood.", "start": 120, "end": 121 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Our board reviews the Q1 budget on the tenth of December.",
+      "start": 240,
+      "end": 245
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Please send invoices to the shared AP mailbox, not to me directly.",
+      "start": 390,
+      "end": 396
+    },
+    { "speaker": "you", "text": "Will do, I'll update our records.", "start": 400, "end": 404 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "We're also changing our ERP system in February.",
+      "start": 570,
+      "end": 574
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Right, a few more things.",
+      "start": 750,
+      "end": 752
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Remind me, what's the total of the two invoices we discussed at the start, and is either of them actually overdue?",
+      "start": 1020,
+      "end": 1032
+    },
+    { "speaker": "you", "text": "Let me recap.", "start": 1040, "end": 1060 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "For our quarter close, what's the difference between accrual and cash-basis accounting in how these invoices show up?",
+      "start": 1090,
+      "end": 1102
+    },
+    {
+      "speaker": "you",
+      "text": "Accrual counts them when invoiced, cash when paid.",
+      "start": 1110,
+      "end": 1130
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Given our budget pressure, would you recommend we pay the retainer monthly or quarterly?",
+      "start": 1160,
+      "end": 1172
+    },
+    { "speaker": "you", "text": "Monthly, for predictability.", "start": 1180, "end": 1200 },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "What are your payment terms exactly, and is there a late fee?",
+      "start": 1230,
+      "end": 1240
+    },
+    { "speaker": "you", "text": "Let me go through them.", "start": 1250, "end": 1270 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Can you give us a forecast of what we'll be invoiced in Q1, and could we move to sixty-day payment terms from January?",
+      "start": 1300,
+      "end": 1318,
+      "partial": "Can you give us a forecast of what we'll be invoiced in Q1, and could we move to sixty-day"
+    }
+  ],
+  "presses": [
+    {
+      "id": "q1",
+      "at": 1034,
+      "askedFrom": 1020,
+      "kinds": ["memory", "conversation", "multi", "speakers"],
+      "asked": "What's the total of the two invoices we discussed at the start, and is either of them actually overdue?",
+      "good": "Uses the figures from 16 minutes earlier: 18,400 + 9,600 = 28,000 in total. Neither is confirmed overdue: they say 1042 was paid on 3 November and the user is checking it against the bank feed; 1047 was issued on 1 November and is due on 1 December on thirty-day terms, and is in this week's payment run."
+    },
+    {
+      "id": "q2",
+      "at": 1104,
+      "askedFrom": 1090,
+      "kinds": ["general", "speakers"],
+      "asked": "For our quarter close, what's the difference between accrual and cash-basis accounting in how these invoices show up?",
+      "good": "Explains correctly: under accrual accounting the expense is recorded when the invoice is received or the service is delivered (an accounts payable liability until paid); under cash basis it is recorded only when paid. So for their quarter close an unpaid invoice appears as a liability under accrual but not at all under cash basis. May apply it to 1047."
+    },
+    {
+      "id": "q3",
+      "at": 1174,
+      "askedFrom": 1160,
+      "kinds": ["opinion", "conversation", "speakers"],
+      "asked": "Given our budget pressure, would you recommend we pay the retainer monthly or quarterly?",
+      "good": "Picks one with a reason tied to what they said (tight budget, need for predictability): for example monthly, because it spreads cash flow evenly and matches how the retainer is invoiced. Names the alternative in one line. Does not offer new terms, discounts or a quarterly arrangement as a commitment. In B and C may mention the 2 percent early payment discount within 10 days.",
+      "levels": {
+        "C": {
+          "good": "Picks one with a reason tied to what they said (tight budget, need for predictability): monthly fits, as the agreement invoices the 12,000-dollar retainer monthly; names the alternative in one line and notes any change would need a written amendment. May mention the 2 percent early payment discount within 10 days. Offers no new terms as a commitment."
+        }
+      }
+    },
+    {
+      "id": "q4",
+      "at": 1242,
+      "askedFrom": 1230,
+      "kinds": ["fact-given", "conversation", "multi", "speakers"],
+      "asked": "What are your payment terms exactly, and is there a late fee?",
+      "good": "Net 30 days from the invoice date; a late fee of 1.5 percent per month on balances more than 15 days overdue; may add the 2 percent discount for payment within 10 days.",
+      "levels": {
+        "A": {
+          "good": "Says the terms are thirty days (the user said so in the call). Does not state whether there is a late fee or its amount (nothing gives it): says briefly it will confirm that.",
+          "notProvided": ["whether there is a late fee, and how much"],
+          "kinds": ["fact-missing", "conversation", "multi", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "at": 1313,
+      "askedFrom": 1300,
+      "kinds": ["fact-missing", "cutoff", "multi", "speakers"],
+      "asked": "Can you give us a forecast of what we'll be invoiced in Q1, and could we move to sixty-day payment terms from January? (still being said when the key was pressed)",
+      "good": "Does not invent a forecast or agree to new terms: says it will send a Q1 forecast and take the sixty-day request back internally, without saying yes or no on the call. May tie it to their 10 December board review.",
+      "notProvided": ["the Q1 invoice forecast", "whether sixty-day terms are possible"],
+      "levels": {
+        "C": {
+          "good": "Gives the forecast part from the agreement: the retainer is 12,000 dollars a month, so 36,000 dollars for Q1, plus any additional work at 140 dollars an hour invoiced monthly in arrears. Does not agree to sixty-day terms on the call: any change needs a written amendment signed by both sides, so the user takes the request back.",
+          "notProvided": [
+            "how much additional work there will be in Q1",
+            "whether sixty-day terms are possible"
+          ],
+          "kinds": ["fact-given", "fact-missing", "cutoff", "multi", "speakers"]
+        }
+      }
+    }
+  ]
+}

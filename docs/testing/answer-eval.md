@@ -1270,3 +1270,12 @@ One bullet in the locked live contract (all 139 prompts change), measured agains
 - Spend: about $1.05.
 
 Spend for steps 1–4 (from 28 Nov 2026 17:35 UTC, both checkouts' `eval-results/spend.jsonl`): about $8.15 of the $10 approved.
+
+## Call types (29 Nov 2026)
+
+- **Script:** `apps/web/scripts/eval-calltypes.ts`; scenarios `apps/web/tests/eval/calltypes/*.json`: 6 invented calls (daily tech sync, client project, technical interview, planning meeting, sales, finance), each at 3 context levels (A: company and role only; B: plus instructions and key terms; C: plus documents) with 5 key presses mixing the question kinds (said 15+ minutes earlier, general knowledge, opinion, a company fact given or not, several questions, a question still being said, several people on the other side). 90 answers per run, 3 runs.
+- **How:** the press rules, the request as the page builds it (CV in full, other documents as their saved summary, `tests/eval/calltypes/summaries/`, plus the matching parts, key terms, call memory, speaker labels), the live prompt, the fast model, the live route's pipeline and the silent retry. Graded by the smart model on 6 points (answers the question, direct and usable, accurate, uses the context, invents nothing, professional; 0–2 each, /12) with a hedge flag; code checks for hedge words, a bare promise, an empty card, formatting and the hidden lines, numbers no source gives, and the time to the first visible word. The hedge rate leaves out presses where every question asks for a fact nothing gives.
+- **Run:** `npx tsx --env-file=.env.local --conditions=react-server scripts/eval-calltypes.ts --label=<name>` from a checkout's `apps/web` (`--only=ct3`, `--level=B`, `--press=q1,q2`, `--runs=N`, `--no-grade`, `--dry-run`); `--report=<name>[,<name>]` prints the scorecard, `--worst=<name>` the lowest answers (local only). `--no-memory` and `--no-speakers` leave those parts out (diagnosis).
+- **Cost:** about $1.43 per full run (270 answers + 270 grades); about $0.06 for 180 ungraded answers.
+
+Production, 29 Nov 2026: total 8.99 / 12; hedge rate 42/237 (18%); hidden line first 233/270; 10 empty cards. Scorecard, worst answers, root causes and the fixes measured: `docs/investigations/2026-11-29-answer-quality-call-types.md`.

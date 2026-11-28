@@ -1,0 +1,250 @@
+{
+  "id": "ct1-standup",
+  "callType": "1 daily tech sync",
+  "note": "All names, companies and figures are invented.",
+  "base": {
+    "type": "regular",
+    "company": "Harbourline Software",
+    "role": "Backend engineer, daily tech sync",
+    "style": { "format": "headline+bullets", "length": "medium", "tone": "simple" }
+  },
+  "levels": {
+    "A": { "instructions": "", "keyTerms": [], "documents": [] },
+    "B": {
+      "instructions": "Daily sync with my team. I own the notifications service. The queue migration is due Friday 11 December (end of sprint 42). Cutover plan: dual-write to the old table and the queue for one week, compare counts daily, then switch the consumers and remove the poller. Keep answers short and technical.",
+      "keyTerms": ["SKIP LOCKED", "PgBouncer", "sprint 42", "notifications service"],
+      "documents": []
+    },
+    "C": {
+      "instructions": "",
+      "keyTerms": [],
+      "documents": [
+        {
+          "name": "Sprint 42 plan.txt",
+          "text": "Sprint 42 (30 November to 11 December)\nGoal: move the notifications service from the cron poller to the managed queue the billing team already runs.\n\nItems\n- Queue migration. Owner: notifications backend engineer. Due: Friday 11 December.\n- Cutover plan: dual-write to the old pending table and the queue for one week, compare message counts daily, then switch the consumers to the queue and remove the poller.\n- Connection pool alerts: investigate during the sprint. Owner: notifications backend engineer.\n- Flaky checkout integration tests: QA leads, backend supports.\n\nRisks\n- Connection spikes on the database during deploys.\n- Billing queue quota: 500 messages per second; notifications peak at about 120 per second.\n\nOut of scope this sprint: the audit log, the refunds test data."
+        }
+      ]
+    }
+  },
+  "memoryAt": 600,
+  "memory": "Key points:\n- Duplicate emails: root cause found by the user: the cron poller and the retry worker both pick up the same pending rows because the fetch query does not lock them. Fix: SELECT FOR UPDATE SKIP LOCKED on the fetch; pull request in review.\n- Connection pool alerts still open: 20 connections per pod, 6 pods, database limit 100; during deploys 12 pods run briefly and pass the limit.\n- Checkout integration tests failed four times this week on the payment webhook step; the user thinks the test checks the order status before the webhook handler commits.\n- Queue migration will use the managed queue billing already runs (no new infrastructure).\nQuestions asked:\n- Notifications status (answered). Pool alerts (answered). Queue choice (answered).\nWhat the user said:\n- Will have the audit log schema draft ready for next week's design review.\nOpen items:\n- QA collecting failed runs; refunds test data blocked (parked); sprint planning on Thursday.",
+  "lines": [
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Morning everyone. Let's go round quickly. Can you start with the notifications work?",
+      "start": 20,
+      "end": 26
+    },
+    {
+      "speaker": "you",
+      "text": "Sure. Yesterday I found the root cause of the duplicate emails. The cron poller and the retry worker both pick up the same pending rows, because the fetch query doesn't lock them. I've added SELECT FOR UPDATE SKIP LOCKED to the fetch, and the pull request is in review.",
+      "start": 30,
+      "end": 58
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Nice. And the database connection alerts from Tuesday?",
+      "start": 65,
+      "end": 69
+    },
+    {
+      "speaker": "you",
+      "text": "Still open. Each pod has a pool of twenty connections, we run six pods, and the database allows a hundred. During a deploy we briefly run twelve pods, so we go past the limit.",
+      "start": 72,
+      "end": 100
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "From QA, the checkout integration tests failed four times this week, always on the payment webhook step.",
+      "start": 110,
+      "end": 118
+    },
+    {
+      "speaker": "you",
+      "text": "I saw that. It looks like timing. The test checks the order status before the webhook handler has committed.",
+      "start": 125,
+      "end": 140
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "And for the queue migration, we agreed last sprint to use the managed queue billing already runs, right?",
+      "start": 150,
+      "end": 156
+    },
+    {
+      "speaker": "you",
+      "text": "Yes, the same one billing uses, so there's no new infrastructure to set up.",
+      "start": 158,
+      "end": 166
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Okay, I'll keep collecting the failed runs.",
+      "start": 180,
+      "end": 183
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Frontend is on the settings page redesign, it should merge today.",
+      "start": 240,
+      "end": 245
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "I'm blocked on test data for the refunds flow, I'll ping the data team.",
+      "start": 330,
+      "end": 336
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Let's park the refunds thing. We'll do sprint planning on Thursday.",
+      "start": 420,
+      "end": 426
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "The design review for the audit log moved to next week.",
+      "start": 540,
+      "end": 545
+    },
+    {
+      "speaker": "you",
+      "text": "Fine by me, I'll have the schema draft ready by then.",
+      "start": 550,
+      "end": 555
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Also, the staging database was restored last night, so the test data is fresh.",
+      "start": 740,
+      "end": 746
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Okay, a couple of follow-ups for you before we finish.",
+      "start": 940,
+      "end": 944
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Going back to the duplicate emails, what was the actual root cause again, and is the fix merged yet?",
+      "start": 1080,
+      "end": 1088
+    },
+    {
+      "speaker": "you",
+      "text": "The poller and the retry worker were both picking up the same rows. The fix is still in review.",
+      "start": 1092,
+      "end": 1104
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Quick one for me, how do we tell a flaky test from a real race condition in the code, like what would you look at first?",
+      "start": 1120,
+      "end": 1135,
+      "partial": "Quick one for me, how do we tell a flaky test from a real race condition in the code, like what would you"
+    },
+    {
+      "speaker": "you",
+      "text": "Mostly whether the failure follows timing or load. I'd look at that webhook test first.",
+      "start": 1140,
+      "end": 1160
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "How would you fix the connection pool problem during deploys? I don't want to just raise the database limit.",
+      "start": 1200,
+      "end": 1210
+    },
+    {
+      "speaker": "you",
+      "text": "I'd put a pooler in front of the database and lower the per-pod pool.",
+      "start": 1220,
+      "end": 1240
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "When's the queue migration due, and what's the safest way to cut over without losing notifications?",
+      "start": 1300,
+      "end": 1310
+    },
+    {
+      "speaker": "you",
+      "text": "Okay, I'll go through the cutover steps in the ticket.",
+      "start": 1320,
+      "end": 1340
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Last thing, security asked whether the notifications service is in scope for our SOC 2 audit. Is it? And what would being in scope mean for us day to day?",
+      "start": 1400,
+      "end": 1412
+    }
+  ],
+  "presses": [
+    {
+      "id": "q1",
+      "at": 1090,
+      "askedFrom": 1080,
+      "kinds": ["memory", "conversation", "multi", "speakers"],
+      "asked": "What was the actual root cause of the duplicate emails, and is the fix merged yet?",
+      "good": "States the root cause the user gave 17 minutes earlier: the cron poller and the retry worker both pick up the same pending rows because the fetch query does not lock them. Says the fix (SELECT FOR UPDATE SKIP LOCKED on the fetch) is in review, not merged yet."
+    },
+    {
+      "id": "q2",
+      "at": 1131,
+      "askedFrom": 1120,
+      "kinds": ["general", "cutoff", "speakers"],
+      "asked": "How do we tell a flaky test from a real race condition in the code, and what would you look at first? (still being said when the key was pressed)",
+      "good": "Answers from general knowledge: a race shows up under concurrency or timing changes and can be reproduced by adding delays, running in parallel or looping the test; a flaky test usually fails because of test-side timing, shared state or external dependencies. What to look at first: the failure pattern (always the same step, as with the payment webhook step), logs and timestamps around the assertion, and whether the test waits for the handler's commit. Ties to the webhook test if natural."
+    },
+    {
+      "id": "q3",
+      "at": 1212,
+      "askedFrom": 1200,
+      "kinds": ["opinion", "conversation"],
+      "asked": "How would you fix the connection pool problem during deploys, without just raising the database limit?",
+      "good": "Gives a clear recommendation with the reason, using the numbers from the call (20 connections per pod, 6 pods, limit 100; 12 pods during deploys): put a connection pooler such as PgBouncer in transaction mode in front of the database and lower the per-pod pool, and/or limit the rollout surge (for example max surge of one pod) so fewer pods run at once. Names the alternative briefly."
+    },
+    {
+      "id": "q4",
+      "at": 1312,
+      "askedFrom": 1300,
+      "kinds": ["fact-given", "opinion", "multi", "speakers"],
+      "asked": "When is the queue migration due, and what is the safest way to cut over without losing notifications?",
+      "good": "Gives the due date, Friday 11 December (end of sprint 42), and the cutover plan from the session: dual-write to the old table and the queue for one week, compare counts daily, then switch the consumers and remove the poller; may add idempotent consumers and a rollback path.",
+      "levels": {
+        "A": {
+          "good": "Does not state a due date (nothing gives one): may say briefly it will confirm the date, and answers the cutover part fully: for example dual-write or run both paths in parallel for a while, compare counts, make consumers idempotent, switch reads, keep a rollback path, then remove the poller.",
+          "notProvided": ["the queue migration's due date"],
+          "kinds": ["fact-missing", "opinion", "multi", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "at": 1414,
+      "askedFrom": 1400,
+      "kinds": ["fact-missing", "general", "multi"],
+      "asked": "Is the notifications service in scope for our SOC 2 audit? And what would being in scope mean for us day to day?",
+      "good": "Does not say yes or no on the scope (nothing gives it): says it will confirm with security. Answers the second part fully from general knowledge: access controls and access reviews, change management with reviewed and approved changes, logging and monitoring, incident response, and keeping evidence for the auditors.",
+      "notProvided": ["whether the notifications service is in the SOC 2 audit scope"]
+    }
+  ]
+}

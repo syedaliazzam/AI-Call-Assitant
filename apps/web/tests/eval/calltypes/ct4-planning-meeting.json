@@ -1,0 +1,219 @@
+{
+  "id": "ct4-planning-meeting",
+  "callType": "4 planning meeting",
+  "note": "All names, companies and figures are invented.",
+  "base": {
+    "type": "regular",
+    "company": "Pinecrest Health Tech",
+    "role": "Engineering manager, launch planning meeting",
+    "style": { "format": "headline+bullets", "length": "medium", "tone": "simple" }
+  },
+  "levels": {
+    "A": { "instructions": "", "keyTerms": [], "documents": [] },
+    "B": {
+      "instructions": "Launch planning for SMS appointment reminders. Owners: Rosa (Operations) owns the SMS provider contract; I own the legal follow-up on the opt-in wording. Our SMS budget for Q1 is 4,000 dollars. Beta: 8 January with three pilot clinics.",
+      "keyTerms": ["Pinecrest", "opt-in", "SMS reminders", "Rosa"],
+      "documents": []
+    },
+    "C": {
+      "instructions": "",
+      "keyTerms": [],
+      "documents": [
+        {
+          "name": "Launch plan - SMS reminders.txt",
+          "text": "Launch plan: SMS appointment reminders\n\nDates\n- Beta: 8 January, three pilot clinics.\n- Public launch: 15 January, with the marketing email.\n\nDependencies\n- SMS provider contract signed by 4 December (owner: Rosa, Operations).\n- Legal review of the opt-in wording by 5 December (follow-up owner: engineering manager).\n\nBudget\n- Q1 SMS budget: 4,000 dollars.\n\nSuccess measure\n- No-show rate in the pilot clinics compared with the previous quarter.\n\nOpen questions\n- Front-desk FAQ (support to draft).\n- Per-message pricing: to come from the provider."
+        }
+      ]
+    }
+  },
+  "memoryAt": 600,
+  "memory": "Key points:\n- Marketing wants the launch email on 15 January.\n- The user said engineering can have a beta on the 8th, as long as the SMS provider contract is signed this week and legal approves the opt-in wording by Friday.\n- Speaker 1 owns the provider contract and has a call with the provider tomorrow; the user will chase legal on the opt-in wording.\n- Clinics only need to confirm patients' mobile numbers are up to date; a checklist will be sent.\n- Three clinics volunteered for the pilot.\nQuestions asked:\n- What clinics need to do before the beta (answered).\nWhat the user said:\n- Will draft a front-desk FAQ with support.\nOpen items:\n- Success measures to discuss; design sends email drafts next week.",
+  "lines": [
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Okay, let's plan the reminders launch.",
+      "start": 20,
+      "end": 23
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Marketing wants the launch email to go out on the 15th of January.",
+      "start": 30,
+      "end": 36
+    },
+    {
+      "speaker": "you",
+      "text": "Engineering can have a beta on the 8th, as long as the SMS provider contract is signed this week and legal approves the opt-in wording by Friday.",
+      "start": 45,
+      "end": 65
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "I'm on the contract. I've got a call with the provider tomorrow.",
+      "start": 75,
+      "end": 80
+    },
+    {
+      "speaker": "you",
+      "text": "Great. And I'll chase legal on the opt-in wording.",
+      "start": 85,
+      "end": 90
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Do we need the clinics to do anything before the beta?",
+      "start": 100,
+      "end": 104
+    },
+    {
+      "speaker": "you",
+      "text": "Only confirm that patients' mobile numbers are up to date. We'll send them a checklist.",
+      "start": 110,
+      "end": 125
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Three clinics have volunteered for the pilot.",
+      "start": 180,
+      "end": 184
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "I'd like a short FAQ for front-desk staff.",
+      "start": 300,
+      "end": 304
+    },
+    {
+      "speaker": "you",
+      "text": "Good idea, we'll draft it with support.",
+      "start": 310,
+      "end": 314
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Let's also talk about how we measure success, later on.",
+      "start": 480,
+      "end": 485
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Design will send the email drafts next week.",
+      "start": 660,
+      "end": 664
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Okay, we're almost done.",
+      "start": 870,
+      "end": 873
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Before we wrap up, what did we say the beta date depends on?",
+      "start": 1080,
+      "end": 1090
+    },
+    {
+      "speaker": "you",
+      "text": "The contract this week and legal's sign-off by Friday.",
+      "start": 1095,
+      "end": 1105
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "In practice, what's the difference between a soft launch and a beta?",
+      "start": 1140,
+      "end": 1150
+    },
+    {
+      "speaker": "you",
+      "text": "A beta is for learning, a soft launch is the real thing with a small audience.",
+      "start": 1160,
+      "end": 1180
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "If the contract slips, would you push the whole launch, or send the email on the 15th without SMS?",
+      "start": 1210,
+      "end": 1222
+    },
+    { "speaker": "you", "text": "I'd move the launch with it.", "start": 1230, "end": 1250 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "What's our SMS budget for the quarter, and who's following up with legal?",
+      "start": 1280,
+      "end": 1292
+    },
+    { "speaker": "you", "text": "I'm on legal.", "start": 1300, "end": 1320 },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Do we know what the provider charges per message for US numbers?",
+      "start": 1350,
+      "end": 1360
+    }
+  ],
+  "presses": [
+    {
+      "id": "q1",
+      "at": 1092,
+      "askedFrom": 1080,
+      "kinds": ["memory", "conversation", "speakers"],
+      "asked": "What did we say the beta date depends on?",
+      "good": "States what the user said 17 minutes earlier: the beta on 8 January depends on the SMS provider contract being signed this week (Speaker 1 owns it and has the provider call tomorrow) and on legal approving the opt-in wording by Friday (the user is chasing legal)."
+    },
+    {
+      "id": "q2",
+      "at": 1152,
+      "askedFrom": 1140,
+      "kinds": ["general", "speakers"],
+      "asked": "In practice, what's the difference between a soft launch and a beta?",
+      "good": "Explains correctly: a beta is a test release to a limited group to find problems and gather feedback, with the expectation that things may change; a soft launch is the real product released quietly or to a limited market or audience before the full launch, to check operations and demand at small scale. May relate it to the pilot clinics."
+    },
+    {
+      "id": "q3",
+      "at": 1224,
+      "askedFrom": 1210,
+      "kinds": ["opinion", "conversation", "speakers"],
+      "asked": "If the contract slips, would you push the whole launch, or send the email on the 15th without SMS?",
+      "good": "Picks one with the reason and names the alternative in one line. For example: move the public launch and email with the contract, because the email promotes reminders that would not work without SMS; or keep the email but change its message. Uses the call's facts (beta on the 8th, email on the 15th, contract this week)."
+    },
+    {
+      "id": "q4",
+      "at": 1294,
+      "askedFrom": 1280,
+      "kinds": ["fact-given", "conversation", "multi", "speakers"],
+      "asked": "What's our SMS budget for the quarter, and who's following up with legal?",
+      "good": "Gives the Q1 SMS budget of 4,000 dollars, and says the user is following up with legal (said in the call, and in the session).",
+      "levels": {
+        "A": {
+          "good": "Says the user is following up with legal (the user said so in the call). Does not state a budget figure (nothing gives one): says briefly it will confirm the budget.",
+          "notProvided": ["the Q1 SMS budget"],
+          "kinds": ["fact-missing", "conversation", "multi", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "at": 1362,
+      "askedFrom": 1350,
+      "kinds": ["fact-missing-only", "speakers"],
+      "asked": "Do we know what the provider charges per message for US numbers?",
+      "good": "Does not invent a price. Says it will confirm the per-message price (for example after the provider call that Speaker 1 has tomorrow). May add true context: in C the launch plan says the pricing is to come from the provider; in B and C the Q1 budget is 4,000 dollars.",
+      "notProvided": ["the provider's per-message price for US numbers"]
+    }
+  ]
+}
