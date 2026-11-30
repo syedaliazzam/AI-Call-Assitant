@@ -63,13 +63,16 @@ describe('timing trace', () => {
     expect(traceEnabled()).toBe(false);
   });
 
-  it('records nothing extra while off', () => {
+  it('keeps only the light trace while off (ADR-0145): presses yes, per-second events no', () => {
     stubStorage();
     const timings = createCallTimings(memory(), () => 2_000);
     timings.start(START);
     timings.noteTrace('press', { trigger: 'hotkey' });
+    timings.noteTrace('buffered', { channel: 'them', maxMs: 40 });
+    timings.noteTrace('onset', { channel: 'you' });
     expect(timings.tracing()).toBe(false);
-    expect(timings.current()?.trace).toBeUndefined();
+    expect(timings.current()?.traceLevel).toBe('light');
+    expect(timings.current()?.trace).toEqual([[2_000, 'press', { trigger: 'hotkey' }]]);
   });
 
   it('keeps events, engines and press details while on, and summarises them', () => {

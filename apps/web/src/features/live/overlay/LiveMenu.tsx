@@ -13,11 +13,12 @@
  *          (ADR-0068): Recording type (Screen + audio / Audio only), where the app can record.
  *          ADR-0105 (desktop 1.7.1): choosing an item (a switch, a recording type, a position, a link) closes
  *          the menu; Display, Answer preferences and the Model row open more instead.
+ *          ADR-0145: Download call log, after Open call window (this device's call log, ids and times only).
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared (ShareProtectionState), lucide-react, ./ModelChoice.tsx, src/core/storage (types),
  *             src/core/live/liveChannel.ts, src/features/privacy/usePrivate.ts,
  *             src/ui (PanelMenu, icons)
- * Architecture: docs/design/paramount-ai-ui-spec.md §3 (S16); ADR-0041, ADR-0042
+ * Architecture: docs/design/paramount-ai-ui-spec.md §3 (S16); ADR-0041, ADR-0042, ADR-0145
  */
 'use client';
 
@@ -27,7 +28,15 @@ import {
   type RecordingKind,
   type ShareProtectionState,
 } from '@kite/shared';
-import { LifeBuoy, MonitorCog, SlidersHorizontal, Sparkles, User, Video } from 'lucide-react';
+import {
+  FileDown,
+  LifeBuoy,
+  MonitorCog,
+  SlidersHorizontal,
+  Sparkles,
+  User,
+  Video,
+} from 'lucide-react';
 import { forwardRef, useState } from 'react';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import type { AnswerModel } from '@/core/storage/types';
@@ -146,6 +155,11 @@ export interface LiveMenuProps {
   onPosition?: ((preset: OverlayPreset) => void) | undefined;
   /** Opens the full call window. */
   onCallWindow: () => void;
+  /**
+   * ADR-0145: downloads this device's call log (ids, codes and times only), the running call included; absent where
+   * the page cannot make a download.
+   */
+  onDownloadLog?: (() => void) | undefined;
   /**
    * v1.3.2: turns Click-through on or off; absent where the window cannot pass clicks through (a
    * browser, an older desktop app).
@@ -317,6 +331,17 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
 
       <MenuBlock>
         <MenuAction label="Open call window" icon={<MonitorIcon />} onSelect={props.onCallWindow} />
+        {props.onDownloadLog && (
+          <MenuAction
+            label="Download call log"
+            icon={<FileDown {...ICON} />}
+            info="Saves this computer's log of your recent calls: key presses, connections, notices and timings. No words, questions or answers. Send it to us when something went wrong on a call."
+            onSelect={() => {
+              props.onDownloadLog?.();
+              props.onClose?.();
+            }}
+          />
+        )}
         {props.onPosition && (
           <PositionGrid position={props.position ?? null} onSelect={chosen(props.onPosition)} />
         )}

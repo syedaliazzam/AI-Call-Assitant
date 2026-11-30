@@ -95,11 +95,11 @@ describe('createDesktopPlatform', () => {
       });
     // Ctrl+← on Windows; on a Mac ⌃← stays Mission Control's (Mac 1.8.1 and 1.8.2 used it).
     target.dispatchEvent(left(false));
-    expect(onWindows).toHaveBeenCalledWith('prev');
+    expect(onWindows).toHaveBeenCalledWith('prev', 'page');
     expect(onMac).not.toHaveBeenCalled();
     // ⌘← on a Mac; with the Windows key on Windows it is no shortcut.
     target.dispatchEvent(left(true));
-    expect(onMac).toHaveBeenCalledWith('prev');
+    expect(onMac).toHaveBeenCalledWith('prev', 'page');
     expect(onMac).toHaveBeenCalledTimes(1);
     expect(onWindows).toHaveBeenCalledTimes(1);
     for (const stop of stops) stop();
@@ -242,7 +242,11 @@ describe('desktop onHotkey with the Day 4 shell', () => {
       }),
     );
     forward!('next');
-    expect(handler.mock.calls).toEqual([['answer'], ['next']]);
+    // ADR-0145: each with where it came from (the in-page copy of the same press is dropped).
+    expect(handler.mock.calls).toEqual([
+      ['answer', 'global'],
+      ['next', 'global'],
+    ]);
     stop();
     expect(stopBridge).toHaveBeenCalled();
     expect(setHotkeysEnabled).toHaveBeenLastCalledWith(false);

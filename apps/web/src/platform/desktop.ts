@@ -709,15 +709,18 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     onHotkey(handler, onTaken) {
       let last: { action: string; at: number } | null = null;
-      const once = (action: Parameters<typeof handler>[0]) => {
+      const once = (action: Parameters<typeof handler>[0], via: 'global' | 'page') => {
         const now = performance.now();
         // The same action within 150 ms is one key press seen twice (global and in-page).
         if (last && last.action === action && now - last.at < DUPLICATE_PRESS_MS) return;
         last = { action, at: now };
-        handler(action);
+        // ADR-0145: where it came from, for the call log.
+        handler(action, via);
       };
-      const stopPage = listenForHotkeys(window, bridge.os === 'mac', once);
-      const stopGlobal = bridge.onHotkey?.(once);
+      const stopPage = listenForHotkeys(window, bridge.os === 'mac', (action) =>
+        once(action, 'page'),
+      );
+      const stopGlobal = bridge.onHotkey?.((action) => once(action, 'global'));
       let active = true;
       bridge
         .setHotkeysEnabled?.(true)

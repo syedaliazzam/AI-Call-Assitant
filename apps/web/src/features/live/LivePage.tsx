@@ -108,7 +108,7 @@ import { createYouAudio, rewriteAfterCall, type AfterCallLine } from '@/core/tra
 import { refineLine } from '@/core/transcript/refine';
 import { createRefineQueue, type RefineJob } from '@/core/transcript/refineQueue';
 import type { BacklogInfo } from '@/core/stt/protocol';
-import { callTimings } from '@/core/live/callTimings';
+import { callTimings, CHECKPOINT_MS } from '@/core/live/callTimings';
 import { looksNonEnglish } from '@/core/stt/language';
 import { displayTerms } from '@/core/transcript/display';
 import { isSound } from '@/core/audio/silence';
@@ -1283,6 +1283,8 @@ export function LivePage({
             lastActivityAt.current = Date.now();
           }
           for (const channel of ['you', 'them'] as const) {
+            // ADR-0145: the per-minute summary (seconds with sound per channel), on every call.
+            callTimings.noteSound(channel, isSound(next[channel]));
             if (!isSound(next[channel])) continue;
             const now = Date.now();
             // ADR-0076 (timing trace): the first voiced moment after a quiet spell.
@@ -1760,18 +1762,39 @@ export function LivePage({
     });
     const stop = watchDeviceChanges(async (mics, nextOutput) => {
       const chosen = getMicDevice();
-      if (chosen === '' || !mics.some((mic) => mic.id === chosen)) changeMic('');
+      const micReopened = chosen === '' || !mics.some((mic) => mic.id === chosen);
+      if (micReopened) changeMic('');
       const previous = output;
       output = nextOutput;
-      if (previous !== null && nextOutput !== null && nextOutput !== previous) {
-        await reopenSystemAudio();
-      }
+      const outputChanged = previous !== null && nextOutput !== null && nextOutput !== previous;
+      // ADR-0145: every settled device change, with what it did (flags only, never device names).
+      callTimings.noteTrace('device-change', { micReopened, outputChanged });
+      if (outputChanged) await reopenSystemAudio();
     });
     return () => {
       active = false;
       stop();
     };
   }, [connection, changeMic, reopenSystemAudio]);
+
+  // ADR-0145: while a call runs its log is saved every CHECKPOINT_MS and when the page goes away (a crash, a
+  // reload or a force-quit keeps everything up to then), and the page's visibility changes go into its trace.
+  useEffect(() => {
+    if (connection !== 'connected') return;
+    const timer = setInterval(() => callTimings.checkpoint(), CHECKPOINT_MS);
+    const onHide = () => callTimings.checkpoint();
+    const onVisibility = () => {
+      callTimings.noteTrace('page', { state: document.visibilityState });
+      if (document.visibilityState === 'hidden') callTimings.checkpoint();
+    };
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [connection]);
 
   /** Yes, still in a call: the quiet time starts again (ADR-0044). */
   const stillHere = useCallback(() => {

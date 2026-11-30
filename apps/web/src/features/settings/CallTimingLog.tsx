@@ -4,15 +4,18 @@
  *          callTimings.ts) for the re-test of the call-latency fixes: the last five calls on this device,
  *          ids and times only, with each call's p50 / p95 summary. Nothing is sent anywhere.
  *          ADR-0076 (investigation T0.1): the "Timing trace" switch (this device only, off by default) adds
- *          each call's timed events to the same log and download.
+ *          each call's timed events to the same log and download. ADR-0145: every call now keeps the light trace
+ *          (presses, sockets, gaps, notices); the switch adds the heavy, per-second events. The file is built by
+ *          core/live/callLogDownload.ts, as in the call's own ⋮ menu.
  * Used by: src/features/settings/Settings.tsx
- * Depends on: React, src/core/live/callTimings.ts, src/ui/Button, src/ui/Toggle
+ * Depends on: React, src/core/live/callTimings.ts, src/core/live/callLogDownload.ts, src/ui/Button, src/ui/Toggle
  * Architecture: docs/architecture/kite-architecture-v3.1.md §11 (testing); ADR-0069
  */
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import { callTimings, setTraceEnabled, summarizeCall, traceEnabled } from '@/core/live/callTimings';
+import { callTimings, setTraceEnabled, traceEnabled } from '@/core/live/callTimings';
+import { downloadCallLog } from '@/core/live/callLogDownload';
 import { Button } from '@/ui/Button';
 import { Toggle } from '@/ui/Toggle';
 
@@ -45,23 +48,9 @@ export function CallTimingLog() {
   const [traceChoice, setTraceChoice] = useState<boolean | null>(null);
   const trace = traceChoice ?? traceStored;
 
-  /** Hands the saved calls, with their summaries, to the browser as a JSON download. */
+  /** Hands the saved calls, with their summaries, to the browser as a JSON download (ADR-0145: core/live/callLogDownload.ts). */
   const download = () => {
-    const calls = callTimings.saved();
-    const file = {
-      kind: 'paramount-ai-call-timings',
-      // ADR-0076: version 2 adds the trace, the engine per line and the press and request details.
-      version: 2,
-      exportedAt: Date.now(),
-      calls: calls.map((call) => ({ summary: summarizeCall(call), call })),
-    };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `paramount-ai-call-timings-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    // The download has started; the URL is no longer needed.
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadCallLog();
   };
 
   return (
@@ -73,7 +62,7 @@ export function CallTimingLog() {
       </p>
       <Toggle
         label="Timing trace"
-        hint="Also records each call's speech, key-press and answer events, with times and counts only (never words), in the same log. This device only. Takes effect from the next call."
+        hint="Every call already records its key presses, connections and notices. This adds the detailed speech events (every second), with times and counts only (never words). This device only. Takes effect from the next call."
         checked={trace}
         onChange={(on) => {
           setTraceEnabled(on);
