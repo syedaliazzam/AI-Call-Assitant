@@ -53,7 +53,13 @@ export function WarningLine({ message, onCommand, onList, onPrivateOn }: Warning
       role="group"
       aria-label="Call message"
       data-status={message.key}
-      className="flex min-h-9 items-center gap-2 px-3 py-1 text-[13px] [-webkit-app-region:no-drag]"
+      // ADR-0148: a press's notice fades in, so a second one with the same words is seen to arrive.
+      className={
+        'flex min-h-9 items-center gap-2 px-3 py-1 text-[13px] [-webkit-app-region:no-drag]' +
+        (message.key.startsWith('notice-')
+          ? ' motion-safe:animate-[k-notice-in_400ms_ease-out]'
+          : '')
+      }
     >
       <span
         role={message.tone === 'alert' ? 'alert' : 'status'}

@@ -111,6 +111,8 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
     timeline.seconds,
     Number(process.env.KITE_LONG_SECONDS ?? timeline.seconds),
   );
+  // KITE_LONG_FROM: start this far into the call, s (a later part only).
+  const from = Number(process.env.KITE_LONG_FROM ?? 0);
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
@@ -222,15 +224,22 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
     await expect(page.getByLabel('Live transcript')).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(4_000);
     // Both tracks start together, on one audio clock.
-    const startWall = await page.evaluate(() =>
-      (window as unknown as { __kiteLongStart: () => Promise<number> }).__kiteLongStart(),
-    );
+    // KITE_LONG_FROM: start that many seconds into the call (startWall stays the track's time 0).
+    const startWall =
+      (await page.evaluate(
+        (offset) =>
+          (
+            window as unknown as { __kiteLongStart: (offset: number) => Promise<number> }
+          ).__kiteLongStart(offset),
+        from,
+      )) -
+      from * 1_000;
     const trackWall = (t: number) => startWall + t * 1000;
 
     // The presses, at their planned moments.
     const pressed: { at: number; key: string; why: string; line: number | null }[] = [];
     for (const press of [...timeline.presses]
-      .filter((p) => p.at < limit)
+      .filter((p) => p.at < limit && p.at >= from)
       .sort((a, b) => a.at - b.at)) {
       const wait = trackWall(press.at) - Date.now();
       if (wait > 0) await page.waitForTimeout(wait);
@@ -305,7 +314,11 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
           }),
         };
       },
-      { lines: timeline.lines.filter((line) => line.end < limit), startWall, sessionId },
+      {
+        lines: timeline.lines.filter((line) => line.end < limit && line.start >= from),
+        startWall,
+        sessionId,
+      },
     );
 
     const result = {
@@ -318,7 +331,7 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
       coverage,
       log,
       lines: timeline.lines
-        .filter((line) => line.end < limit)
+        .filter((line) => line.end < limit && line.start >= from)
         .map(({ text: _text, ...rest }) => rest),
     };
     writeFileSync(path.join(CALL_DIR, `result-${label}.json`), JSON.stringify(result), 'utf8');

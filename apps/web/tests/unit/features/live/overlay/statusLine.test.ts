@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompactState } from '@/core/live/liveChannel';
 import {
+  FRESH_NOTICE_MS,
   HEADPHONES_TEXT,
   LISTENING_TEXT,
   PRIVATE_OFF_CALL_TEXT,
@@ -272,5 +273,56 @@ describe('ADR-0101: where the voice shortcut works', () => {
     expect(statusMessage({ ...base, voiceShortcutHint: hint }, false)?.text).toBe(
       `${LISTENING_TEXT} ${hint}`,
     );
+  });
+});
+
+describe('statusMessage: a fresh press notice comes first (ADR-0148)', () => {
+  const silentThem = {
+    kind: 'them-silent' as const,
+    text: 'x',
+    detail: 'y',
+    action: { list: 'audio' as const, label: 'Choose audio source' },
+  };
+
+  it('shows a press notice from the last few seconds ahead of a lasting call notice', () => {
+    const state: CompactState = {
+      ...QUIET,
+      callNotice: silentThem,
+      notice: 'Nothing new to answer.',
+      noticeAt: 10_000,
+    };
+    const fresh = statusMessage(state, false, false, false, 10_000 + FRESH_NOTICE_MS - 1);
+    expect(fresh?.text).toBe('Nothing new to answer.');
+    expect(fresh?.key).toBe('notice-10000');
+    // Once it is no longer fresh, the lasting message is back on top.
+    expect(statusMessage(state, false, false, false, 10_000 + FRESH_NOTICE_MS)?.key).toBe(
+      'them-silent',
+    );
+  });
+
+  it('gives a second press that ends the same way a new line (a new key), and still yields to a paused call', () => {
+    const first = statusMessage(
+      { ...QUIET, notice: 'Already answering.', noticeAt: 1_000 },
+      false,
+      false,
+      false,
+      1_500,
+    );
+    const second = statusMessage(
+      { ...QUIET, notice: 'Already answering.', noticeAt: 3_000 },
+      false,
+      false,
+      false,
+      3_100,
+    );
+    expect(first?.key).not.toBe(second?.key);
+    const paused = statusMessage(
+      { ...QUIET, hygiene: 'paused', notice: 'Already answering.', noticeAt: 3_000 },
+      false,
+      false,
+      false,
+      3_100,
+    );
+    expect(paused?.key).toBe('paused');
   });
 });
