@@ -19,6 +19,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, expect, test } from '@playwright/test';
+import { installTracks } from './harness/tracks';
 import {
   createSession,
   inventedDocument,
@@ -95,72 +96,6 @@ interface SocketInfo {
   errors: Record<string, number>;
   /** Socket error events. */
   socketErrors: number;
-}
-
-/**
- * In the page, before any script: getUserMedia for audio only is answered with a Web Audio stream of the "you"
- * track, and getDisplayMedia (the other side's share) with a Web Audio stream of the "them" track plus a small
- * canvas video track. Both play from one AudioContext, started together by window.__kiteLongStart(), so their
- * timing is exact. Run 1 used a real shared tab instead: headless Chromium's tab capture delivered that tab's
- * audio only in pieces (measured 30 Nov 2026: speech heard in 19 of 49 quarter-seconds), which lost the other
- * side's words before the app saw them.
- *
- * @param paths The tracks' paths (you, them).
- */
-function installTracks(paths: { you: string; them: string }): void {
-  const devices = navigator.mediaDevices;
-  const original = devices.getUserMedia.bind(devices);
-  let audio: AudioContext | null = null;
-  const outs: Record<'you' | 'them', MediaStreamAudioDestinationNode | null> = {
-    you: null,
-    them: null,
-  };
-  const buffers: Record<'you' | 'them', Promise<AudioBuffer> | null> = { you: null, them: null };
-  const ready = (which: 'you' | 'them') => {
-    const context = audio ?? new AudioContext({ sampleRate: 48_000 });
-    audio = context;
-    const destination = outs[which] ?? context.createMediaStreamDestination();
-    outs[which] = destination;
-    buffers[which] ??= fetch(paths[which])
-      .then((response) => response.arrayBuffer())
-      .then((bytes) => context.decodeAudioData(bytes));
-    return { context, destination };
-  };
-  devices.getUserMedia = async (constraints?: MediaStreamConstraints) => {
-    if (constraints?.audio && !constraints.video) {
-      const made = ready('you');
-      await made.context.resume();
-      return made.destination.stream.clone();
-    }
-    return original(constraints);
-  };
-  devices.getDisplayMedia = async () => {
-    const made = ready('them');
-    await made.context.resume();
-    const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 180;
-    canvas.getContext('2d')?.fillRect(0, 0, 320, 180);
-    const video = canvas.captureStream(1).getVideoTracks()[0]!;
-    return new MediaStream([video, ...made.destination.stream.clone().getAudioTracks()]);
-  };
-  (window as unknown as { __kiteLongStart: () => Promise<number> }).__kiteLongStart = async () => {
-    const you = ready('you');
-    const them = ready('them');
-    await you.context.resume();
-    const [youBuffer, themBuffer] = await Promise.all([buffers.you!, buffers.them!]);
-    const at = you.context.currentTime + 0.1;
-    for (const [buffer, destination] of [
-      [youBuffer, you.destination],
-      [themBuffer, them.destination],
-    ] as const) {
-      const source = you.context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(destination);
-      source.start(at);
-    }
-    return Date.now() + 100;
-  };
 }
 
 test('long simulated call: transcript gaps, sockets and press decisions', async () => {

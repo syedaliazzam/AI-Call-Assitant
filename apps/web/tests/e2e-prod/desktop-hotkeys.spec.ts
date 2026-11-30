@@ -279,7 +279,13 @@ async function startCall(): Promise<{ call: Page; overlay: Page }> {
  */
 async function endCall(overlay: Page): Promise<void> {
   const closed = overlay.waitForEvent('close', { timeout: 30_000 });
-  await overlay.getByRole('button', { name: /end call/i }).click();
+  // Clicked in the page itself: a moved or narrowed overlay (the move keys above) must not stall the test.
+  await overlay.evaluate(() => {
+    const end = [...document.querySelectorAll('button')].find((button) =>
+      /end call/i.test(button.getAttribute('aria-label') ?? button.textContent ?? ''),
+    );
+    end?.click();
+  });
   await closed;
   await expect
     .poll(async () => (await windows()).some((w) => w.path.startsWith('/live/')), {
@@ -379,7 +385,10 @@ test.beforeAll(async () => {
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', KEYS_SCRIPT, '-Mode', 'target'],
     { windowsHide: true, stdio: 'ignore' },
   );
-  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  // PowerShell compiles the helper first (several seconds): wait until the target takes a harmless Shift press.
+  await expect
+    .poll(() => pressKeys('shift', true), { timeout: 60_000, intervals: [2_000] })
+    .toBe('target');
 });
 
 test.afterAll(async () => {

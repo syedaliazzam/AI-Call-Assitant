@@ -1,7 +1,7 @@
 # File: apps/web/tests/e2e-prod/harness/realKeys.ps1
 # Purpose: Real Windows key presses for desktop-hotkeys.spec.ts (live-reliability investigation, 30 Nov 2026).
 #          Three modes:
-#          - send: optionally (-FocusTarget) brings the test's target window to the front, then presses a key combination with
+#          - send: optionally (-FocusTarget) brings the test's target window to the front with a click on it, then presses a key combination with
 #            keybd_event, the same path as a person's keyboard for RegisterHotKey. SAFETY: it presses nothing unless
 #            the foreground window is the test's own target window (title below) or a Paramount AI window, so a key
 #            the app does not catch can never reach the developer's editor or another app. Prints SENT or BLOCKED.
@@ -32,6 +32,13 @@ public static class KiteKeys {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
   [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 }
@@ -56,7 +63,13 @@ if ($Mode -eq 'target') {
   $form = New-Object System.Windows.Forms.Form
   $form.Text = $TargetTitle
   $form.Width = 420; $form.Height = 160
-  $form.StartPosition = 'CenterScreen'
+  # The bottom-left corner of the main screen, away from the call overlay (top centre by default), which is
+  # above every other window and does not take focus when clicked.
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $form.StartPosition = 'Manual'
+  $form.Location = New-Object System.Drawing.Point(($area.Left + 20), ($area.Bottom - 180))
+  # Always on top of normal windows, so a click at its centre lands on it.
+  $form.TopMost = $true
   # Started with a hidden console, Windows applies "hidden" to this process's first ShowWindow: show it twice.
   $form.Show()
   [KiteKeys]::ShowWindow($form.Handle, 5) | Out-Null
@@ -85,11 +98,16 @@ if ($Mode -eq 'hold') {
 if ($FocusTarget) {
   $handle = [KiteKeys]::FindWindow($null, $TargetTitle)
   if ($handle -ne [IntPtr]::Zero) {
-    # A tap of Alt lets this process move the foreground (Windows' foreground lock).
-    [KiteKeys]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-    [KiteKeys]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    # Windows lets only the foreground window's thread move the foreground. Joining that thread's input for a moment
+    # (AttachThreadInput) lets this process bring the target forward, wherever other windows are; no click, no mouse.
+    [uint32]$ignored = 0
+    $foregroundThread = [KiteKeys]::GetWindowThreadProcessId([KiteKeys]::GetForegroundWindow(), [ref]$ignored)
+    $ownThread = [KiteKeys]::GetCurrentThreadId()
+    [KiteKeys]::AttachThreadInput($ownThread, $foregroundThread, $true) | Out-Null
     [KiteKeys]::ShowWindow($handle, 9) | Out-Null
+    [KiteKeys]::BringWindowToTop($handle) | Out-Null
     [KiteKeys]::SetForegroundWindow($handle) | Out-Null
+    [KiteKeys]::AttachThreadInput($ownThread, $foregroundThread, $false) | Out-Null
     Start-Sleep -Milliseconds 250
   }
 }
