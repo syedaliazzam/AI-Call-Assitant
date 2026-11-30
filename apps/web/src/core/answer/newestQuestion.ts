@@ -29,7 +29,7 @@
  * Used by: src/features/live/useLiveAnswers.ts, src/features/live/useAutoAnswer.ts
  * Depends on: src/core/answer/autoAnswer.ts (isAutoQuestion, the pause and age rules),
  *             src/core/transcript (question.ts lastReplyIndex, blip.ts, questionKind.ts, transcript.ts)
- * Architecture: docs/investigations/2026-11-13-production-readiness.md E3; ADR-0076
+ * Architecture: docs/investigations/2026-11-13-production-readiness.md E3; ADR-0076, ADR-0132, ADR-0147
  *
  * Pure: the caller passes the lines, what was answered and the time. Text is never logged.
  */
@@ -76,6 +76,14 @@ export const PRESS_UPDATE_START_MS = 2_000;
 
 /** ADR-0132: the update must be due (their turn over) within this long after the press, or it is dropped, ms. */
 export const PRESS_UPDATE_MAX_MS = 8_000;
+
+/**
+ * ADR-0147: a press is updated only when the other person really went on: their newest words must end at least this
+ * long after the press, ms. Words that ended before it (or just after) were the end of the same question, spoken
+ * before the press and transcribed about a second later; asking again for those gave most presses made right
+ * after a question a second answer about 3 s later (30 of 62 presses in the investigation's 33-minute call).
+ */
+export const PRESS_WENT_ON_MS = 600;
 
 /**
  * ADR-0133: a stretch that began before the window and goes on into it is included (its words from the
@@ -498,10 +506,13 @@ export type PressUpdate =
       kind: 'wait';
     }
   | {
-      /** No update: the user is speaking, the new words came too late, or the watch ran out. */
+      /**
+       * No update: the user is speaking, the new words came too late, the watch ran out, or (ADR-0147) their words
+       * only finished the question already asked.
+       */
       kind: 'stop';
       /** Why (for the trace). */
-      reason: 'user-spoke' | 'late' | 'expired';
+      reason: 'user-spoke' | 'late' | 'expired' | 'finished';
     }
   | {
       /** Ask again once, on the same card, with the window as it is now. */
@@ -515,7 +526,8 @@ export type PressUpdate =
  * answers at once with the words there are; when the other person went on (their new words started within
  * PRESS_UPDATE_START_MS of the press) and their turn is now over, the card is asked once more with the
  * whole window, in place. Nothing happens once the user speaks (they may be reading the answer out), or
- * after PRESS_UPDATE_MAX_MS.
+ * after PRESS_UPDATE_MAX_MS. ADR-0147: nor when their newest words ended before PRESS_WENT_ON_MS after the press
+ * ('finished'): those finished the question already asked.
  *
  * @param watch The press.
  * @param lines The visible lines (noise left out), in order.
@@ -555,6 +567,10 @@ export function pressUpdateDue(
   if (!newestThem || !newestThem.final || now - newestThem.tEnd < pauseAfter(newestThem)) {
     return { kind: 'wait' };
   }
+  // ADR-0147: their turn is over, so every word is known. Only words still coming well after the press mean they
+  // went on; words that ended by then finished the question already asked (transcribed late, not said late).
+  const lastEnd = Math.max(...fresh.map((segment) => segment.tEnd));
+  if (lastEnd < watch.pressedAt + PRESS_WENT_ON_MS) return { kind: 'stop', reason: 'finished' };
   return { kind: 'update', window };
 }
 

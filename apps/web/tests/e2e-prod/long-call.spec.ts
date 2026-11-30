@@ -101,11 +101,16 @@ interface SocketInfo {
 test('long simulated call: transcript gaps, sockets and press decisions', async () => {
   test.setTimeout(3_600_000);
   const label = process.env.KITE_LONG_LABEL ?? 'run';
+  // KITE_LONG_SECONDS: stop after this much of the track (a shorter, cheaper run); its lines and presses only.
   const timeline = JSON.parse(readFileSync(path.join(CALL_DIR, 'timeline.json'), 'utf8')) as {
     seconds: number;
     lines: Line[];
     presses: Press[];
   };
+  const limit = Math.min(
+    timeline.seconds,
+    Number(process.env.KITE_LONG_SECONDS ?? timeline.seconds),
+  );
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
@@ -224,13 +229,15 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
 
     // The presses, at their planned moments.
     const pressed: { at: number; key: string; why: string; line: number | null }[] = [];
-    for (const press of [...timeline.presses].sort((a, b) => a.at - b.at)) {
+    for (const press of [...timeline.presses]
+      .filter((p) => p.at < limit)
+      .sort((a, b) => a.at - b.at)) {
       const wait = trackWall(press.at) - Date.now();
       if (wait > 0) await page.waitForTimeout(wait);
       await page.keyboard.press(press.key === 'own' ? 'Control+Shift+Space' : 'Control+Enter');
       pressed.push({ at: Date.now(), key: press.key, why: press.why, line: press.line });
     }
-    await page.waitForTimeout(Math.max(0, trackWall(timeline.seconds) + 5_000 - Date.now()));
+    await page.waitForTimeout(Math.max(0, trackWall(limit) + 5_000 - Date.now()));
     await page.getByRole('button', { name: 'End', exact: true }).click();
     await page.waitForTimeout(5_000);
 
@@ -298,7 +305,7 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
           }),
         };
       },
-      { lines: timeline.lines, startWall, sessionId },
+      { lines: timeline.lines.filter((line) => line.end < limit), startWall, sessionId },
     );
 
     const result = {
@@ -310,7 +317,9 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
       pageErrors,
       coverage,
       log,
-      lines: timeline.lines.map(({ text: _text, ...rest }) => rest),
+      lines: timeline.lines
+        .filter((line) => line.end < limit)
+        .map(({ text: _text, ...rest }) => rest),
     };
     writeFileSync(path.join(CALL_DIR, `result-${label}.json`), JSON.stringify(result), 'utf8');
     const lost = coverage.lines.filter((line) => line.overlapping === 0 || line.recall < 0.3);
