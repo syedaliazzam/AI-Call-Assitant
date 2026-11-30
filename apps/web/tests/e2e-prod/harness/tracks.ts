@@ -12,7 +12,7 @@
  * In the page, before any script: getUserMedia for audio only is answered with a Web Audio stream of the "you"
  * track, and getDisplayMedia (the other side's share) with a Web Audio stream of the "them" track plus a small
  * canvas video track. Both play from one AudioContext, started together by window.__kiteLongStart(), so their
- * timing is exact. Run 1 used a real shared tab instead: headless Chromium's tab capture delivered that tab's
+ * timing is exact. __kiteLongStart(offset) starts both that many seconds into the tracks. Run 1 used a real shared tab instead: headless Chromium's tab capture delivered that tab's
  * audio only in pieces (measured 30 Nov 2026: speech heard in 19 of 49 quarter-seconds), which lost the other
  * side's words before the app saw them.
  *
@@ -56,21 +56,23 @@ export function installTracks(paths: { you: string; them: string }): void {
     const video = canvas.captureStream(1).getVideoTracks()[0]!;
     return new MediaStream([video, ...made.destination.stream.clone().getAudioTracks()]);
   };
-  (window as unknown as { __kiteLongStart: () => Promise<number> }).__kiteLongStart = async () => {
-    const you = ready('you');
-    const them = ready('them');
-    await you.context.resume();
-    const [youBuffer, themBuffer] = await Promise.all([buffers.you!, buffers.them!]);
-    const at = you.context.currentTime + 0.1;
-    for (const [buffer, destination] of [
-      [youBuffer, you.destination],
-      [themBuffer, them.destination],
-    ] as const) {
-      const source = you.context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(destination);
-      source.start(at);
-    }
-    return Date.now() + 100;
-  };
+  (window as unknown as { __kiteLongStart: (offset?: number) => Promise<number> }).__kiteLongStart =
+    async (offset = 0) => {
+      const you = ready('you');
+      const them = ready('them');
+      await you.context.resume();
+      const [youBuffer, themBuffer] = await Promise.all([buffers.you!, buffers.them!]);
+      const at = you.context.currentTime + 0.1;
+      for (const [buffer, destination] of [
+        [youBuffer, you.destination],
+        [themBuffer, them.destination],
+      ] as const) {
+        const source = you.context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(destination);
+        // From 'offset' seconds into both tracks (a later part of the call).
+        source.start(at, offset);
+      }
+      return Date.now() + 100;
+    };
 }
