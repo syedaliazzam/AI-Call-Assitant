@@ -116,6 +116,13 @@ async function serve(bundleDir: string): Promise<{ server: Server; origin: strin
           } else if (/GRONK|TUESDAY POTATO/.test(request.question ?? '')) {
             // Words the rules let through, or a second press on noise: Claude says it is noise.
             event('meta', { meta: { type: 'garbled', target: 'call', source: 'general' } });
+          } else if (
+            /NOTHING EVER/.test(request.question ?? '') ||
+            (/OCTOPUS/.test(request.question ?? '') &&
+              received.filter((item) => /OCTOPUS/.test(item.question ?? '')).length === 1)
+          ) {
+            // ADR-0144: the model says there is nothing to answer, with no text (the first time only for OCTOPUS).
+            event('meta', { meta: { type: 'none', target: 'kite', source: 'general' } });
           } else {
             event('meta', { meta: { type: 'behavioural', target: 'call', source: 'docs' } });
             event('delta', {
@@ -1085,6 +1092,33 @@ test('ADR-0144: on your own, a press right after you speak waits for your words 
   await expect.poll(() => received.at(-1)?.question).toBe('WHAT IS A MONAD?');
   expect(received.at(-1)!.mode).toBe('chat');
   expect(received.length).toBe(2);
+});
+
+test('ADR-0144: your own question answered "nothing to answer" is asked again once, silently; a second one is dropped', async () => {
+  await openCall('desktop');
+  const overlay = await context.newPage();
+  await overlay.goto(`${origin}/compact-harness`);
+  await expect(overlay.getByRole('toolbar', { name: 'Overlay controls' })).toBeVisible();
+  // The first reply is "none" with no text: asked again, and the second reply is shown on the card.
+  await page.evaluate(() =>
+    window.kiteSim.speak('you', 'TELL ME A FUN FACT ABOUT OCTOPUS.', 1_200),
+  );
+  await answerFromOverlay(overlay);
+  await expect.poll(() => received.length).toBe(2);
+  expect(received.every((request) => request.mode === 'chat')).toBe(true);
+  expect(received.map((request) => request.question)).toEqual([
+    'TELL ME A FUN FACT ABOUT OCTOPUS.',
+    'TELL ME A FUN FACT ABOUT OCTOPUS.',
+  ]);
+  await expect(overlay.getByText('Answer 2 comes first.')).toBeVisible();
+  await expect(page.getByText(/Nothing to answer/)).toHaveCount(0);
+
+  // "None" both times: dropped with the notice, after one retry only.
+  await page.evaluate(() => window.kiteSim.speak('you', 'NOTHING EVER COMES BACK.', 1_200));
+  await answerFromOverlay(overlay);
+  await expect.poll(() => received.length).toBe(4);
+  await overlay.waitForTimeout(800);
+  expect(received.length).toBe(4);
 });
 
 test('ADR-0123: nothing ever answers your own speech by itself, even with auto-answer on', async () => {
