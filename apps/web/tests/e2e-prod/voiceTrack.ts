@@ -11,16 +11,20 @@ import { gunzipSync } from 'node:zlib';
 import type { Request } from '@playwright/test';
 
 /**
- * One second of near-silence (a faint hiss, so the tab really plays audio) as a WAV, base64.
+ * One second of near-silence (a faint hiss, so the tab really plays audio) as a WAV, base64. ADR-0144: with
+ * amplitude 0 it is digital silence, as a computer playing nothing sounds through the desktop app (whose loopback has
+ * no gain control). Chrome turns auto gain on for a shared tab, which lifts the hiss to speech level (measured 30 Nov
+ * 2026: -50 dBFS average, -22 dBFS peaks), and Deepgram Flux sometimes writes words for it.
  *
+ * @param amplitude The hiss's peak-to-peak size in 16-bit steps (default 20; 0 for silence).
  * @returns The base64 WAV.
  * Called from: the voice suites (the shared "meeting" tab)
  */
-export function quietWav(): string {
+export function quietWav(amplitude = 20): string {
   const rate = 16_000;
   const samples = Buffer.alloc(rate * 2);
   for (let i = 0; i < rate; i++)
-    samples.writeInt16LE(Math.round((Math.random() - 0.5) * 20), i * 2);
+    samples.writeInt16LE(Math.round((Math.random() - 0.5) * amplitude), i * 2);
   const header = Buffer.alloc(44);
   header.write('RIFF', 0);
   header.writeUInt32LE(36 + samples.length, 4);

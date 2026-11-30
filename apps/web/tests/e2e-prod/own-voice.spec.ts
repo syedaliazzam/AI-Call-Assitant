@@ -10,8 +10,10 @@
  * the call's timing trace, whether an answer request was sent with the whole line, and whether it streamed.
  * Numbers only, never words. Manual run only (never in CI): one fast-model request per press (under $0.01 in all).
  *
- * Run: KITE_VOICE_WAV=<track.wav> KITE_VOICE_SCHEDULE=<schedule.json> [KITE_VOICE_LABEL=before]
+ * Run: KITE_VOICE_WAV=<track.wav> KITE_VOICE_SCHEDULE=<schedule.json> [KITE_VOICE_LABEL=before] [KITE_VOICE_THEM=hiss]
  *      pnpm --filter web exec playwright test -c tests/e2e-prod/playwright.config.ts own-voice.spec.ts
+ * The shared tab plays digital silence (a computer playing nothing, as the desktop app hears it), or with
+ * KITE_VOICE_THEM=hiss a faint hiss, which Chrome's auto gain lifts to speech level (see voiceTrack.ts quietWav()).
  * The schedule has questions [{ q, words, start, end, key?, after? }] (s, in the track; key 'enter' (default) or
  * 'space' for Ctrl+Shift+Space; after = seconds after the line's end to press, default 0.3).
  */
@@ -146,7 +148,7 @@ test('own voice: solo speech → press → answer', async () => {
     const them = await context.newPage();
     // The shared tab plays near-silence: the other side is connected but nobody speaks (on your own).
     await them.setContent(
-      `<title>${THEM_TAB_TITLE}</title><audio autoplay loop src="data:audio/wav;base64,${quietWav()}"></audio>`,
+      `<title>${THEM_TAB_TITLE}</title><audio autoplay loop src="data:audio/wav;base64,${quietWav(process.env.KITE_VOICE_THEM === 'hiss' ? 20 : 0)}"></audio>`,
     );
     await page.bringToFront();
     await page.getByRole('button', { name: 'Connect' }).click();

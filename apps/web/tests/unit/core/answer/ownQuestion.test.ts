@@ -95,6 +95,16 @@ describe('pressTarget with the other side’s meter (ADR-0144)', () => {
     expect(pressTarget(lines, at(23), true)).toBe('them');
   });
 
+  it('never counts an audio-gap marker (their socket failed over; nobody spoke), with or without the meter', () => {
+    const lines: Utterance[] = [
+      { ...line('u1', 'them', '[audio gap]', 10, 10), gap: true },
+      line('u2', 'you', 'Hey there.', 12, 13),
+    ];
+    expect(lastThemSpeech(lines)).toBeNull();
+    expect(pressTarget(lines, at(14), true)).toBe('you');
+    expect(pressTarget(lines, at(14), true, () => true)).toBe('you');
+  });
+
   it('counts their words with sound around them, and finds the newest such line past a silent one after it', () => {
     const lines = [
       line('u1', 'them', 'What is your notice period?', 30, 34),
