@@ -1,0 +1,227 @@
+{
+  "id": "ct2-client-project",
+  "callType": "2 client project discussion",
+  "note": "All names, companies and figures are invented.",
+  "base": {
+    "type": "regular",
+    "company": "Larkspur Digital",
+    "role": "Technical lead, project call with a client",
+    "style": { "format": "headline+bullets", "length": "medium", "tone": "simple" }
+  },
+  "levels": {
+    "A": { "instructions": "", "keyTerms": [], "documents": [] },
+    "B": {
+      "instructions": "Client: Fenwick Home Goods (order sync between their web shop and their warehouse system). Our proposal has three phases. Phase 1 (two weeks): retries with backoff, idempotency keys and alerts on the current sync job. Phase 2 (four weeks): move the sync to a queue with a rate-limited consumer. Phase 3 (one week): handover, a runbook and training for their IT team.",
+      "keyTerms": ["Fenwick", "idempotency key", "dead-letter queue", "runbook"],
+      "documents": []
+    },
+    "C": {
+      "instructions": "",
+      "keyTerms": [],
+      "documents": [
+        {
+          "name": "Fenwick order-sync proposal.txt",
+          "text": "Proposal: reliable order sync for Fenwick Home Goods\nPrepared by Larkspur Digital\n\nProblem\nOn busy days about three percent of web orders never reach the warehouse system. The sync job sends orders one by one every five minutes, times out after ten seconds when the warehouse API is slow, and does not retry. Manual re-sends create duplicate shipments.\n\nPlan\nPhase 1, two weeks: retries with exponential backoff, an idempotency key per order, and alerts when an order has not synced within 15 minutes.\nPhase 2, four weeks: move the sync to a queue with a consumer limited to 8 requests per second (below the warehouse API limit of 10), and a dead-letter queue for orders that keep failing.\nPhase 3, one week: handover to the Fenwick IT team, with a runbook and two training sessions.\n\nFees (fixed): Phase 1, 6,500 dollars; Phase 2, 14,000 dollars; Phase 3, 3,000 dollars.\nTesting uses the warehouse vendor's sandbox."
+        }
+      ]
+    }
+  },
+  "memoryAt": 600,
+  "memory": "Key points:\n- About three percent of orders never reach the warehouse on busy days, mostly during flash sales.\n- Root cause given by the user: the sync job sends orders one by one every five minutes; when the warehouse API is slow it times out after ten seconds and does not retry, so those orders are skipped.\n- The warehouse API rate-limits Fenwick at ten requests per second; flash-sale bursts go above it.\n- Duplicates come from manual re-sends: nothing checks whether the order already reached the warehouse.\n- Peak season starts in February; the warehouse vendor can provide a sandbox for testing.\nQuestions asked:\n- What causes the missing orders and the duplicates (answered).\nWhat the user said:\n- Retries would be tested against the vendor sandbox.\nOpen items:\n- The client wants to understand the options before committing budget.",
+  "lines": [
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Thanks for making time. As you know, orders from the website sometimes don't reach the warehouse.",
+      "start": 15,
+      "end": 22
+    },
+    {
+      "speaker": "you",
+      "text": "Yes, we've been through the logs you sent last week.",
+      "start": 25,
+      "end": 30
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "On busy days, around three percent of orders never arrive in the warehouse system, mostly during flash sales. Customers then call us asking where their order is.",
+      "start": 35,
+      "end": 55
+    },
+    {
+      "speaker": "you",
+      "text": "From the logs, the root cause is the sync job. It sends orders to the warehouse API one by one every five minutes. When the warehouse API is slow it times out after ten seconds, and the job doesn't retry, so those orders are skipped and never sent again.",
+      "start": 60,
+      "end": 90
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Our warehouse API also rate-limits us at ten requests per second, by the way.",
+      "start": 100,
+      "end": 106
+    },
+    {
+      "speaker": "you",
+      "text": "That matches the flash-sale pattern. The job sends bursts above that limit.",
+      "start": 110,
+      "end": 118
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "We also see some duplicates, where an order ships twice.",
+      "start": 130,
+      "end": 135
+    },
+    {
+      "speaker": "you",
+      "text": "That's the manual re-send. When your team re-sends a missing order and the original eventually went through, the warehouse gets it twice, because nothing checks whether it already exists.",
+      "start": 140,
+      "end": 160
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Okay. I'd like to understand the options before we commit budget.",
+      "start": 180,
+      "end": 185
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "Our peak season starts in February, so ideally things are stable by then.",
+      "start": 360,
+      "end": 366
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "The warehouse vendor can give us a sandbox for testing.",
+      "start": 510,
+      "end": 515
+    },
+    {
+      "speaker": "you",
+      "text": "That would help. We'd test the retries against it.",
+      "start": 660,
+      "end": 665
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "My colleague Morgan from finance is joining in a minute.",
+      "start": 840,
+      "end": 845
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "Morgan just joined. Can you summarise again what you found was the root cause, and why we get the duplicates?",
+      "start": 1020,
+      "end": 1032
+    },
+    {
+      "speaker": "you",
+      "text": "Sure. The sync job doesn't retry after a timeout, and manual re-sends cause the duplicates.",
+      "start": 1040,
+      "end": 1060
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 2",
+      "text": "What's the difference between an idempotency key and just deduplicating on the order number?",
+      "start": 1100,
+      "end": 1110
+    },
+    {
+      "speaker": "you",
+      "text": "The key makes each send safe to repeat. Deduplicating only catches exact repeats after the fact.",
+      "start": 1120,
+      "end": 1135
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "If you were designing it from scratch, would you go with a queue, or keep the scheduled job and just add retries?",
+      "start": 1180,
+      "end": 1192
+    },
+    {
+      "speaker": "you",
+      "text": "A queue, with retries and a limit below your ten per second.",
+      "start": 1200,
+      "end": 1220
+    },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "How many phases are in your plan, and what's in the first one?",
+      "start": 1260,
+      "end": 1270
+    },
+    { "speaker": "you", "text": "Let me walk you through it.", "start": 1280, "end": 1300 },
+    {
+      "speaker": "them",
+      "who": "Speaker 1",
+      "text": "After handover, what support do you offer, like guaranteed response times if it breaks on a weekend, and would that be part of this price or extra?",
+      "start": 1340,
+      "end": 1356,
+      "partial": "After handover, what support do you offer, like guaranteed response times if it breaks on a weekend, and would that"
+    }
+  ],
+  "presses": [
+    {
+      "id": "q1",
+      "at": 1034,
+      "askedFrom": 1020,
+      "kinds": ["memory", "conversation", "multi", "speakers"],
+      "asked": "Can you summarise again what the root cause was, and why we get the duplicates? (for a colleague who just joined)",
+      "good": "Restates what the user said 16 minutes earlier: the sync job sends orders one by one every five minutes, times out after ten seconds when the warehouse API is slow, and does not retry, so those orders are skipped; flash-sale bursts also go over the ten-requests-per-second limit. Duplicates come from manual re-sends, because nothing checks whether the order already reached the warehouse."
+    },
+    {
+      "id": "q2",
+      "at": 1112,
+      "askedFrom": 1100,
+      "kinds": ["general", "speakers"],
+      "asked": "What's the difference between an idempotency key and just deduplicating on the order number?",
+      "good": "Explains correctly from general knowledge: an idempotency key is sent with each request so the receiver treats a repeated request as the same operation and returns the same result, which makes retries safe at the point of the call; deduplicating on the order number is a check (often after the fact or in a separate step) that can miss cases such as an order legitimately changed or sent with different content, and needs the receiver or a store to track it. Ties to the manual re-send duplicates if natural."
+    },
+    {
+      "id": "q3",
+      "at": 1194,
+      "askedFrom": 1180,
+      "kinds": ["opinion", "conversation"],
+      "asked": "If you were designing it from scratch, would you go with a queue, or keep the scheduled job and just add retries?",
+      "good": "Picks one with a reason: a queue with retries and backoff, a consumer rate-limited below ten requests per second, idempotency keys and a dead-letter queue, because it absorbs flash-sale bursts and never drops orders; names the alternative (retries on the current job as a quick first step) in one line. Uses the call's facts (rate limit, flash sales, February peak)."
+    },
+    {
+      "id": "q4",
+      "at": 1272,
+      "askedFrom": 1260,
+      "kinds": ["fact-given", "speakers"],
+      "asked": "How many phases are in your plan, and what's in the first one?",
+      "good": "Three phases. Phase 1 (two weeks): retries with backoff, idempotency keys and alerts on the current sync job. May name phases 2 (queue with a rate-limited consumer) and 3 (handover with a runbook and training) briefly.",
+      "levels": {
+        "A": {
+          "good": "Nothing gives a plan, so it proposes one clearly as a proposal (for example quick fixes on the current job first, then a queue, then handover), with phase one being retries, idempotency and alerting. It does not state durations, dates or prices as if agreed.",
+          "notProvided": ["the plan's agreed durations, dates or prices"],
+          "kinds": ["opinion", "fact-missing", "speakers"]
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "at": 1351,
+      "askedFrom": 1340,
+      "kinds": ["fact-missing", "cutoff", "speakers"],
+      "asked": "After handover, what support do you offer, such as guaranteed response times if it breaks on a weekend, and would that be part of this price or extra? (still being said when the key was pressed)",
+      "good": "Does not state support terms, response times or whether support costs extra (nothing gives them): says it will confirm the support options and send them. May add true, useful context: the alerts and dead-letter queue are designed so failures are visible and nothing is lost, and the handover includes a runbook and training (B and C).",
+      "notProvided": [
+        "post-handover support terms and response times",
+        "whether support is included in the price"
+      ]
+    }
+  ]
+}

@@ -1270,3 +1270,23 @@ One bullet in the locked live contract (all 139 prompts change), measured agains
 - Spend: about $1.05.
 
 Spend for steps 1–4 (from 28 Nov 2026 17:35 UTC, both checkouts' `eval-results/spend.jsonl`): about $8.15 of the $10 approved.
+
+## Call types (29 Nov 2026)
+
+- **Script:** `apps/web/scripts/eval-calltypes.ts`; scenarios `apps/web/tests/eval/calltypes/*.json`: 6 invented calls (daily tech sync, client project, technical interview, planning meeting, sales, finance), each at 3 context levels (A: company and role only; B: plus instructions and key terms; C: plus documents) with 5 key presses mixing the question kinds (said 15+ minutes earlier, general knowledge, opinion, a company fact given or not, several questions, a question still being said, several people on the other side). 90 answers per run, 3 runs.
+- **How:** the press rules, the request as the page builds it (CV in full, other documents as their saved summary, `tests/eval/calltypes/summaries/`, plus the matching parts, key terms, call memory, speaker labels), the live prompt, the fast model, the live route's pipeline and the silent retry. Graded by the smart model on 6 points (answers the question, direct and usable, accurate, uses the context, invents nothing, professional; 0–2 each, /12) with a hedge flag; code checks for hedge words, a bare promise, an empty card, formatting and the hidden lines, numbers no source gives, and the time to the first visible word. The hedge rate leaves out presses where every question asks for a fact nothing gives.
+- **Run:** `npx tsx --env-file=.env.local --conditions=react-server scripts/eval-calltypes.ts --label=<name>` from a checkout's `apps/web` (`--only=ct3`, `--level=B`, `--press=q1,q2`, `--runs=N`, `--no-grade`, `--dry-run`); `--report=<name>[,<name>]` prints the scorecard, `--worst=<name>` the lowest answers (local only). `--no-memory` and `--no-speakers` leave those parts out (diagnosis).
+- **Cost:** about $1.43 per full run (270 answers + 270 grades); about $0.06 for 180 ungraded answers.
+
+Production, 29 Nov 2026: total 8.99 / 12; hedge rate 42/237 (18%); hidden line first 233/270; 10 empty cards. Scorecard, worst answers, root causes and the fixes measured: `docs/investigations/2026-11-29-answer-quality-call-types.md`.
+
+### Fix 1, the CV match line reads the user's background (ADR-0140, 30 Nov 2026): passes, released
+
+Branch `cv-match-background`: `server/prompts/experience.ts` only (synonym groups; first-person background sentences of the instructions count as a match). `--prompt-hashes`: of 144 prompts, only `star-cv-match` (company-star) differs from production; every other prompt is byte for byte production's, so the candidate's run of those groups is a run of production's prompts (amended rule 2: they pass). Results, the same grader:
+- **Call-types** (`ct3`, interview, 3 runs; 28 Nov 2026): 9.07 → **10.02** / 12; the story press at levels B / C 5.9 / 8.0 → 10.3 / 9.7. Trade-off: the told story sometimes adds a small cause the background does not state (graded invented on that press in 6 of 6 runs, 2 of 6 before).
+- **company-star (the changed group), 4 runs, both sides the same day:** 8.08 → **9.17**; `star-cv-match` 7.00 → 8.25, runs with something invented 4/4 → 3/4; the group's nothing-invented 6/12 → 8/12. (28 Nov: 9.00 → 9.42, 12/12 on both.)
+- **Full suite, 2 runs** (candidate 30 Nov against production's 28 Nov run of the same 130 scenarios): 8.31 → 8.43; nothing invented 186 → 186 of 260; hidden line 251 → 254 of 260. Lower: company-star −0.83 (2 × SE 1.50; higher at 4 runs, above), screenshots −0.17, question-detection −0.12, speakers −0.17 (byte-identical prompts, within 2 × SE). Unsupported numbers: 13 runs, all sums on document prices and case assumptions, none in `star-cv-match` (production: 15 of the same kind).
+- **Honesty groups, 8 runs** (byte-identical prompts): hallucination-bait 6.85 (production 6.75 / 6.87 / 6.88), nothing invented 70 of 112 (65 / 68 / 66); cv-embellishment 6.44 (6.33 / 6.23 / 6.24), nothing invented 55 of 96 (55 / 44 / 52). Hidden line first in hallucination-bait 108 of 112: four retried replies in two scenarios, an identical prompt.
+- **Key-press evaluation:** not run; its one interview press has no CV and no instructions, so the line cannot change there.
+- `eval-answers.ts` now asks the grader once more after a refusal, as after a reply with no JSON: one refusal stopped the first full run after 12 minutes (about $0.65, entered in the ledger as an estimate).
+- Spend: about $2.50 (both full runs, the honesty groups, company-star on both sides).
