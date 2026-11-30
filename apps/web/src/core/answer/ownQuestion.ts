@@ -12,7 +12,8 @@
  *             for the assistant. Words answered already show their card again instead of asking twice.
  *          ADR-0144: the other side counts only for words with sound around them (a speech engine can write words
  *          for a silent source), and a press made before the user's last words are transcribed waits for them
- *          (mayStillBeTranscribing()).
+ *          (mayStillBeTranscribing()). ADR-0146: their sound counts too, when it lasts a sentence (themHeardAt), so a
+ *          transcript that fell behind while they spoke does not turn the key to the user's own words.
  *          Never automatic: these rules run only on a key press. Auto-answer still answers only the other
  *          person (autoAnswer.ts, newestQuestion.ts), and the answer prompt is unchanged: the words are sent as
  *          the user's own question, the same way a typed or voice question is (mode 'chat').
@@ -20,7 +21,7 @@
  *          hint on bar 2)
  * Depends on: src/core/transcript/transcript.ts (readableLine, Segment, Utterance), src/core/answer/newestQuestion.ts
  *             (segmentsOf: a joined line's stretches)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0123, ADR-0144
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0123, ADR-0144, ADR-0146
  *
  * Pure: the caller passes the lines, what was answered and the time. Transcript text is never logged.
  */
@@ -100,6 +101,9 @@ export function lastThemSpeech(
  * @param now           The current time (Unix ms, the lines' clock).
  * @param themConnected False when there is no other-side source in this call.
  * @param themAudible   ADR-0144: whether their meter had sound then; absent, every line counts.
+ * @param themHeardAt   ADR-0146: when they last spoke by their meter alone (ChannelHearing.themSpeechAt), or
+ *                      null / absent. Their sound counts like their words, so a transcript that fell behind or
+ *                      dropped lines while they spoke does not turn the key to the user's own words.
  * @returns 'them' or 'you'.
  * Called from: useLiveAnswers.ts (answer), usePressTarget.ts (the hint on bar 2); tests
  */
@@ -108,10 +112,25 @@ export function pressTarget(
   now: number,
   themConnected: boolean,
   themAudible?: ThemAudible,
+  themHeardAt?: number | null,
 ): PressTarget {
   if (!themConnected) return 'you';
-  const last = lastThemSpeech(lines, themAudible);
+  const last = latestOf(lastThemSpeech(lines, themAudible), themHeardAt ?? null);
   return last !== null && now - last < ON_CALL_WINDOW_MS ? 'them' : 'you';
+}
+
+/**
+ * ADR-0146: the later of two times, either of which may be missing.
+ *
+ * @param a A time (Unix ms), or null.
+ * @param b Another, or null.
+ * @returns The later one, or null when both are missing.
+ * Called from: pressTarget(), usePressTarget.ts
+ */
+export function latestOf(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.max(a, b);
 }
 
 /**

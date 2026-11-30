@@ -104,12 +104,49 @@ test('the call log: light trace with the switch off, downloaded from the overlay
     // Past two minute boundaries and several 30-second saves.
     await page.waitForTimeout(Math.max(0, startWall + 140_000 - Date.now()));
 
+    // Diagnostics (codes only): what the call page saved, and errors on either page.
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(`call:${error.name}`));
+    /**
+     * The call page's newest saved call, in codes.
+     *
+     * @returns Ended or not, its notices, and its last trace kinds.
+     */
+    const savedState = () =>
+      page.evaluate(() => {
+        const key = Object.keys(localStorage).find((name) => name.startsWith('kite.callTimings.'));
+        const calls = JSON.parse(localStorage.getItem(key ?? '') ?? '[]') as {
+          endedAt: number | null;
+          notices: [number, string][];
+          trace?: [number, string, Record<string, unknown>][];
+        }[];
+        const call = calls[0];
+        return {
+          ended: call?.endedAt !== null && call?.endedAt !== undefined,
+          notices: (call?.notices ?? []).map(([, kind]) => kind).join(','),
+          lastKinds: (call?.trace ?? [])
+            .slice(-12)
+            .map(
+              ([, kind, f]) =>
+                `${kind}${f.decision ? `:${String(f.decision)}` : ''}${f.state ? `:${String(f.state)}` : ''}`,
+            )
+            .join(','),
+        };
+      });
+    const connectedBefore = await page.getByRole('button', { name: 'Connect' }).count();
     // The overlay's page, as the desktop app's overlay window shows it, in a second tab (same storage).
     const overlay = await context.newPage();
+    overlay.on('pageerror', (error) => errors.push(`overlay:${error.name}`));
+    overlay.on('close', () => errors.push('overlay:closed'));
     await overlay.goto(new URL(`/compact/${sessionId}`, page.url()).toString());
+    await overlay.waitForTimeout(4_000);
+    const afterOpen = await savedState();
+    console.info(
+      `[diag] connectButtonBefore=${connectedBefore} connectButtonAfter=${await page.getByRole('button', { name: 'Connect' }).count()} saved=${JSON.stringify(afterOpen)} errors=${errors.join(',')}`,
+    );
     await overlay.getByRole('button', { name: 'Overlay menu' }).click({ timeout: 30_000 });
     const downloading = overlay.waitForEvent('download', { timeout: 30_000 });
-    await overlay.getByRole('button', { name: 'Download call log' }).click();
+    await overlay.getByRole('button', { name: 'Download call log', exact: true }).click();
     const download = await downloading;
     const file = JSON.parse(readFileSync((await download.path())!, 'utf8')) as CallLogFile;
     const running = file.calls[0]?.call;

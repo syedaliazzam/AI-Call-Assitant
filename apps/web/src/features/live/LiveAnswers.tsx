@@ -461,7 +461,13 @@ export function LiveAnswers(props: LiveAnswersProps) {
   // ADR-0101: where the voice shortcut works (browser only; the platform says).
   const [voiceHint] = useState(() => getPlatform().voiceShortcutHint());
   // ADR-0123: who Ctrl+Enter answers right now, for the hint on bar 2 (the press reads the same rule).
-  const target = usePressTarget(lines, audioThem, props.hearing?.themAudible);
+  const target = usePressTarget(
+    lines,
+    audioThem,
+    props.hearing?.themAudible,
+    // ADR-0146: their sentence-long sound counts too (read at each render; the meters re-render this view).
+    props.hearing?.themSpeechAt?.() ?? null,
+  );
   const compactState = useMemo<CompactState>(() => {
     const parts = entry ? splitAnswer(entry.text) : null;
     const answeredIds = answeredGroupIds(

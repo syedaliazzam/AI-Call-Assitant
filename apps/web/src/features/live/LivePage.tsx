@@ -115,6 +115,7 @@ import { isSound } from '@/core/audio/silence';
 import { ChannelSilence, type CallChannel } from '@/core/audio/channelSilence';
 import {
   AudibleTimeline,
+  THEM_SPEECH_MIN_MS,
   MIC_SOUND_LEVEL,
   THEM_AUDIBLE_LEVEL,
   type ChannelHearing,
@@ -419,6 +420,8 @@ export function LivePage({
     () => ({
       themAudible: (from, to) => themAudible.current.during(from, to),
       micSoundAt: () => micHeard.current.lastSoundAt(),
+      // ADR-0146: the other side's newest sentence-long sound on the same timeline.
+      themSpeechAt: () => themAudible.current.lastLongSoundAt(THEM_SPEECH_MIN_MS),
     }),
     [],
   );
