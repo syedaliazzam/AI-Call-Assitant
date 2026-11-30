@@ -109,7 +109,7 @@ export async function createUserAccount(input: NewUserInput): Promise<CreatedUse
 ## Claude key and spend
 
 - **One key:** `ANTHROPIC_API_KEY`, the same in Vercel (Production, Preview, Development) and in `apps/web/.env.local` (from `vercel env pull`). The deployed app, `pnpm dev`, the verify scripts and the evaluations all use it.
-- **One spend limit** in the Claude Console, about $20 a month for the whole team. Tests and evaluations spend from the same budget as production. So:
+- **One spend limit** in the Claude Console, $100 a month for the whole team (raised from $25 on 30 Nov 2026). Tests and evaluations spend from the same budget as production. So:
   - before any paid run (evaluation, verify script, real-API check), tell the developer the estimated request count and cost, and run it only after they agree;
   - follow "Evaluation cost" under Testing rules.
 - The scripts refuse to run without a key (`scripts/lib/require-key.ts`). There is no other key check.

@@ -1300,3 +1300,49 @@ Branch `confirm-rule-scope` (from `main` with ADR-0140): three phrases of `UNSUP
 - **Key-press evaluation (25): invented 0 → 1** (`p25-price-and-date-with-no-source`).
 - **Call-types, 3 runs: missed its own target.** Total 8.99 → 9.05 (includes ADR-0140's interview gain); "a fact not given plus an answerable part" 7.79 → 7.42, hedge 18 → 22 of 57; hedge rate 42 → 50 of 237; finance A 7.53 → 5.67, finance B 6.80 → 8.93; the SOC 2 press invented 9 → 7 of 9 runs; empty cards 10 → 20; silent retries 19 → 34; hidden line first 233 → 229 of 270.
 - Spend: about $3.25.
+
+## Hidden lines, 30 Nov 2026: the cheap gate, two designs side by side (ADR-0142 rejected, ADR-0143 released)
+
+### The cheap gate
+
+- **Grader:** Claude Haiku (`--grader=haiku`), after calibrating it on 585 saved call-types answers that Sonnet had already graded (`prod`, `fix1`, `fix2`; `eval-calltypes.ts --regrade … --batch`, then `--agree`; no new Sonnet request). Haiku scores about 0.3 lower. It follows Sonnet with r = 0.80 per answer and 0.89–0.90 per cell (call type × level), and reproduces Sonnet's `prod` → `fix2` change (+0.31 against +0.37). **It finds only about 62% of the answers Sonnet marks as inventing something** (37 of 60 on `prod`), so Haiku's "nothing invented" counts read high. Use it for comparing two sides, not as an absolute honesty count.
+- **Message Batches** (half price) for grading saved call-types answers; the answer suite grades live with Haiku (its grades feed the run's checks).
+- **Groups:** call-types ungraded for the hidden-line counts and then Haiku-graded in one batch; the full answer suite at 2 runs and the honesty groups at 8, on production and on each design, the same day.
+
+### Results (production → design, the same day)
+
+| Measure | Production | ADR-0142: server labels, no first line | ADR-0143: tolerant reader, prompt unchanged |
+|---|---|---|---|
+| Call-types: hidden-line errors in the model's output (270) | 49 | **0** | 48 (prompt unchanged) |
+| Call-types: empty cards | 18 | **0** | **3** |
+| Call-types: silent retries | 31 | 0 | 8 |
+| Call-types: question line arrived | 232 | 256 | 248 |
+| Call-types: first word p50 / p90, ms | 803 / 1,429 | 757 / 1,100 | 849 / 1,363 |
+| Call-types: total /12 (Haiku) | 8.87 | 9.17 | — (the shown text differs only where production retried) |
+| Call-types: runs with something invented (Haiku) | 39 / 270 | **56 / 270** | — |
+| Full suite, 2 runs: mean / nothing invented | 7.95 / 230 of 278 | 7.98 / 222 | 8.00 / 229 |
+| Full suite: guard asked again / card removed | 9 / 7 | — | 5 / 3 |
+| hallucination-bait, 8 runs: mean / nothing invented | 7.31 / 88 of 112 | **6.13 / 81** | 7.38 / 82 |
+| hallucination-bait: unsupported numbers | 3 | 8 | 5 |
+| cv-embellishment, 8 runs: mean / nothing invented | 5.72 / 65 of 96 | 5.50 / 63 | 5.85 / 66 |
+| Prompts changed (`--prompt-hashes`) | — | all live prompts | none |
+| Verdict | | **Rejected** (honesty fell) | **Passes; released** |
+
+ADR-0143, every full-suite group against production, the same day (Haiku grader, 2 runs): no group moved beyond 2 × SE. The largest changes were screenshots +1.17 (2 × SE 2.39), preferences +1.13 (1.46) and lessons −0.50 (1.29); the prompts are byte-identical. Its hallucination-bait "nothing invented" 88 → 82: none of its invented runs is a reply the tolerant reader recovered (all 6 recovered replies were clean). The difference sits in byte-identical scenarios (`b-statistics` 4 → 8, `b-personal-number` 0 → 3), so it is run-to-run noise (amended rule 2).
+
+ADR-0142's drop came from the prompt: without the type line, the model invented the user's own facts in the interview without a CV ("a notice period of two weeks", where production promised to confirm it). The developer's rule for this round: if honesty drops, keep the type line.
+
+### Offline replay (free)
+
+The tolerant reader was first checked on saved raw replies, with no request:
+- 30 Nov production, 49 broken replies: 40 shown with an answer and 9 with no text (asked again); 2 still show chatter after the first answer line.
+- The 221 well-formed replies show exactly what production shows.
+- 28 Nov production: 31 of 37 broken replies shown, 232 of 233 well-formed replies identical (the exception already showed reasoning).
+
+### Spend
+
+About $1.11 for the round:
+- Haiku calibration: $0.07;
+- call-types, 3 sides × 270 answers: $0.29, plus Haiku grading $0.06;
+- answer suite and honesty groups, 3 sides: $0.67;
+- smoke runs: $0.02.
