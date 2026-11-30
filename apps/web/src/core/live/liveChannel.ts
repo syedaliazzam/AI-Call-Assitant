@@ -207,6 +207,11 @@ export interface CompactState {
   capturing: boolean;
   /** A short notice (for example "nothing to answer yet"), or null. */
   notice: string | null;
+  /**
+   * ADR-0148: when the notice was set (Unix ms; set again by a second press that ends the same way). A fresh one
+   * comes before the warning line's lasting messages. Absent from a page before ADR-0148.
+   */
+  noticeAt?: number;
   /** True once the call has ended (the compact view closes). */
   ended: boolean;
   /** How answers are written now; the overlay's menu can change it during a call. */

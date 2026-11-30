@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.78.0"
+version: "4.79.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-01"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.78.0, **Current**: the only document to build from |
+| Version | 4.79.0, **Current**: the only document to build from |
+| Changes in 4.79.0 | **Every press says what it did; earlier and fewer audio warnings; the microphone re-opened only when it changed** (ADR-0148; web only, no prompt or server change). §6.1: a press's notice (stamped with its time, `CompactState.noticeAt`) comes first on the overlay's warning line for 5 s, before the lasting messages, as a new line per press; "Already answered" when the card auto-answer just made is the answer. §5: "can't hear the other side" 20 s after the call or a new source started when that side was never heard while the user spoke (`THEM_EARLY_SILENT_MS`; the 60-second rule stays); "can't hear your microphone" after 30 s (was 15 s) and only when the other side talked for 10 s of it; a device change re-opens the microphone only when the system default microphone changed (`defaultMicKey()`) or the chosen one is gone. |
 | Changes in 4.78.0 | **A press is updated only when the other person really went on** (ADR-0147; web only, no prompt or server change; amends ADR-0132). §6.1: the one in-place update of a press now needs their newest words to end at least 600 ms after the press (`PRESS_WENT_ON_MS`, checked once their turn is over). Words that only finished the question already pressed on (said before the press, transcribed about a second after it) no longer give the card a second answer about 3 s later. |
 | Changes in 4.77.0 | **The Answer key follows the other side's audio** (ADR-0146; web only, no prompt or server change; amends ADR-0123 §1 on top of ADR-0144). §6.1: Ctrl+Enter answers the other person while either a line of theirs with sound around it (ADR-0144) or a stretch of their sound lasting at least 1.5 s (`AudibleTimeline.lastLongSoundAt()` on ADR-0144's "Them" timeline) came within the last 2 minutes, so a transcript that fell behind or dropped lines while they spoke no longer turns the key to the user's own words. The bar-2 hint follows the same rule. |
 | Changes in 4.76.0 | **Readable call diagnostics** (ADR-0145; web only, no prompt or server change). §11: every call keeps the light trace (presses and their decisions, the keys that reached the call and from where, keys another app holds, sockets, failovers, gaps, notices, device changes, page visibility, and a per-minute summary of each channel's seconds with sound and final lines); the heavy per-second kinds stay behind "Timing trace". The running call's log is saved every 30 s, when the page is hidden and at pagehide; the overlay's ⋮ menu has **Download call log** (the same file as Settings, version 3), so desktop users can send it. Ids, codes, counts and times only. |

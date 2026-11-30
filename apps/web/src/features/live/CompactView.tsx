@@ -1053,6 +1053,8 @@ export function CompactView(props: CompactViewProps) {
   const warningLine = message ? (
     <div className={`${piece} min-w-0`} {...{ [BARS_ATTRIBUTE]: '' }}>
       <WarningLine
+        // ADR-0148: a new message (a second press's notice too) is a new line, shown again from the start.
+        key={message.key}
         message={message}
         onCommand={onCommand}
         onList={(list) => setPopup(list)}

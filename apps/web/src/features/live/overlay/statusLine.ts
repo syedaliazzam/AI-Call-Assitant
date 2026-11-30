@@ -59,6 +59,8 @@ export interface StatusMessage {
     | 'call-notice'
     | 'voice-notice'
     | 'notice'
+    // ADR-0148: a fresh press notice, with when it was set (a second press makes a new line).
+    | `notice-${number}`
     | 'headphones';
   /** The words (short: one line of the bar). */
   text: string;
@@ -108,6 +110,13 @@ export const PRIVATE_OFF_CALL_TEXT = 'Private is off: the overlay shows in scree
 export const PRIVATE_OFF_CALL_TEXT_MAC =
   'Private is off. On a Mac, Private hides the overlay when you share a window or tab, not your entire screen.';
 
+/**
+ * ADR-0148: a key press's notice counts as fresh for this long, ms: it then comes before the warning line's lasting
+ * messages (a silent channel, a key held by another app, Voice mode, a call notice), so every press is seen to do
+ * something. After that it falls back to its usual place.
+ */
+export const FRESH_NOTICE_MS = 5_000;
+
 /** ADR-0082: the headphones hint, short. */
 export const HEADPHONES_TEXT = 'Speakers echoing — use headphones';
 
@@ -120,6 +129,7 @@ export const HEADPHONES_TEXT = 'Speakers echoing — use headphones';
  * @param privateOffInCall ADR-0085: true while Private is off during the call (where it can be on); quieter
  *                         than the recording warning, after the call's own notices.
  * @param mac        ADR-0120: true on a Mac (the Private line says what Private does there).
+ * @param now        ADR-0148: the time (Unix ms; default now), for a fresh press notice.
  * @returns The message, or null for none (ADR-0118: then there is no warning line).
  * Called from: CompactView.tsx; tests
  */
@@ -128,6 +138,7 @@ export function statusMessage(
   privateOff: boolean,
   privateOffInCall = false,
   mac = false,
+  now = Date.now(),
 ): StatusMessage | null {
   if (!state || state.ended) return null;
   if (state.hygiene === 'paused') {
@@ -156,6 +167,11 @@ export function statusMessage(
       tone: 'listening',
       action: { kind: 'command', command: { type: 'voice-cancel' }, label: 'Cancel' },
     };
+  }
+  // ADR-0148: a press's notice from the last few seconds comes first (after the prompts above), with its time in
+  // the key so a second press that ends the same way shows it again.
+  if (state.notice && state.noticeAt && now - state.noticeAt < FRESH_NOTICE_MS) {
+    return { key: `notice-${state.noticeAt}`, text: state.notice, tone: 'warning' };
   }
   const notice = state.callNotice;
   if (notice?.kind === 'them-silent' || notice?.kind === 'mic-silent') {

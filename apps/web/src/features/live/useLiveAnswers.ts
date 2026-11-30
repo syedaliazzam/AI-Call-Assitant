@@ -164,6 +164,9 @@ export const SHOWING_EARLIER_NOTICE = 'Showing the earlier answer — nothing ne
 /** ADR-0076 (G3, E3 rule 7): a press while the answer to the same speech is still coming. */
 export const ALREADY_ANSWERING_NOTICE = 'Already answering — the answer is on its way.';
 
+/** ADR-0148: a press whose answer is the card just made for their words (auto-answer answered them already). */
+export const ALREADY_ANSWERED_NOTICE = 'Already answered — this card answers what they just said.';
+
 /**
  * ADR-0076 (G3): a press with nothing at all to answer. ADR-0128: the keys come from the one source, so a Mac reads
  * ⌘ ↵ and ⌘ ⇧ ␣ (ADR-0139; ⌃ in Mac 1.8.1 and 1.8.2; this said Ctrl+Enter everywhere until ADR-0128).
@@ -480,6 +483,8 @@ export interface LiveAnswers {
   retrying: boolean;
   /** A short notice for the user (for example "nothing to answer yet"), or null. */
   notice: string | null;
+  /** ADR-0148: when the notice was last set (Unix ms; a second press with the same notice sets it again), or 0. */
+  noticeAt: number;
   /**
    * Answers the latest question from the transcript.
    *
@@ -659,7 +664,30 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   // ADR-0112: the card being asked again, silently, after an empty or templated reply. It is held out of
   // every list and no card is shown in its place (not even an older one) until its first words arrive.
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // ADR-0148: each notice keeps when it was set (every call, the same words again too), so the overlay can show a
+  // fresh one ahead of its lasting lines and show it again on a second press that ends the same way.
+  const [noticeState, setNoticeState] = useState<{ text: string | null; at: number }>({
+    text: null,
+    at: 0,
+  });
+  const notice = noticeState.text;
+  /**
+   * Sets the notice (or clears it with null), stamped with the time.
+   *
+   * @param next The notice, or a function of the current one.
+   */
+  const setNotice = useCallback(
+    (next: string | null | ((current: string | null) => string | null)) =>
+      setNoticeState((previous) => {
+        const text = typeof next === 'function' ? next(previous.text) : next;
+        // A clear, or a function that kept the same notice, keeps its time (nothing new happened).
+        if (text === null || (typeof next === 'function' && text === previous.text)) {
+          return text === previous.text ? previous : { text, at: previous.at };
+        }
+        return { text, at: Date.now() };
+      }),
+    [],
+  );
   const [saveFailed, setSaveFailed] = useState(false);
   const [capturing, setCapturing] = useState(false);
   // ADR-0107: the capture guard as a ref (state lags a render behind a fast second press), the newest press
@@ -1889,7 +1917,12 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           (ownEndRef.current ?? Number.NEGATIVE_INFINITY) >
           (lastPressEndRef.current ?? Number.NEGATIVE_INFINITY);
         setNotice(
-          streaming ? ALREADY_ANSWERING_NOTICE : answersNewWords ? null : SHOWING_EARLIER_NOTICE,
+          // ADR-0148: every press says what it did; this one used to show the card with no word.
+          streaming
+            ? ALREADY_ANSWERING_NOTICE
+            : answersNewWords
+              ? ALREADY_ANSWERED_NOTICE
+              : SHOWING_EARLIER_NOTICE,
         );
         lastPressEndRef.current = ownEndRef.current;
         decided(
@@ -2574,6 +2607,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     index,
     retrying: retryingId !== null,
     notice,
+    noticeAt: noticeState.at,
     answer: useCallback(
       (trigger?: AnswerTrigger) => {
         // ADR-0123: on your own (the other side quiet for ON_CALL_WINDOW_MS, or no other side), the user's own

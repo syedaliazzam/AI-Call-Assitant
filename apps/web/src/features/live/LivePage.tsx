@@ -120,7 +120,12 @@ import {
   THEM_AUDIBLE_LEVEL,
   type ChannelHearing,
 } from '@/core/audio/audible';
-import { defaultOutputKey, watchDeviceChanges } from '@/core/audio/deviceWatch';
+import {
+  defaultMicKey,
+  defaultOutputKey,
+  listMicrophones,
+  watchDeviceChanges,
+} from '@/core/audio/deviceWatch';
 import { callNoticeFor, type CallNotice } from '@/core/live/callNotice';
 import { SilentChannelNotice } from './ThemSilentNotice';
 import { PrivateOffWarning, usePrivateOffWhileRecording } from './PrivateOffWarning';
@@ -1763,9 +1768,20 @@ export function LivePage({
     void defaultOutputKey().then((key) => {
       if (active) output = key;
     });
+    // ADR-0148 (F9): the default microphone when the watch starts, to tell a real change of it.
+    let defaultMic: string | null = null;
+    void listMicrophones().then((mics) => {
+      if (active) defaultMic = defaultMicKey(mics);
+    });
     const stop = watchDeviceChanges(async (mics, nextOutput) => {
       const chosen = getMicDevice();
-      const micReopened = chosen === '' || !mics.some((mic) => mic.id === chosen);
+      const nextDefaultMic = defaultMicKey(mics);
+      // ADR-0148 (F9): re-open only when the chosen microphone is gone, or (on the system default) when the default
+      // microphone really changed; not on every device event (each re-open is a short break in "You").
+      const micReopened =
+        (chosen !== '' && !mics.some((mic) => mic.id === chosen)) ||
+        (chosen === '' && defaultMic !== null && nextDefaultMic !== defaultMic);
+      defaultMic = nextDefaultMic;
       if (micReopened) changeMic('');
       const previous = output;
       output = nextOutput;

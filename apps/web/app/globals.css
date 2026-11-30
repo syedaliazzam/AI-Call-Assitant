@@ -8,3 +8,14 @@
  */
 @import 'tailwindcss';
 @import '../src/ui/tokens/theme.css';
+
+/* ADR-0148: a key press's notice on the overlay's warning line fades in, so a second press that ends the same way is
+   seen to arrive (WarningLine.tsx; only with motion allowed). */
+@keyframes k-notice-in {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 1;
+  }
+}

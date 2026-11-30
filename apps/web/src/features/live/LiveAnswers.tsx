@@ -556,6 +556,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
       answering,
       capturing: answers.capturing,
       notice: answers.notice,
+      // ADR-0148: when it was set, so the overlay shows a fresh one first (and again on a second press).
+      noticeAt: answers.noticeAt,
       ended: false,
       style,
       model: shownModel,
@@ -617,6 +619,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     answering,
     answers.capturing,
     answers.notice,
+    answers.noticeAt,
     style,
     shownModel,
     access,

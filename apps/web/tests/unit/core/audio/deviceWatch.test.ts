@@ -1,7 +1,8 @@
 /**
  * Tests apps/web/src/core/audio/deviceWatch.ts (1.5.1, ADR-0069): a burst of device changes is reported
  * once, after it settles, with the microphones; nothing after stopping; nothing where devices cannot be
- * watched. Batch C (P1-5): the default output's key comes with them.
+ * watched. Batch C (P1-5): the default output's key comes with them. ADR-0148 (F9): defaultMicKey() changes only
+ * when the default microphone does.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,5 +56,27 @@ describe('watchDeviceChanges', () => {
     vi.stubGlobal('navigator', {});
     const stop = watchDeviceChanges(() => undefined);
     expect(() => stop()).not.toThrow();
+  });
+});
+
+describe('defaultMicKey (ADR-0148, F9)', () => {
+  it('names the default microphone from the browser default entry, else the first one', async () => {
+    const { defaultMicKey } = await import('@/core/audio/deviceWatch');
+    const before = [
+      { id: 'default', label: 'Default - Laptop microphone' },
+      { id: 'laptop', label: 'Laptop microphone' },
+    ];
+    // A new device appears, the default stays: same key (no re-open).
+    const added = [...before, { id: 'virtual', label: 'Meeting app virtual microphone' }];
+    expect(defaultMicKey(added)).toBe(defaultMicKey(before));
+    // The headset becomes the default: a new key (re-open).
+    const headset = [
+      { id: 'default', label: 'Default - Headset microphone' },
+      { id: 'laptop', label: 'Laptop microphone' },
+      { id: 'headset', label: 'Headset microphone' },
+    ];
+    expect(defaultMicKey(headset)).not.toBe(defaultMicKey(before));
+    expect(defaultMicKey([{ id: 'only', label: 'USB microphone' }])).toBe('only|USB microphone');
+    expect(defaultMicKey([])).toBeNull();
   });
 });
