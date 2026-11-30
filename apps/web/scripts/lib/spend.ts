@@ -52,8 +52,9 @@ export interface SpendMeter {
    *
    * @param model The model's name.
    * @param usage Its token counts.
+   * @param batch True for a request sent in a Message Batch (half price, 30 Nov 2026).
    */
-  add(model: string, usage: AnswerUsage): void;
+  add(model: string, usage: AnswerUsage, batch?: boolean): void;
   /**
    * The dollars counted so far in this run (for --max-dollars).
    *
@@ -80,8 +81,9 @@ export function createSpendMeter(root: string = process.cwd()): SpendMeter {
   let dollars = 0;
   let requests = 0;
   return {
-    add(model, usage) {
-      dollars += requestCost(model, usage);
+    add(model, usage, batch = false) {
+      // Message Batches cost half the list price on every token kind.
+      dollars += requestCost(model, usage) * (batch ? 0.5 : 1);
       requests += 1;
     },
     spent: () => dollars,

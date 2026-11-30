@@ -1,5 +1,6 @@
 /**
- * Tests apps/web/scripts/lib/spend.ts (what a request cost, and the running total) and the pure part
+ * Tests apps/web/scripts/lib/spend.ts (what a request cost, the running total, and a batch request at half
+ * price) and the pure part
  * of apps/web/scripts/lib/code-sandbox.ts (finding code blocks, and which languages it runs).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -45,6 +46,14 @@ describe('createSpendMeter', () => {
     const second = createSpendMeter(root);
     second.add('claude-haiku-5-5', usage);
     expect(second.finish('two')).toBe('Spend: $0.6000 for 1 requests; ledger total $1.2000');
+  });
+
+  it('counts a Message Batch request at half price (30 Nov 2026)', () => {
+    root = mkdtempSync(path.join(tmpdir(), 'kite-spend-'));
+    const usage = { ...MILLION, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    const meter = createSpendMeter(root);
+    meter.add('claude-haiku-5-5', usage, true);
+    expect(meter.spent()).toBeCloseTo(0.3, 6);
   });
 });
 
