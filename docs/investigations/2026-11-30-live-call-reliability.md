@@ -1,12 +1,12 @@
 # Investigation: live-call reliability — hotkeys and transcript (30 Nov 2026)
 
-Investigation only: nothing here is built, merged, deployed or published. Branch `live-reliability-investigation` holds the test harness and this report. Everything was measured against production (`call.paramountintelligence.co`) with the disposable end-to-end test account, invented speech (Windows text-to-speech). The desktop real-key test was prepared against the installed Windows 1.7.6 program with a temporary profile, but could not run (section 1).
+Investigation only: nothing here is built, merged, deployed or published. Branch `live-reliability-investigation` holds the test harness and this report. Everything was measured against production (`call.paramountintelligence.co`) with the disposable end-to-end test account, invented speech (Windows text-to-speech). The desktop real-key test ran on 1 Dec 2026 against the installed Windows 1.7.6 program with a temporary profile and a fresh disposable account (section 1).
 
 Prompted by the team's live calls (Mac 1.8.3, Windows 1.7.6): ⌘↵ / Ctrl+Enter sometimes answers and sometimes does nothing, and the transcript sometimes misses lines for "Them" and/or "You". The brief's "other odd behaviour" and call details (call app, when, which key) were left blank, so this report covers the code paths and the measurements, not a specific call.
 
 ## Summary (for non-developers)
 
-- **The key presses themselves are very likely fine.** Nothing in the code releases the keys during a call, except End, closing the call window, or reloading it. (The real-key test on Windows is ready, but could not run: the test account was deleted mid-investigation.)
+- **The key presses themselves arrive.** On the real Windows 1.7.6 app, every key pressed from another app reached Paramount AI. Nothing releases the keys during a call, except End, closing the call window, or reloading it.
 - **"The key does nothing" is mostly the answer side deciding not to show a new answer.** Four causes, in order of likely impact:
   1. **Until today, about 1 reply in 15 came back empty** and was silently asked again, or removed. ADR-0143 fixed most of this at about 21:00 today (30 Nov). The team's calls on Mac 1.8.3 all ran before it.
   2. **When the other side hasn't been transcribed for 2 minutes, the Answer key quietly answers *your own* words instead** (ADR-0123). If the other side's transcript has a gap, the key looks broken. In our first test, where the other side was not heard, only 28 of 77 presses gave a new answer.
@@ -62,9 +62,22 @@ So with a clean transcript, every press produced an answer. With a weak "Them" t
 
 ### The hotkey table
 
-**The real-key run on Windows did not happen.** `tests/e2e-prod/desktop-hotkeys.spec.ts` (the installed 1.7.6 program, real Windows key presses from a stand-in "meeting" window, `globalShortcut.isRegistered` for every key, a second listener on the page) is ready. The disposable test account was deleted by the session releasing the voice fix (its `.env.local` lines were removed at 23:43) before the run could sign in. It needs a fresh test account; then it runs in about 15 minutes for well under $0.50.
+**Measured on Windows 1.7.6, 1 Dec 2026** (`tests/e2e-prod/desktop-hotkeys.spec.ts`; the installed program with a temporary profile and a fresh disposable account, deleted afterwards). Real Windows key presses were sent from a stand-in "meeting" window, and only while that window or Paramount AI was in front. Results:
 
-So both columns below come from the code, plus the browser long-call measurements for Answer:
+| Check | Result |
+|---|---|
+| Before a call | 0 call keys held; Ask AI held (Windows, ADR-0030) |
+| At Connect | **24 of 24** keys held (`globalShortcut.isRegistered`) |
+| Every page key, with the other app in front | Answer, own question, previous / next, the three zooms, script bar ×2, Click-through ×2, Record, Ask AI and Clear answers each reached the call **exactly once** (13 of 13 sent) |
+| Every overlay key, with the other app in front | Show / hide ×2, the four row / spot moves and the four nudges all took effect (10 of 10) |
+| Clear transcript | Reached the call once in a run with Paramount AI in front; blocked by the test's safety check in the other-app run (focus moved) |
+| Overlay hidden, then Answer | Reached the call |
+| End | Every call key released; Ask AI stays |
+| Ctrl+Enter held by another app at Connect | The app does not hold it; the overlay shows the "in use by another app" warning; **after the other app lets go, the key is still not taken back** (F5) |
+| Reload of the call window | Every call key released; none comes back (the reloaded page has no call) |
+| Second call in one app run | Covered by the unit tests; the real run stopped at End (the test could not close the overlay while the Record prompt was open) |
+
+So on Windows the shell side is reliable. The other columns below come from the code, plus the browser long-call measurements for Answer:
 
 - **Works:** registered at call start, released at End, delivered to the call page or the overlay, with no condition that drops it.
 - **Intermittent:** delivered, but what it does depends on the state described.
