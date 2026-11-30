@@ -9,3 +9,10 @@ ADR-0143; architecture 4.74.0. Web only: the desktop apps load the new site with
 ## After the deploy
 
 - Production end-to-end with a disposable test account, deleted afterwards: an answer streams with its label and text (`tests/e2e-prod/cv-background.spec.ts`), and the sign-in suite (`domain.spec.ts`).
+
+### Result (30 Nov 2026)
+
+- Deployed: `https://kite-call-assistant-2d7kz7h1r-paramount-intelligence.vercel.app` (`dpl_HR2NPwXZsNNnJPm1R8DEZB3Mavz5`, `main` @ `42ca285`).
+- `cv-background.spec.ts` on production with a fresh disposable account: 2 of 2 answers streamed with their label and text (status 200).
+- `domain.spec.ts`: 6 passed, 1 skipped (the admin-page test, which needs a disposable admin account).
+- The account was deleted afterwards (`delete-test-accounts --prod`: 1 user row).
