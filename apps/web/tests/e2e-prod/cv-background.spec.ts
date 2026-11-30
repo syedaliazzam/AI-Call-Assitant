@@ -49,24 +49,31 @@ test('CV match line: background in the instructions is used for an own-experienc
         return {
           status: response.status,
           words: text.split(/\s+/).filter(Boolean).length,
-          // The instructions' own detail: present only when the story was told, not an approach.
-          usesBackground: /\bqueue/i.test(text),
-          approachOnly: /\bI would\b|\bI'd\b/.test(text) && !/\bqueue/i.test(text),
+          // The story's own details, told in the past tense: the employer, the result (9 s → 2 s) or "moved".
+          // An approach ("I would put slow reports on a queue") can name the queue, so the queue alone is not
+          // enough.
+          employer: /northwind/i.test(text),
+          result: /\b9\b[^.]*\b2\b/.test(text),
+          moved: /\bmoved\b/i.test(text),
+          approach: /\bI would\b|\bI'd\b/.test(text),
           done: /event: done\n/.test(raw),
         };
       },
       [SESSION, QUESTION] as const,
     );
-    const pass = result.status === 200 && result.done && result.usesBackground;
+    const story = result.employer || result.result || result.moved;
+    const pass = result.status === 200 && result.done && story;
     report('CV background answer', pass, {
       status: result.status,
       words: result.words,
-      usesBackground: result.usesBackground ? 1 : 0,
-      approachOnly: result.approachOnly ? 1 : 0,
+      employer: result.employer ? 1 : 0,
+      result: result.result ? 1 : 0,
+      moved: result.moved ? 1 : 0,
+      approach: result.approach ? 1 : 0,
     });
     expect(result.status).toBe(200);
     expect(result.done).toBe(true);
-    expect(result.usesBackground).toBe(true);
+    expect(story).toBe(true);
   } finally {
     await browser.close();
   }
