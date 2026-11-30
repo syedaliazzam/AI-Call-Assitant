@@ -3,14 +3,16 @@
  * setup only, as "Copy of <name>"), as the disposable end-to-end TEST account. No Claude request: no live page is
  * opened and no call is connected. Three "devices": two Chrome profiles and the desktop shell (apps/desktop as built
  * from this checkout) with a fresh temporary profile. Covers:
- *   keys: Settings → Hotkeys opens on this computer's set (Windows here) and its Mac / Windows switch shows the
- *         Mac's ⌃ keys; Help shows the same list; the desktop Connect card's Rec key and the shell's report
+ *   keys: Settings → Hotkeys opens on this computer's set (Windows here), grouped by purpose under real headings
+ *         with the "only during a call" note and screen-reader words for the chips (ADR-0139); its Mac / Windows switch
+ *         shows the Mac's ⌘ keys and the line about Mac 1.8.2 or earlier; Help shows the same list; the desktop Connect card's Rec key and the shell's report
  *         (Settings and Help open in the browser from a desktop app with account sync, ADR-0055);
  *   duplicate: the dashboard's Duplicate makes "Copy of <topic>" with the document; the copy reaches the other
  *         profile and the desktop app, whose Start opens Connect; the desktop menu's and the session page's
  *         Duplicate work; deleting the original leaves the copy's document in the account.
  * Invented data under a unique company per run; everything with that company is deleted at the end through the sync
  * API. Prints step names and counts only.
+ * KITE_E2E_SHOTS=<folder> also saves the Hotkeys section as hotkeys-windows.png and hotkeys-mac.png there.
  * Run: pnpm --filter @kite/desktop build, then
  *      pnpm --filter web exec playwright test -c tests/e2e-prod/playwright.config.ts duplicate-and-keys.spec.ts
  */
@@ -35,6 +37,20 @@ import {
   signIn,
   testAccount,
 } from './helpers';
+
+/**
+ * ADR-0139: saves the Settings → Hotkeys section as a picture when KITE_E2E_SHOTS names a folder (the release report
+ * shows it); does nothing otherwise. The test account's data is invented, and the section shows keys only.
+ *
+ * @param page The page on Settings.
+ * @param name The file's name, without .png.
+ * @returns Nothing.
+ */
+async function shot(page: Page, name: string): Promise<void> {
+  const folder = process.env.KITE_E2E_SHOTS;
+  if (!folder) return;
+  await page.locator('#hotkeys').screenshot({ path: path.join(folder, name + '.png') });
+}
 
 /** apps/desktop (built before this run). */
 const DESKTOP_DIR = path.join(WEB_DIR, '..', 'desktop');
@@ -190,7 +206,7 @@ test.afterAll(async () => {
   await contextB?.close();
 });
 
-test('1. keys: Settings opens on Windows, the switch shows the Mac’s ⌃ keys, Help shows the same list', async () => {
+test('1. keys: Settings opens on Windows, grouped; the switch shows the Mac’s ⌘ keys; Help shows the same list', async () => {
   await pageA.goto(`${PRODUCTION_URL}/settings`);
   const keySet = pageA.getByRole('radiogroup', { name: 'Keys for' });
   await expect(keySet).toBeVisible({ timeout: 30_000 });
@@ -198,25 +214,51 @@ test('1. keys: Settings opens on Windows, the switch shows the Mac’s ⌃ keys,
     'aria-checked',
     'true',
   );
-  const answerRow = pageA.getByRole('row', { name: /^Answer \(on a call/ });
-  await expect(answerRow.locator('kbd')).toContainText('Ctrl');
+  // ADR-0139: one heading per group, in order, each labelling a list of rows.
+  const list = pageA.locator('[data-hotkey-list]').first();
+  await expect(list.getByRole('heading', { level: 3 })).toHaveText([
+    'Answers',
+    'Chat',
+    'Overlay & window',
+    'Screenshots',
+    'Click-through',
+    'Transcript',
+  ]);
+  await expect(list.getByRole('region', { name: 'Answers' }).getByRole('listitem')).toHaveCount(4);
+  await expect(list.locator('[data-call-only-note]')).toContainText(
+    'Hotkeys work only during a call.',
+  );
+  const answerRow = list.locator('[data-hotkey-row="answer"]');
+  await expect(answerRow).toContainText('On a call, their newest question; on your own, your own.');
+  await expect(answerRow.locator('kbd[data-key-chip]')).toHaveText(['Ctrl', '']);
+  await expect(answerRow.locator('.sr-only')).toHaveText('Control, Enter');
+  await shot(pageA, 'hotkeys-windows');
   await keySet.getByRole('radio', { name: 'Mac' }).click();
-  await expect(answerRow.locator('kbd')).toContainText('⌃');
-  await expect(answerRow.locator('kbd')).not.toContainText('Ctrl');
+  await expect(answerRow.locator('kbd[data-key-chip="⌘"]')).toHaveCount(1);
+  await expect(answerRow.locator('kbd[data-key-chip="⌃"]')).toHaveCount(0);
+  await expect(answerRow.locator('.sr-only')).toHaveText('Command, Enter');
+  await expect(list.locator('[data-hotkey-row="prev-next"] .sr-only')).toHaveText(
+    'Command, Left arrow or Command, Right arrow',
+  );
   await expect(pageA.getByText('These are the keys on a Mac')).toBeVisible();
-  report('keys: Settings Windows → Mac switch', true);
+  await expect(list.locator('[data-old-mac-note]')).toContainText('1.8.2 or earlier uses ⌃');
+  await expect(list.locator('[data-hotkey-row="prev-next"] [data-mac-note]')).toContainText(
+    'Back or Forward',
+  );
+  await shot(pageA, 'hotkeys-mac');
+  report('keys: Settings grouped, Windows → Mac switch (⌘)', true);
 
   await pageA.goto(`${PRODUCTION_URL}/help`);
   const help = pageA.locator('[data-help-hotkeys]');
   await expect(help.getByRole('radiogroup', { name: 'Keys for' })).toBeVisible({ timeout: 30_000 });
-  await expect(help.getByRole('row', { name: /^Answer \(on a call/ }).locator('kbd')).toContainText(
+  await expect(help.locator('[data-hotkey-row="answer"] kbd[data-key-chip]').first()).toHaveText(
     'Ctrl',
   );
+  await expect(help.getByRole('heading', { name: 'Answers', level: 3 })).toBeVisible();
   // The old hand-written table is gone (it showed as one paragraph of "|").
   await expect(pageA.getByText('| Action |')).toHaveCount(0);
   report('keys: Help shows the Settings list', true);
 });
-
 test('2. duplicate on the dashboard: "Copy of <topic>" with the document, not started', async () => {
   await createSession(pageA, {
     company: COMPANY,

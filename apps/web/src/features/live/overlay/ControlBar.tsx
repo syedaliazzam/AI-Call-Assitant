@@ -178,7 +178,7 @@ function tipText(name: string, hotkey: string | undefined, mac: boolean): string
 
 /**
  * Ctrl+Shift+Arrows: the six positions (ADR-0056; ADR-0095 moved them from Ctrl+Alt+Arrows). ADR-0128: from the one
- * source, so a Mac reads ⌃ ⇧ Arrows (it read ⌘ ⇧ Arrows until then) and an older desktop app its own keys.
+ * source, so a Mac reads ⌘ ⇧ Arrows (ADR-0139; ⌃ ⇧ Arrows in Mac 1.8.1 and 1.8.2) and an older desktop app its own keys.
  *
  * @param mac True on macOS.
  * @returns The keys, with "Arrows" for the four arrows.
@@ -307,7 +307,7 @@ function AutoAnswerToggle({
 }
 
 /**
- * Ctrl+Alt+X: Click-through on or off (v1.3.2); ⌃⌥X on a Mac since 1.8.1. ADR-0128: from the one source.
+ * Ctrl+Alt+X: Click-through on or off (v1.3.2); ⌘⌥X on a Mac (ADR-0139; ⌃⌥X in 1.8.1 and 1.8.2). ADR-0128: from the one source.
  *
  * @param mac True on a Mac.
  * @returns The accelerator.

@@ -3,7 +3,7 @@
  * Purpose: The /help page: the user guide, as readable text (spec S2). React renders the text as text,
  *          so nothing in the guide can become HTML. ADR-0128: the Hotkeys section is Settings → Hotkeys' own
  *          list (the same rows and keys, with its Mac / Windows switch), where the guide had a hand-written table
- *          that this page could not draw; and on a Mac the keys in bold read as the Mac's (⌃ ⌥ K, not Ctrl+Alt+K).
+ *          that this page could not draw; and on a Mac the keys in bold read as the Mac's (⌘ ⌥ K, not Ctrl+Alt+K).
  *          A client component, because which computer it is is known only in the browser.
  * Used by: app/(app)/help/page.tsx
  * Depends on: src/core/answer/markdown.ts (the Markdown splitter), ./guideText.ts, ./guideKeys.ts, ./SyncHelp.tsx

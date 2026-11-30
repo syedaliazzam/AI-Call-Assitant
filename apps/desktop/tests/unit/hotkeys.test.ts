@@ -8,20 +8,24 @@
  * and check() finds conflicts without keeping anything. 1.6.4 (ADR-0082): the screenshot and voice
  * question, Clear answers, Clear transcript, previous / next answer and the zoom keys are held during a
  * call and released at End; setChatSend() only reports Ctrl+Alt+Enter; Escape is held only while a voice
- * question listens during a call (setVoiceCancel and its IPC channel). 1.8.0 (ADR-0110): with the Mac keys,
- * installHotkeys() holds ⌃⌥ / ⌃⌘ keys and never the Mac's text-editing and window keys; Windows is unchanged.
+ * question listens during a call (setVoiceCancel and its IPC channel). ADR-0139 (Mac 1.8.3): with the Mac keys,
+ * installHotkeys() holds ⌘ keys only, and on a Mac nothing at all outside a call (Ask AI joins the call's keys):
+ * registered when the call starts, every key released when it ends or the app quits; Windows is unchanged.
  */
 import {
   ASK_KITE_HOTKEY,
+  askKiteHeldOutsideCalls,
   DEFAULT_GLOBAL_HOTKEYS,
   FOCUSED_HOTKEYS,
   globalHotkeys,
   SCREENSHOT_SEND_HOTKEY,
   VOICE_CANCEL_HOTKEY,
   hotkeyAccelerator,
+  type HotkeyStatus,
 } from '@kite/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CHECK_HOTKEYS_CHANNEL,
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
   VOICE_CANCEL_HOTKEY_CHANNEL,
@@ -511,47 +515,50 @@ describe('the Ask Kite shortcut (ADR-0030)', () => {
   });
 });
 
-describe('the Mac keys (ADR-0110 amended 27 Nov 2026, Mac 1.8.1)', () => {
-  /** ⌘ keys every Mac app uses (text editing, window, zoom); a call must never take one. */
-  const MAC_COMMAND_KEYS = [
-    'CommandOrControl+Left',
-    'CommandOrControl+Right',
-    'CommandOrControl+Backspace',
-    'CommandOrControl+Enter',
-    'CommandOrControl+=',
-    'CommandOrControl+-',
-    'CommandOrControl+0',
-    'CommandOrControl+Shift+Left',
-    'CommandOrControl+Alt+K',
-    'CommandOrControl+Alt+Y',
-  ];
-
-  it('holds the Windows keys with Control (⌃), never ⌘, and forwards each press as its action', () => {
-    const { globalShortcut, callbacks, press } = fakeGlobalShortcut();
+describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
+  /**
+   * The shortcuts installed as main.ts installs them on macOS (Mac 1.8.3).
+   *
+   * @param globalShortcut The fake globalShortcut.
+   * @returns The controller, the IPC handlers and the fakes that receive presses and call changes.
+   */
+  const macInstall = (globalShortcut: ReturnType<typeof fakeGlobalShortcut>['globalShortcut']) => {
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
     const sendToPage = vi.fn();
     const overlayAction = vi.fn();
+    const onCallChange = vi.fn();
     const controller = installHotkeys({
       globalShortcut,
-      ipcMain: { handle: vi.fn() } as never,
+      ipcMain: { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) } as never,
       sendToPage,
       overlayAction,
+      onCallChange,
       allowedOrigin: ORIGIN,
       accelerators: globalHotkeys(true),
       ownKeys: {
         askKite: hotkeyAccelerator('ask-kite', true),
         transcript: hotkeyAccelerator('transcript', true),
       },
+      askKiteDuringCallOnly: !askKiteHeldOutsideCalls(true),
     });
-    // Ask AI is held for as long as the app runs, with ⌃ ⌥ K.
-    expect(callbacks.has('Control+Alt+K')).toBe(true);
+    return { controller, handlers, sendToPage, overlayAction, onCallChange };
+  };
+
+  it('holds the Windows keys with Command (⌘), never ⌃, and forwards each press as its action', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { globalShortcut, callbacks, press } = fakeGlobalShortcut();
+    const { controller, sendToPage, overlayAction } = macInstall(globalShortcut);
     controller.enable();
-    for (const key of MAC_COMMAND_KEYS) expect(callbacks.has(key), key).toBe(false);
-    for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Command/);
-    press('Control+Left');
-    press('Control+Backspace');
-    press('Control+=');
-    press('Control+Enter');
-    press('Control+Alt+K');
+    expect([...callbacks.keys()].sort()).toEqual(
+      [...Object.values(globalHotkeys(true)), 'Command+Alt+K'].sort(),
+    );
+    for (const key of callbacks.keys()) expect(key, key).toMatch(/^Command\+/);
+    for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Control/);
+    press('Command+Left');
+    press('Command+Backspace');
+    press('Command+=');
+    press('Command+Enter');
+    press('Command+Alt+K');
     expect(sendToPage.mock.calls.map((call) => call[1])).toEqual([
       'prev',
       'clear',
@@ -559,29 +566,86 @@ describe('the Mac keys (ADR-0110 amended 27 Nov 2026, Mac 1.8.1)', () => {
       'answer',
       'ask-kite',
     ]);
-    press('Control+Alt+Y');
-    press('Control+Shift+Up');
+    press('Command+Alt+Y');
+    press('Command+Shift+Up');
     expect(overlayAction.mock.calls.map((call) => call[0])).toEqual([
       'overlay-toggle',
       'overlay-row-top',
     ]);
     const statuses = controller.check();
-    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Control+Left');
+    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Command+Left');
     expect(statuses.find((status) => status.action === 'transcript')?.accelerator).toBe(
-      'Control+Alt+T',
+      'Command+Alt+T',
     );
-    expect(statuses.find((status) => status.action === 'ask-kite')?.accelerator).toBe(
-      'Control+Alt+K',
-    );
+    // Ask AI once, not twice.
+    expect(statuses.filter((status) => status.action === 'ask-kite')).toEqual([
+      { action: 'ask-kite', accelerator: 'Command+Alt+K', registered: true },
+    ]);
   });
 
-  it('leaves Windows as before, with show or hide on Ctrl+Alt+Y (ADR-0127)', () => {
-    expect(globalHotkeys(false)).toBe(DEFAULT_GLOBAL_HOTKEYS);
+  it('registration: nothing outside a call, every key on call start, every key released at call end', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const { globalShortcut, callbacks } = fakeGlobalShortcut();
-    const controller = createHotkeys(globalShortcut, vi.fn());
-    controller.enable();
-    controller.enableAskKite();
-    for (const key of MAC_COMMAND_KEYS) expect(callbacks.has(key), key).toBe(true);
+    const { handlers, onCallChange } = macInstall(globalShortcut);
+    const setHotkeys = handlers.get(SET_HOTKEYS_CHANNEL)!;
+    // App started, no call: no key at all, so ⌘← / ⌘→, ⌘= / - / 0, ⌘↵ and ⌘⌥K are the other apps'.
+    expect(callbacks.size).toBe(0);
+    // The call starts (the live page turns the keys on).
+    const statuses = (await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), true)) as HotkeyStatus[];
+    expect(onCallChange).toHaveBeenLastCalledWith(true);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + 1);
+    expect(callbacks.has('Command+Alt+K')).toBe(true);
+    expect(statuses.map((status) => status.action)).toContain('ask-kite');
+    // Escape joins while a voice question listens.
+    await handlers.get(VOICE_CANCEL_HOTKEY_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
+    expect(callbacks.has(VOICE_CANCEL_HOTKEY)).toBe(true);
+    // The call ends: every key, Ask AI's and Escape too, goes back.
+    await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), false);
+    expect(onCallChange).toHaveBeenLastCalledWith(false);
+    expect(callbacks.size).toBe(0);
+    // Settings' check outside a call tries each key for a moment and keeps none.
+    const checked = (await handlers.get(CHECK_HOTKEYS_CHANNEL)!(
+      eventFrom(`${ORIGIN}/settings`),
+      undefined,
+    )) as HotkeyStatus[];
+    expect(checked.find((status) => status.action === 'ask-kite')?.registered).toBe(true);
+    expect(checked.filter((status) => status.action === 'ask-kite')).toHaveLength(1);
+    expect(callbacks.size).toBe(0);
+    // A second call holds them again; quitting releases them.
+    await setHotkeys(eventFrom(`${ORIGIN}/live/s2`), true);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + 1);
+  });
+
+  it('releases every key when the app quits mid-call, and never releases a key another app holds', () => {
+    const { globalShortcut, callbacks } = fakeGlobalShortcut(['Command+Alt+K']);
+    const { controller } = macInstall(globalShortcut);
+    const statuses = controller.enable();
+    expect(statuses.find((status) => status.action === 'ask-kite')?.registered).toBe(false);
+    controller.releaseAll();
+    expect(callbacks.size).toBe(0);
+    expect(globalShortcut.unregister).not.toHaveBeenCalledWith('Command+Alt+K');
+  });
+
+  it('leaves Windows as before: Ctrl keys, Ask AI held from the start and after a call (ADR-0030)', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    expect(globalHotkeys(false)).toBe(DEFAULT_GLOBAL_HOTKEYS);
+    expect(askKiteHeldOutsideCalls(false)).toBe(true);
+    const { globalShortcut, callbacks } = fakeGlobalShortcut();
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
+    installHotkeys({
+      globalShortcut,
+      ipcMain: { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) } as never,
+      sendToPage: vi.fn(),
+      allowedOrigin: ORIGIN,
+      askKiteDuringCallOnly: !askKiteHeldOutsideCalls(false),
+    });
+    expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
+    await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
+    for (const key of Object.values(DEFAULT_GLOBAL_HOTKEYS))
+      expect(callbacks.has(key), key).toBe(true);
+    for (const key of callbacks.keys()) expect(key, key).toMatch(/^CommandOrControl\+/);
     expect(callbacks.has('CommandOrControl+Alt+H')).toBe(false);
+    await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), false);
+    expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
   });
 });

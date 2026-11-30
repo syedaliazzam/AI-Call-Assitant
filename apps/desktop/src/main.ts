@@ -32,6 +32,7 @@ import path from 'node:path';
 import {
   DESKTOP_PROTOCOL,
   RECORDING_SCHEME,
+  askKiteHeldOutsideCalls,
   globalHotkeys,
   hotkeyAccelerator,
   isSessionId,
@@ -691,12 +692,14 @@ function start(): void {
       // 1.6.4 (ADR-0082): Ctrl+Shift+Space is the voice question, so it no longer gives the overlay the
       // keyboard (v1.1.0 to 1.6.3 it did, for typing in the chat box): the meeting keeps it.
       allowedOrigin: config.allowedOrigin,
-      // Mac 1.8.1 (ADR-0110 amended 27 Nov 2026): a Mac holds the Windows keys with Control (⌃) for Ctrl.
+      // Mac 1.8.3 (ADR-0139): a Mac holds the Windows keys with Command (⌘) for Ctrl (⌃ in 1.8.1 and 1.8.2).
       accelerators: globalHotkeys(process.platform === 'darwin'),
       ownKeys: {
         askKite: hotkeyAccelerator('ask-kite', process.platform === 'darwin'),
         transcript: hotkeyAccelerator('transcript', process.platform === 'darwin'),
       },
+      // ADR-0139: on a Mac Ask AI's key is held only during a call, like the others (Windows: always, ADR-0030).
+      askKiteDuringCallOnly: !askKiteHeldOutsideCalls(process.platform === 'darwin'),
       // ADR-0055 (amended 26 Nov 2026): the tray offers "Turn click-through off" during a call.
       onCallChange: (on) => appTray?.setCall(on),
     });

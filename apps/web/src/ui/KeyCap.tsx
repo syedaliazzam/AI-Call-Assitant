@@ -27,8 +27,11 @@ import { useSyncExternalStore } from 'react';
 import { getPlatform } from '@/platform';
 import { useHeldHotkeys } from './shownKeys';
 
-/** The keys drawn as icons: at 12 px these characters are too small to read in Inter. */
-const KEY_ICONS: Readonly<Record<string, LucideIcon>> = {
+/**
+ * The keys drawn as icons: at 12 px these characters are too small to read in Inter. ADR-0139: Settings → Hotkeys'
+ * chips (src/features/settings/HotkeyList.tsx) draw them the same way.
+ */
+export const KEY_ICONS: Readonly<Record<string, LucideIcon>> = {
   '⇧': ArrowBigUp,
   '↵': CornerDownLeft,
   '⌫': Delete,
