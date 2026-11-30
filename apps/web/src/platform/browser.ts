@@ -251,7 +251,8 @@ export const browserPlatform: Platform = {
    * @returns A function that stops listening.
    */
   onHotkey(handler) {
-    return listenForHotkeys(window, browserIsMac(), handler);
+    // ADR-0145: a browser's keys always come from the page.
+    return listenForHotkeys(window, browserIsMac(), (action) => handler(action, 'page'));
   },
 
   /**

@@ -902,7 +902,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
   useEffect(
     () =>
       getPlatform().onHotkey(
-        (action) => {
+        (action, via) => {
+          // ADR-0145: every key that reached the call, and from where (codes only), for the call log.
+          callTimings.noteTrace('hotkey', { action, via: via ?? 'page' });
           // ADR-0123: on a call the other person's newest question; on your own, yours.
           if (action === 'answer') actions.current.answer('hotkey');
           // ADR-0123: Ctrl+Shift+Space answers the user's own last spoken question, in both modes (ADR-0082 to
@@ -952,6 +954,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
           }
         },
         (labels, answer, unavailable, takenActions) => {
+          // ADR-0145: which of the call's keys another app holds (action codes only).
+          callTimings.noteTrace('hotkeys-taken', {
+            count: takenActions?.length ?? labels.length,
+            actions: (takenActions ?? []).join(','),
+          });
           setTaken(labels);
           setAnswerTaken(answer ?? null);
           setTakenUnavailable(unavailable ?? []);

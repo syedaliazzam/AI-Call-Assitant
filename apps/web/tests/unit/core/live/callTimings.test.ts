@@ -1,6 +1,6 @@
 /**
  * Tests apps/web/src/core/live/callTimings.ts (1.5.1, ADR-0069): the device-side call timing log records
- * lines (first grey words and final), the backlog once a second, Accurate outcomes, answers (updated by
+ * lines (first grey words and final), the backlog (ADR-0145: the worst every 5 s), Accurate outcomes, answers (updated by
  * id) and notices; End saves the call, newest first, keeping five; the summary gives p50 / p95. Never text.
  * 1.5.2 (ADR-0070): the per-card table: moments in seconds since the call started, intervals in ms, the
  * trigger and the grey / early / rerun flags, nulls where a moment is missing.
@@ -67,8 +67,8 @@ describe('createCallTimings', () => {
     expect(call!.lines).toEqual([
       { id: 'u1', speaker: 'them', tStart: 1_500, tEnd: 4_000, partialAt: 2_000, finalAt: 5_000 },
     ]);
-    // One backlog entry per second.
-    expect(call!.backlog).toEqual([[5_100, 40, 'ok']]);
+    // ADR-0145: one backlog entry per 5 s, the worst wait in that time (kept at End).
+    expect(call!.backlog).toEqual([[5_200, 90, 'ok']]);
     expect(call!.answers).toHaveLength(1);
     expect(call!.answers[0]).toMatchObject({ firstWordAt: 6_000, status: 'done', doneAt: 6_500 });
     expect(call!.notices).toEqual([[7_000, 'mic-silent']]);

@@ -504,7 +504,9 @@ export interface Platform {
    *   on by this call, off by the returned function), plus the in-page shortcuts.
    * - Browser: keyboard shortcuts while the Kite tab or the picture-in-picture window has focus.
    *
-   * @param handler   Called with the action each time a hotkey is pressed.
+   * @param handler   Called with the action each time a hotkey is pressed. ADR-0145: the second argument says where
+   *                  the press came from: 'global' (the desktop app's shortcut, from any app) or 'page' (the
+   *                  page's own key listener, while it has focus), for the call log.
    * @param onTaken   Desktop only: called with the shortcuts another app already uses (for
    *                  example ['Ctrl+Enter']) that still work while Kite has focus (the page handles them).
    *                  ADR-0076 (G4): the second argument is the Answer shortcut's label when it is one of
@@ -515,7 +517,7 @@ export interface Platform {
    * @returns A function that removes the listener (and, on desktop, releases the shortcuts).
    */
   onHotkey(
-    handler: (action: HotkeyAction) => void,
+    handler: (action: HotkeyAction, via?: 'global' | 'page') => void,
     onTaken?: (
       shortcuts: string[],
       answerTaken?: string | null,

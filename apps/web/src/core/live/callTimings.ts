@@ -51,6 +51,27 @@ export const TRACE_KEY = 'kite.trace';
 /** ADR-0076: the most trace events kept per call. */
 export const MAX_TRACE_EVENTS = 6_000;
 
+/**
+ * ADR-0145: the trace kinds kept only with "Timing trace" on (the full trace). They come every second or every
+ * few words, so they would fill the log on a long call. Every other kind (presses and their decisions, sockets,
+ * failovers, gaps, notices, device changes, the minute summary…) is recorded on every call: the light trace.
+ */
+export const HEAVY_TRACE_KINDS: ReadonlySet<string> = new Set([
+  'buffered',
+  'clock',
+  'speech-started',
+  'onset',
+  'turn',
+  'flux-start',
+  'rec-frames',
+]);
+
+/** ADR-0145: how often a running call's log is saved, ms (also at pagehide and at End). */
+export const CHECKPOINT_MS = 30_000;
+
+/** ADR-0145: the speech worker's backlog is kept once per this many seconds (the worst value in that time). */
+export const BACKLOG_EVERY_S = 5;
+
 /** ADR-0076: one trace value: a number, a short code or a flag (never words). */
 export type TraceField = number | string | boolean | null;
 
@@ -262,8 +283,13 @@ export interface CallTimingLog {
   echoCancel?: string;
   /** ADR-0076: the speech engine of the call: 'local', 'deepgram' or 'mixed' (absent before ADR-0076). */
   engine?: string;
-  /** ADR-0076: the timing trace (only with "Timing trace" on). */
+  /**
+   * ADR-0076: the timing trace. ADR-0145: on every call (the light trace); the heavy kinds (HEAVY_TRACE_KINDS)
+   * only with "Timing trace" on. Absent in logs from before ADR-0145 with the switch off.
+   */
   trace?: TraceEvent[];
+  /** ADR-0145: 'light' (every call) or 'full' ("Timing trace" on). Absent before ADR-0145. */
+  traceLevel?: 'light' | 'full';
 }
 
 /** Where saved calls are kept (tests pass a fake). */
@@ -328,8 +354,22 @@ export interface CallTimings {
   notePartial: (speaker: 'you' | 'them', at?: number) => void;
   /** Notes a final line (its grey-words time is taken from notePartial). */
   noteFinal: (line: Omit<LineTiming, 'partialAt' | 'finalAt'>, at?: number) => void;
-  /** Notes the worker's backlog (kept once a second). */
+  /** Notes the worker's backlog (ADR-0145: kept once per BACKLOG_EVERY_S seconds, the worst value in that time). */
   noteBacklog: (info: BacklogInfo, at?: number) => void;
+  /**
+   * ADR-0145: notes a meter reading of a channel, for the per-minute summary ('minute' trace event: seconds with
+   * sound and final lines per channel). Levels only, never audio.
+   *
+   * @param speaker Which channel.
+   * @param sound   True when the meter showed sound.
+   * @param at      When (default now).
+   */
+  noteSound: (speaker: 'you' | 'them', sound: boolean, at?: number) => void;
+  /**
+   * ADR-0145: saves the running call as it is now (endedAt stays null), so a crash, a reload or a force-quit
+   * keeps everything up to the last save. Nothing happens without a started call.
+   */
+  checkpoint: () => void;
   /** 1.5.2 (ADR-0070): notes the echo canceller's state ('on', 'off' or 'failed'). */
   noteEchoCancel: (state: string) => void;
   /** Notes what Accurate did with a line. */
@@ -339,14 +379,15 @@ export interface CallTimings {
   /** Notes a call notice. */
   noteNotice: (kind: string, at?: number) => void;
   /**
-   * ADR-0076: adds a trace event (only while a call runs with "Timing trace" on).
+   * ADR-0076: adds a trace event while a call runs. ADR-0145: on every call; the heavy kinds only with "Timing
+   * trace" on.
    *
    * @param kind   What happened ('socket-open', 'press', 'failover', …).
    * @param fields Numbers, codes and flags only.
    * @param at     When (default now).
    */
   noteTrace: (kind: string, fields?: Record<string, TraceField>, at?: number) => void;
-  /** ADR-0076: whether this call records the trace. */
+  /** ADR-0076: whether this call records the full trace ("Timing trace" on; ADR-0145: the light one always runs). */
   tracing: () => boolean;
   /** ADR-0076: notes the call's speech engine ('local', 'deepgram'; a second kind makes it 'mixed'). */
   noteEngine: (engine: 'local' | 'deepgram') => void;
@@ -372,7 +413,13 @@ export function createCallTimings(
 ): CallTimings {
   let log: CallTimingLog | null = null;
   const partialAt: Record<'you' | 'them', number | null> = { you: null, them: null };
-  let lastBacklogSecond = 0;
+  /** ADR-0145: the start of the current backlog window (Unix s), and the worst wait in it. */
+  let backlogWindow = 0;
+  let backlogWorst: [number, number, BacklogInfo['state']] | null = null;
+  /** ADR-0145: the minute being summed (Unix minute), its seconds with sound, and its final lines. */
+  let minute: number | null = null;
+  const soundSeconds = { you: new Set<number>(), them: new Set<number>() };
+  const minuteLines = { you: 0, them: 0 };
 
   const saved = (): CallTimingLog[] => {
     try {
@@ -381,6 +428,63 @@ export function createCallTimings(
     } catch {
       return [];
     }
+  };
+
+  /**
+   * Adds a trace event, unless it is a heavy kind and this call keeps only the light trace (ADR-0145).
+   *
+   * @param kind   The event's kind.
+   * @param fields Numbers, codes and flags only.
+   * @param at     When.
+   */
+  const trace = (kind: string, fields: Record<string, TraceField>, at: number) => {
+    if (!log?.trace) return;
+    if (log.traceLevel !== 'full' && HEAVY_TRACE_KINDS.has(kind)) return;
+    capped(log.trace, [at, kind, fields], MAX_TRACE_EVENTS);
+  };
+
+  /**
+   * ADR-0145: closes the minute being summed when a reading comes from a later minute (or at End): one 'minute'
+   * event with each channel's seconds with sound and final lines.
+   *
+   * @param at When (Unix ms); the minute changes only when at is in a later minute.
+   * @param force True at End: close the current minute whatever the time.
+   */
+  const rollMinute = (at: number, force = false) => {
+    const now = Math.floor(at / 60_000);
+    if (minute === null) {
+      minute = now;
+      return;
+    }
+    if (!force && now === minute) return;
+    trace(
+      'minute',
+      {
+        youSoundS: soundSeconds.you.size,
+        themSoundS: soundSeconds.them.size,
+        youLines: minuteLines.you,
+        themLines: minuteLines.them,
+      },
+      minute * 60_000,
+    );
+    minute = now;
+    soundSeconds.you.clear();
+    soundSeconds.them.clear();
+    minuteLines.you = 0;
+    minuteLines.them = 0;
+  };
+
+  /**
+   * Writes the running log into the saved calls (in place of an earlier save of the same call).
+   *
+   * @param current The log.
+   */
+  const write = (current: CallTimingLog) => {
+    const calls = [
+      current,
+      ...saved().filter((call) => call.startedAt !== current.startedAt),
+    ].slice(0, MAX_CALLS);
+    store.write(JSON.stringify(calls));
   };
 
   return {
@@ -395,12 +499,19 @@ export function createCallTimings(
         droppedMs: 0,
         deferredDroppedMs: 0,
         notices: [],
-        // ADR-0076: the trace only when switched on for this device.
-        ...(traceEnabled() ? { trace: [] } : {}),
+        // ADR-0145: the light trace on every call; the full one when switched on for this device (ADR-0076).
+        trace: [],
+        traceLevel: traceEnabled() ? 'full' : 'light',
       };
       partialAt.you = null;
       partialAt.them = null;
-      lastBacklogSecond = 0;
+      backlogWindow = 0;
+      backlogWorst = null;
+      minute = null;
+      soundSeconds.you.clear();
+      soundSeconds.them.clear();
+      minuteLines.you = 0;
+      minuteLines.them = 0;
     },
     notePartial(speaker, at = clock()) {
       // The first grey words of the line only; cleared when the line becomes final.
@@ -410,6 +521,16 @@ export function createCallTimings(
       if (!log) return;
       capped(log.lines, { ...line, partialAt: partialAt[line.speaker], finalAt: at });
       partialAt[line.speaker] = null;
+      rollMinute(at);
+      minuteLines[line.speaker] += 1;
+    },
+    noteSound(speaker, sound, at = clock()) {
+      if (!log) return;
+      rollMinute(at);
+      if (sound) soundSeconds[speaker].add(Math.floor(at / 1000));
+    },
+    checkpoint() {
+      if (log) write(log);
     },
     noteEchoCancel(state) {
       if (log) log.echoCancel = state;
@@ -418,10 +539,16 @@ export function createCallTimings(
       if (!log) return;
       log.droppedMs = info.droppedMs;
       log.deferredDroppedMs = info.deferredDroppedMs;
-      const second = Math.floor(at / 1000);
-      if (second === lastBacklogSecond) return;
-      lastBacklogSecond = second;
-      capped(log.backlog, [at, Math.max(info.lagMs, info.maxLagMs), info.state]);
+      // ADR-0145: one entry per BACKLOG_EVERY_S seconds, the worst in that time (a 3-hour call fits the cap).
+      const wait = Math.max(info.lagMs, info.maxLagMs);
+      const window = Math.floor(at / 1000 / BACKLOG_EVERY_S);
+      if (window !== backlogWindow) {
+        // A new window: the last one's worst is kept, and this reading starts the new one.
+        if (backlogWorst) capped(log.backlog, backlogWorst);
+        backlogWindow = window;
+        backlogWorst = null;
+      }
+      if (!backlogWorst || wait > backlogWorst[1]) backlogWorst = [at, wait, info.state];
     },
     noteRefine(lineId, outcome, at = clock()) {
       if (log) capped(log.refines, { lineId, outcome, at });
@@ -449,24 +576,24 @@ export function createCallTimings(
     },
     noteNotice(kind, at = clock()) {
       if (log) capped(log.notices, [at, kind]);
-      if (log?.trace) capped(log.trace, [at, 'notice', { kind }], MAX_TRACE_EVENTS);
+      trace('notice', { kind }, at);
     },
     noteTrace(kind, fields = {}, at = clock()) {
-      if (log?.trace) capped(log.trace, [at, kind, fields], MAX_TRACE_EVENTS);
+      trace(kind, fields, at);
     },
-    tracing: () => log?.trace !== undefined,
+    tracing: () => log?.traceLevel === 'full',
     noteEngine(engine) {
       if (!log) return;
       log.engine = log.engine === undefined || log.engine === engine ? engine : 'mixed';
     },
     end(at = clock()) {
       if (!log) return;
+      // ADR-0145: the last backlog window and the last minute's summary, then the call is saved as ended.
+      if (backlogWorst) capped(log.backlog, backlogWorst);
+      backlogWorst = null;
+      rollMinute(at, true);
       log.endedAt = at;
-      const calls = [log, ...saved().filter((call) => call.startedAt !== log!.startedAt)].slice(
-        0,
-        MAX_CALLS,
-      );
-      store.write(JSON.stringify(calls));
+      write(log);
       log = null;
     },
     current: () => log,

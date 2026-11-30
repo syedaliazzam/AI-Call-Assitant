@@ -142,6 +142,7 @@ import {
   modelSwitchToast,
   modelOff,
 } from './overlay/ModelChoice';
+import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
 import { PanelSplit } from './overlay/PanelSplit';
 import {
@@ -1190,6 +1191,10 @@ export function CompactView(props: CompactViewProps) {
               position={props.position ?? null}
               onPosition={props.onPosition}
               onCallWindow={openCallWindow}
+              // ADR-0145: this device's call log, from the call itself (desktop Settings open in the browser).
+              onDownloadLog={() => {
+                downloadCallLog();
+              }}
               mac={mac}
               onModel={pickModel}
               onClose={() => setPopup(null)}

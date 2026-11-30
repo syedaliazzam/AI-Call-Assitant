@@ -92,7 +92,8 @@ describe('browserPlatform', () => {
       );
     key({ ctrlKey: true });
     key({ metaKey: true });
-    expect(handler.mock.calls).toEqual([['answer']]);
+    // ADR-0145: a browser's keys come from the page.
+    expect(handler.mock.calls).toEqual([['answer', 'page']]);
     stop();
   });
 });

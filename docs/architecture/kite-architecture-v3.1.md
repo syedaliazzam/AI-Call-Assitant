@@ -1,8 +1,8 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.75.0"
+version: "4.76.0"
 status: "Current: the single document the team builds from"
-date: "2026-11-30"
+date: "2026-12-01"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
 authoritative_source: "docs/architecture/kite-architecture-v3.1.md"
 doc_label: "ARCHITECTURE AND BUILD PLAN"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.75.0, **Current**: the only document to build from |
+| Version | 4.76.0, **Current**: the only document to build from |
+| Changes in 4.76.0 | **Readable call diagnostics** (ADR-0145; web only, no prompt or server change). §11: every call keeps the light trace (presses and their decisions, the keys that reached the call and from where, keys another app holds, sockets, failovers, gaps, notices, device changes, page visibility, and a per-minute summary of each channel's seconds with sound and final lines); the heavy per-second kinds stay behind "Timing trace". The running call's log is saved every 30 s, when the page is hidden and at pagehide; the overlay's ⋮ menu has **Download call log** (the same file as Settings, version 3), so desktop users can send it. Ids, codes, counts and times only. |
 | Changes in 4.75.0 | **The personal voice assistant listens to the audio** (ADR-0144; web only, no prompt or server change; amends ADR-0123 §1 and §3). §6.1: a "Them" line counts for who Ctrl+Enter answers only with sound on the other side's meter around it (above -60 dBFS, `core/audio/audible.ts`), so words Deepgram Flux writes for a silent source no longer make a solo session look like a call, and an "[audio gap]" marker (a failover) never counts as their speech; a press for the user's own words that finds none new while the microphone had sound in the last 2 s waits for them, at most 3 s, instead of saying nothing was said; and a first "nothing to answer" reply (type none, no text) to the user's own question is asked again once, silently (ADR-0112), instead of dropping the card. |
 | Changes in 4.74.0 | **Hidden lines read tolerantly** (ADR-0143; web only; the prompt is unchanged). §7.2: a live reply that gets its hidden lines mixed up is no longer stopped: the route takes out every hidden-looking line before the answer (a copied template, the `[[question|…]]` line written first, a cross of the two such as `[[question|When is it due?|call|docs]]`, whose question and label are kept) and lines of reasoning about the format ("Wait, the required format says…", "— mapping: type=sales…"), and shows the answer; only a reply with no answer text left ends empty, and the page asks again once (ADR-0112). Measured on 270 call-types replies: empty cards 18 → 3, silent retries 31 → 8. A design where the server labels the answer and the model writes no first line (ADR-0142) was measured and rejected: it made the model invent more (hallucination-bait 7.31 → 6.13). |
 | Changes in 4.73.0 | **The CV match line reads the user's background in the instructions** (ADR-0140; web only). §7.2: ADR-0108's "No CV project matches" line no longer fires when the question shares a specific word with the first-person sentences of the session's instructions ("I moved our slow reports onto a queue"; `ownBackground()` in `server/prompts/experience.ts`), and the question's words get synonym groups before scoring (performance/latency/slow…, scale/load, client/customer, outage/incident, security, conflict, deadline, mentoring; no migration group). The line's wording, the contract, the end reminder and the hidden lines are unchanged. |
@@ -752,6 +753,8 @@ Production answers on `https://call.paramountintelligence.co` and on `https://ki
 | Desktop smoke | Shell launches, loads the app, `window.kiteDesktop` exists, the compact window opens (always on top, not focused), protection toggles (default off) | Playwright for Electron | Every PR (macOS + Windows runners) |
 | Manual | Real calls in Zoom, Teams and Meet × desktop macOS, desktop Windows, browser; screen-share check; fresh installs | Checklist | Day 5 to 7 |
 | Measured | Latency (section 6.2), transcript lag | In-page timings | Day 4 and Day 7 |
+
+**Call diagnostics (4.76.0, ADR-0145).** Every call keeps a light trace on the device (`core/live/callTimings.ts`; ids, codes, counts and times only), saved every 30 s; the user downloads it from the overlay's ⋮ menu (**Download call log**) or Settings → Transcription (`core/live/callLogDownload.ts`). It is the first thing to ask for after a call that misbehaved (`docs/investigations/2026-11-30-live-call-reliability.md` §6).
 
 CI never calls the real Claude API. Real-API checks (verify scripts, evaluations) are run by hand with the one key, only after the developer agrees to their estimated cost (§10.4).
 
