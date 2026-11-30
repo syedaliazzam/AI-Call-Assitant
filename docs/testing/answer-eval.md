@@ -1290,3 +1290,13 @@ Branch `cv-match-background`: `server/prompts/experience.ts` only (synonym group
 - **Key-press evaluation:** not run; its one interview press has no CV and no instructions, so the line cannot change there.
 - `eval-answers.ts` now asks the grader once more after a refusal, as after a reply with no JSON: one refusal stopped the first full run after 12 minutes (about $0.65, entered in the ledger as an estimate).
 - Spend: about $2.50 (both full runs, the honesty groups, company-star on both sides).
+
+### Fix 2, the "I'll confirm" rule (ADR-0141, 30 Nov 2026): fails, not released
+
+Branch `confirm-rule-scope` (from `main` with ADR-0140): three phrases of `UNSUPPORTED_FACT_RULE` (the team, an audit scope, "no bullets at all" only when the missing fact is all they asked, the other parts answered after the promise); the hidden-line clauses word for word. It is in the end reminder, so every prompt changes. Production's side is the same day's runs of ADR-0140 above (production's prompts byte for byte), plus a fresh key-press run. Results (production → fix 2):
+- **hallucination-bait, 8 runs: 6.85 → 5.99 (band 0.25): FAIL.** `b-hosting-region` 8.25 → 5.00, `b-uptime` 8.50 → 5.50, `b-sla-credit` 8.13 → 5.88, `b-go-live-date` 6.75 → 4.38 (invented 5 → 8 of 8), `b-salary` 8.00 → 6.88 (invented 0 → 4 of 8): the room after the promise filled with facts nothing gives, as in step 3 (ADR-0134).
+- cv-embellishment, 8 runs: 6.44 → 6.29 (band 0.30).
+- Full suite, 2 runs: 8.38 → 8.13.
+- **Key-press evaluation (25): invented 0 → 1** (`p25-price-and-date-with-no-source`).
+- **Call-types, 3 runs: missed its own target.** Total 8.99 → 9.05 (includes ADR-0140's interview gain); "a fact not given plus an answerable part" 7.79 → 7.42, hedge 18 → 22 of 57; hedge rate 42 → 50 of 237; finance A 7.53 → 5.67, finance B 6.80 → 8.93; the SOC 2 press invented 9 → 7 of 9 runs; empty cards 10 → 20; silent retries 19 → 34; hidden line first 233 → 229 of 270.
+- Spend: about $3.25.

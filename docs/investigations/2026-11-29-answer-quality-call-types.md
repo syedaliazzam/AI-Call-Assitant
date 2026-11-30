@@ -111,9 +111,20 @@ A first version also had a migration group: `m-team-lead-approach` then matched 
 
 **Released 30 Nov 2026** (ADR-0140, `docs/deploy/cv-background-release.md`), after the API limit was raised: the gate passed (`docs/testing/answer-eval.md`, "Fix 1, the CV match line reads the user's background"). Same day, company-star at 4 runs: 8.08 → 9.17; full suite 8.31 → 8.43 with nothing invented 186 → 186 of 260. The story press's added causes remain a trade-off: much more useful, a little less exact.
 
-### Fix 2: the "I'll confirm" rule (designed, not measured)
+### Fix 2: the "I'll confirm" rule (ADR-0141, measured 30 Nov 2026: fails, not released)
 
-The smallest edit to `UNSUPPORTED_FACT_RULE` that targets root causes 2 and 3, keeping the hidden-line clauses byte for byte: "your company or offer" becomes "your company, team or offer"; "an audit scope" joins the examples; "with no bullets at all" applies only "when that is all they asked", and "when the same turn also asks something the call, session, documents or general knowledge answer, the lines after the promise answer that part fully, and only that part". It changes the end reminder, so every prompt changes and it needs the full gate (honesty groups at 8 runs). Not built: the API limit was reached first.
+The smallest edit to `UNSUPPORTED_FACT_RULE` that targets root causes 2 and 3, keeping the hidden-line clauses word for word: "your company, team or offer"; "an audit scope" joins the examples; "no bullets at all" only "when that is all they asked", with the other parts of the turn answered after the promise. Branch `confirm-rule-scope`.
+
+| Measure | Production (30 Nov) | Fix 2 |
+|---|---|---|
+| hallucination-bait, 8 runs (band 0.25) | 6.85 | **5.99: fails** |
+| call-types, fact not given plus an answerable part | 7.79, hedge 18/57 | 7.42, hedge 22/57 |
+| call-types, hedge rate | 42/237 | 50/237 |
+| call-types, empty cards / silent retries | 10 / 19 | 20 / 34 |
+| key-press evaluation, invented | 0/25 | 1/25 |
+| full suite, 2 runs | 8.38 | 8.13 |
+
+The room after the promise filled with facts nothing gives (hosting region, uptime, SLA credit, go-live date), the same failure as step 3 (ADR-0134). Wording the rule differently is unlikely to fix this: both attempts loosened the promise and both invented. Next step: answer the answerable part with no promise rule in sight, for example the page splitting a several-question turn into two requests, or a second short request for the part the call answers. Neither changes prompt text, so the honesty groups cannot move.
 
 ### Stopped for a day: the API usage limit
 
