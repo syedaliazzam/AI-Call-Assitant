@@ -3,14 +3,19 @@
  * other person while they have spoken within ON_CALL_WINDOW_MS and their audio is connected, otherwise the user),
  * and which of the user's words are their newest unanswered speech (every "You" line since the last answered
  * words, back to the other person's words, joined into one turn; greetings and small talk included; words
- * answered already are shown again, not asked twice). Invented words only.
+ * answered already are shown again, not asked twice). ADR-0144: the other side's words count only with sound
+ * around them, and a press made right after the microphone heard sound may wait for the user's words. Invented
+ * words only.
  */
 import { describe, expect, it } from 'vitest';
 import {
   chooseOwnQuestion,
   lastThemSpeech,
   MAX_OWN_WORDS,
+  MIC_RECENT_MS,
+  mayStillBeTranscribing,
   ON_CALL_WINDOW_MS,
+  OWN_FIRST_WORDS_MS,
   pressTarget,
 } from '@/core/answer/ownQuestion';
 import type { Utterance } from '@/core/transcript/transcript';
@@ -72,6 +77,48 @@ describe('pressTarget (ADR-0123)', () => {
 
   it('keeps the window at about two minutes (named constant)', () => {
     expect(ON_CALL_WINDOW_MS).toBe(120_000);
+  });
+});
+
+describe('pressTarget with the other side’s meter (ADR-0144)', () => {
+  // Their meter had sound from 30 s to 34 s only.
+  const audible = (from: number, to: number) => to >= at(30) && from <= at(34);
+
+  it('leaves out words of theirs with no sound around them (the speech engine wrote them from silence)', () => {
+    const lines = [
+      line('u1', 'them', 'Yes, Sarah, you are there.', 10, 12),
+      line('u2', 'you', 'What is the capital of France?', 20, 22),
+    ];
+    expect(lastThemSpeech(lines, audible)).toBeNull();
+    expect(pressTarget(lines, at(23), true, audible)).toBe('you');
+    // Without the meter every line counts, as before ADR-0144.
+    expect(pressTarget(lines, at(23), true)).toBe('them');
+  });
+
+  it('counts their words with sound around them, and finds the newest such line past a silent one after it', () => {
+    const lines = [
+      line('u1', 'them', 'What is your notice period?', 30, 34),
+      line('u2', 'them', 'Joe.', 50, 51),
+    ];
+    expect(lastThemSpeech(lines, audible)).toBe(at(34));
+    expect(pressTarget(lines, at(60), true, audible)).toBe('them');
+    expect(pressTarget(lines, at(34) + ON_CALL_WINDOW_MS, true, audible)).toBe('you');
+  });
+});
+
+describe('mayStillBeTranscribing (ADR-0144)', () => {
+  it('is true when the microphone had sound within MIC_RECENT_MS before the press', () => {
+    expect(mayStillBeTranscribing(at(10), at(10) + 300)).toBe(true);
+    expect(mayStillBeTranscribing(at(10), at(10) + MIC_RECENT_MS)).toBe(true);
+  });
+
+  it('is false when the microphone was quiet for longer, or never heard sound (or has no meter)', () => {
+    expect(mayStillBeTranscribing(at(10), at(10) + MIC_RECENT_MS + 1)).toBe(false);
+    expect(mayStillBeTranscribing(null, at(10))).toBe(false);
+  });
+
+  it('waits at most about three seconds for the first words (named constant)', () => {
+    expect(OWN_FIRST_WORDS_MS).toBe(3_000);
   });
 });
 

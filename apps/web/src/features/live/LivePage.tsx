@@ -113,6 +113,12 @@ import { looksNonEnglish } from '@/core/stt/language';
 import { displayTerms } from '@/core/transcript/display';
 import { isSound } from '@/core/audio/silence';
 import { ChannelSilence, type CallChannel } from '@/core/audio/channelSilence';
+import {
+  AudibleTimeline,
+  MIC_SOUND_LEVEL,
+  THEM_AUDIBLE_LEVEL,
+  type ChannelHearing,
+} from '@/core/audio/audible';
 import { defaultOutputKey, watchDeviceChanges } from '@/core/audio/deviceWatch';
 import { callNoticeFor, type CallNotice } from '@/core/live/callNotice';
 import { SilentChannelNotice } from './ThemSilentNotice';
@@ -404,6 +410,18 @@ export function LivePage({
   const themSoundAt = useRef(0);
   // 1.5.1 (ADR-0069): a channel that hears nothing for 15 s while the other one talks (channelSilence.ts).
   const silence = useRef<ChannelSilence | null>(null);
+  // ADR-0144: when each channel's meter had sound (the last three minutes), for the press rules: the other side's
+  // words count only with sound around them, and a press right after the user spoke waits for the words. Kept
+  // across reconnects (a reconnect must not make earlier real words look silent); old stretches age out.
+  const themAudible = useRef(new AudibleTimeline(THEM_AUDIBLE_LEVEL));
+  const micHeard = useRef(new AudibleTimeline(MIC_SOUND_LEVEL));
+  const hearing = useMemo<ChannelHearing>(
+    () => ({
+      themAudible: (from, to) => themAudible.current.during(from, to),
+      micSoundAt: () => micHeard.current.lastSoundAt(),
+    }),
+    [],
+  );
   const [silentChannel, setSilentChannel] = useState<CallChannel | null>(null);
   useEffect(() => {
     if (connection !== 'connected') {
@@ -1257,6 +1275,9 @@ export function LivePage({
         onLevels: (next) => {
           setLevels(next);
           silence.current?.levels(next, Date.now());
+          // ADR-0144: the press rules' memory of sound on each channel.
+          themAudible.current.level(next.them, Date.now());
+          micHeard.current.level(next.you, Date.now());
           if (isSound(next.them)) {
             themSoundAt.current = Date.now();
             lastActivityAt.current = Date.now();
@@ -2073,6 +2094,7 @@ export function LivePage({
           you: connection === 'connected' && !channelErrors.you,
           them: connection === 'connected' && !channelErrors.them,
         }}
+        hearing={hearing}
         ending={ending}
         onEnd={() => void end()}
         dictation={dictation}

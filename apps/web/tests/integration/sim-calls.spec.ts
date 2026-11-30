@@ -1015,6 +1015,78 @@ test('ADR-0123: with no other side at all, Ctrl+Enter answers you; with nothing 
   expect(received.length).toBe(2);
 });
 
+test('ADR-0144: on your own, words written from a silent other side do not turn Ctrl+Enter to them; real speech does', async () => {
+  await openCall('desktop', '&hearing=1');
+  const overlay = await context.newPage();
+  await overlay.goto(`${origin}/compact-harness`);
+  await expect(overlay.getByRole('toolbar', { name: 'Overlay controls' })).toBeVisible();
+  const hint = (who: 'them' | 'you') => overlay.locator(`[data-press-hint="${who}"]`);
+  const level = (channel: 'you' | 'them', value: number) =>
+    page.evaluate(([who, at]) => window.kiteSim.level(who as 'you' | 'them', at as number), [
+      channel,
+      value,
+    ] as const);
+
+  // The other side is connected but silent (its meter reads 0), and the speech engine still writes words for it
+  // (Flux did on production, 30 Nov 2026). Then I ask aloud: Ctrl+Enter answers me, not those words.
+  await level('them', 0);
+  await page.evaluate(() => window.kiteSim.turn('them', 'YES SARAH YOU ARE THERE.'));
+  await level('you', 0.6);
+  await page.evaluate(() => window.kiteSim.turn('you', 'WHAT IS THE CAPITAL OF FRANCE?'));
+  await expect(hint('you')).toBeVisible();
+  await page.locator('body').click();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => received.at(-1)?.question).toBe('WHAT IS THE CAPITAL OF FRANCE?');
+  expect(received.at(-1)!.mode).toBe('chat');
+  expect(questions().some((question) => /SARAH/.test(question))).toBe(false);
+
+  // The other side really speaks (sound on their meter): on a call, Ctrl+Enter answers them, as before.
+  await level('them', 0.5);
+  await page.evaluate(() => window.kiteSim.turn('them', 'WHAT IS YOUR NOTICE PERIOD?'));
+  await level('them', 0.4);
+  await expect(hint('them')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => received.at(-1)?.question ?? '').toMatch(/NOTICE PERIOD/);
+  expect(received.at(-1)!.mode).toBe('answer');
+});
+
+test('ADR-0144: on your own, a press right after you speak waits for your words (none shown yet, then grey) and answers them', async () => {
+  await openCall('desktop', '&hearing=1');
+  // The presses come from the overlay, as the desktop app's keys do.
+  const overlay = await context.newPage();
+  await overlay.goto(`${origin}/compact-harness`);
+  await expect(overlay.getByRole('toolbar', { name: 'Overlay controls' })).toBeVisible();
+  // No sound on the microphone: a press with nothing said says so at once and sends nothing, as before.
+  await answerFromOverlay(overlay);
+  await expect(page.getByText(/Nothing of yours to answer yet/).first()).toBeVisible();
+  expect(received.length).toBe(0);
+
+  // I say "Hey there." and press at once: the microphone heard me, but no word is transcribed yet. Grey words
+  // come 0.6 s later and the finished line 0.4 s after that: the press waits and answers the whole line, once.
+  await page.evaluate(() => window.kiteSim.level('you', 0.6));
+  await answerFromOverlay(overlay);
+  await page.waitForTimeout(600);
+  expect(received.length).toBe(0);
+  await page.evaluate(() => window.kiteSim.turn('you', 'HEY', { grey: true }));
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.kiteSim.turn('you', 'HEY THERE.'));
+  await expect.poll(() => received.at(-1)?.question).toBe('HEY THERE.');
+  expect(received.at(-1)!.mode).toBe('chat');
+  expect(received.length).toBe(1);
+  await expect(page.getByText(/Nothing of yours to answer yet/)).toHaveCount(0);
+
+  // After an answer, a new short question and a press right away: the new words are answered (before ADR-0144
+  // the press found nothing new yet and showed the earlier card again).
+  await page.evaluate(() => window.kiteSim.level('you', 0.6));
+  await overlay.locator('body').click({ position: { x: 2, y: 2 } });
+  await overlay.keyboard.press('Control+Shift+Space');
+  await page.waitForTimeout(700);
+  await page.evaluate(() => window.kiteSim.turn('you', 'WHAT IS A MONAD?'));
+  await expect.poll(() => received.at(-1)?.question).toBe('WHAT IS A MONAD?');
+  expect(received.at(-1)!.mode).toBe('chat');
+  expect(received.length).toBe(2);
+});
+
 test('ADR-0123: nothing ever answers your own speech by itself, even with auto-answer on', async () => {
   await page.goto(`${origin}/?view=desktop&auto=1`);
   await expect(page.getByRole('button', { name: 'Answer', exact: true }).first()).toBeVisible();

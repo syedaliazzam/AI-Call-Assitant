@@ -4,6 +4,7 @@
 - **Date:** 2026-11-25
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5 (Overlay), §6.1 (Trigger), §7.3 (hotkeys) (version 4.61.0)
 - **Amended 27 Nov 2026:** §3 is replaced: the user's newest **unanswered** speech, any words (see "Amendment" at the end).
+- **Amended 30 Nov 2026 by ADR-0144:** §1 counts the other side's words only with sound on their meter around them; §3 waits up to 3 s for words not yet transcribed when the microphone just heard sound.
 - **Supersedes / superseded by:** amends ADR-0082 §4 (Ctrl+Shift+Space was the voice question: listen, then send after a pause) and ADR-0095 §1 (Voice mode on bar 1 and in the ⋮ menu). Keeps ADR-0070 / ADR-0076's rules for the other person's questions unchanged, ADR-0101's voice question for Ctrl+Alt+Enter, and ADR-0115's "Question:" label.
 
 ## Context

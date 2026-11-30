@@ -10,6 +10,9 @@
  *             answered words, back to the other person's last words, joined into one turn. Anything counts,
  *             greetings and small talk included: with no one else on the call, everything the user says is meant
  *             for the assistant. Words answered already show their card again instead of asking twice.
+ *          ADR-0144: the other side counts only for words with sound around them (a speech engine can write words
+ *          for a silent source), and a press made before the user's last words are transcribed waits for them
+ *          (mayStillBeTranscribing()).
  *          Never automatic: these rules run only on a key press. Auto-answer still answers only the other
  *          person (autoAnswer.ts, newestQuestion.ts), and the answer prompt is unchanged: the words are sent as
  *          the user's own question, the same way a typed or voice question is (mode 'chat').
@@ -17,7 +20,7 @@
  *          hint on bar 2)
  * Depends on: src/core/transcript/transcript.ts (readableLine, Segment, Utterance), src/core/answer/newestQuestion.ts
  *             (segmentsOf: a joined line's stretches)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0123
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0123, ADR-0144
  *
  * Pure: the caller passes the lines, what was answered and the time. Transcript text is never logged.
  */
@@ -39,28 +42,60 @@ export const OWN_WAIT_MS = 1_500;
 /** ADR-0123: at most this many of the newest words of a turn are sent (a long monologue stays a short request). */
 export const MAX_OWN_WORDS = 200;
 
+/**
+ * ADR-0144: a press for the user's own words that finds none new waits this long for them, ms, when the
+ * microphone heard sound just before the press (MIC_RECENT_MS). Nova-3 sends nothing for a short phrase such as
+ * "Hey there." until its final, measured on production 30 Nov 2026 at 0.7–0.9 s after the words end (longer on
+ * a slow line); a press 0.3 s after the words found no words in 5 of 7 runs and said nothing was said.
+ */
+export const OWN_FIRST_WORDS_MS = 3_000;
+
+/**
+ * ADR-0144: the microphone counts as having just heard the user when its meter had sound this recently before
+ * the press, ms.
+ */
+export const MIC_RECENT_MS = 2_000;
+
 /** Who Ctrl+Enter answers right now: the other person ('them') or the user ('you'). */
 export type PressTarget = 'them' | 'you';
 
 /**
- * When the other side last spoke: the end of their newest line with words (capture clock, Unix ms).
+ * ADR-0144: whether the other side's meter had sound between two moments (AudibleTimeline.during). Absent: every
+ * line counts, as before ADR-0144.
+ */
+export type ThemAudible = (from: number, to: number) => boolean;
+
+/**
+ * When the other side last spoke: the end of their newest line with words (capture clock, Unix ms). ADR-0144: a
+ * line with no sound on their channel around it does not count (the speech engine wrote it from silence).
  *
- * @param lines The call's lines (Transcript.lines()).
+ * @param lines      The call's lines (Transcript.lines()).
+ * @param themAudible ADR-0144: whether their meter had sound then; absent, every line counts.
  * @returns The time, or null when they have said nothing yet.
  * Called from: pressTarget(), usePressTarget.ts (the hint's timer); tests
  */
-export function lastThemSpeech(lines: readonly Utterance[]): number | null {
-  const last = lines.findLast((line) => line.speaker === 'them' && line.text.trim() !== '');
+export function lastThemSpeech(
+  lines: readonly Utterance[],
+  themAudible?: ThemAudible,
+): number | null {
+  const last = lines.findLast(
+    (line) =>
+      line.speaker === 'them' &&
+      line.text.trim() !== '' &&
+      (themAudible === undefined || themAudible(line.tStart, line.tEnd)),
+  );
   return last ? last.tEnd : null;
 }
 
 /**
  * ADR-0123: who Ctrl+Enter answers now. On a call (the other side spoke within ON_CALL_WINDOW_MS, and their
- * audio is connected) it is the other person; otherwise the user.
+ * audio is connected) it is the other person; otherwise the user. ADR-0144: only words with sound around them
+ * count as the other side speaking.
  *
  * @param lines         The call's lines.
  * @param now           The current time (Unix ms, the lines' clock).
  * @param themConnected False when there is no other-side source in this call.
+ * @param themAudible   ADR-0144: whether their meter had sound then; absent, every line counts.
  * @returns 'them' or 'you'.
  * Called from: useLiveAnswers.ts (answer), usePressTarget.ts (the hint on bar 2); tests
  */
@@ -68,10 +103,26 @@ export function pressTarget(
   lines: readonly Utterance[],
   now: number,
   themConnected: boolean,
+  themAudible?: ThemAudible,
 ): PressTarget {
   if (!themConnected) return 'you';
-  const last = lastThemSpeech(lines);
+  const last = lastThemSpeech(lines, themAudible);
   return last !== null && now - last < ON_CALL_WINDOW_MS ? 'them' : 'you';
+}
+
+/**
+ * ADR-0144: how long a press for the user's own words may wait for words not transcribed yet. When it finds
+ * nothing new to answer but the microphone heard sound within MIC_RECENT_MS before the press, the user has most
+ * likely just spoken: it waits up to OWN_FIRST_WORDS_MS (a second press sends at once). Otherwise it waits only
+ * for grey words to finish (OWN_WAIT_MS), as before.
+ *
+ * @param micSoundAt When the microphone last had sound (Unix ms), or null (none, or no meter).
+ * @param pressedAt  When the key was pressed (Unix ms, the same clock).
+ * @returns True when the press should wait for the user's first words.
+ * Called from: useLiveAnswers.ts (ownQuestion); tests
+ */
+export function mayStillBeTranscribing(micSoundAt: number | null, pressedAt: number): boolean {
+  return micSoundAt !== null && pressedAt - micSoundAt <= MIC_RECENT_MS;
 }
 
 /** What a press on the user's own words does. */

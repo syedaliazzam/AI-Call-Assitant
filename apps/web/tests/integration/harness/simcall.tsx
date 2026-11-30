@@ -5,6 +5,7 @@
  *          instead of a microphone, and answers from the test server's mocked /api/answer. Screenshots
  *          come from a small drawn image, through the desktop bridge's method. Batch D: ?rules=newest runs
  *          the cloud-transcription question rules, with turn() for grey lines and engine end-of-turn lines.
+ *          ADR-0144: ?hearing=1 gives the answer panel meters the test drives (level()), as LivePage.tsx does.
  * Used by: tests/integration/sim-calls.spec.ts (bundled with esbuild and served on a test page)
  * Depends on: src/features/live/LiveAnswers.tsx, TranscriptStrip.tsx,
  *             src/core/live/hygiene.ts, src/core/transcript/transcript.ts, src/core/storage, react-dom
@@ -15,6 +16,12 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  AudibleTimeline,
+  MIC_SOUND_LEVEL,
+  THEM_AUDIBLE_LEVEL,
+  type ChannelHearing,
+} from '@/core/audio/audible';
 import { hygieneState, type HygieneState } from '@/core/live/hygiene';
 import { listAnswers } from '@/core/storage/answers';
 import type { Session } from '@/core/storage/types';
@@ -66,6 +73,13 @@ export interface KiteSimHarness {
   ) => void;
   /** Batch D: the saved answers of this session: whether each is a re-ask on a card of its own. */
   saved: () => Promise<{ rerunOf: boolean }[]>;
+  /**
+   * ADR-0144 (?hearing=1): one meter reading now, as LivePage.tsx takes them every 50 ms.
+   *
+   * @param channel The channel.
+   * @param level   The meter level, 0…1 (0: silence).
+   */
+  level: (channel: 'you' | 'them', level: number) => void;
 }
 
 declare global {
@@ -118,6 +132,19 @@ const AUTO = new URLSearchParams(window.location.search).get('auto') === '1';
 
 /** Batch D: the question rules of calls with cloud transcription (?rules=newest). */
 const NEWEST = new URLSearchParams(window.location.search).get('rules') === 'newest';
+
+/** ADR-0144: the answer panel gets meters (?hearing=1), driven by the test through level(). */
+const HEARING = new URLSearchParams(window.location.search).get('hearing') === '1';
+
+/** ADR-0144: the two meters' memories, as LivePage.tsx keeps them. */
+const themMeter = new AudibleTimeline(THEM_AUDIBLE_LEVEL);
+const micMeter = new AudibleTimeline(MIC_SOUND_LEVEL);
+
+/** ADR-0144: what the answer panel may ask about the meters. */
+const hearing: ChannelHearing = {
+  themAudible: (from, to) => themMeter.during(from, to),
+  micSoundAt: () => micMeter.lastSoundAt(),
+};
 
 /** Batch D: when the last "Them" line ended (Unix ms), for turn()'s startAfterThemMs. */
 let lastThemEnd = Date.now();
@@ -210,6 +237,7 @@ window.kiteSim = {
   },
   saved: async () =>
     (await listAnswers(SESSION.id)).map((answer) => ({ rerunOf: answer.rerunOf !== undefined })),
+  level: (channel, level) => (channel === 'them' ? themMeter : micMeter).level(level, Date.now()),
 };
 
 /**
@@ -273,6 +301,7 @@ function SimCall() {
         echoCount={transcript.echoStats().count}
         {...(AUTO ? { autoAnswer: true } : {})}
         {...(NEWEST ? { rules: 'newest' as const } : {})}
+        {...(HEARING ? { hearing } : {})}
         transcriptClearedAt={clearedAt}
         onClearTranscript={() => setClearedAt(Date.now())}
         onStillHere={stillHere}
