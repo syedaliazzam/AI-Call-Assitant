@@ -2584,6 +2584,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           Date.now(),
           themConnectedRef.current,
           hearingRef.current?.themAudible,
+          // ADR-0146: their sound counts too, when it lasts a sentence.
+          hearingRef.current?.themSpeechAt?.() ?? null,
         );
         if (target === 'you') {
           ownQuestion('own-question');

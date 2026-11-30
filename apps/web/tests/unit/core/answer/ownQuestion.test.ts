@@ -4,8 +4,8 @@
  * and which of the user's words are their newest unanswered speech (every "You" line since the last answered
  * words, back to the other person's words, joined into one turn; greetings and small talk included; words
  * answered already are shown again, not asked twice). ADR-0144: the other side's words count only with sound
- * around them, and a press made right after the microphone heard sound may wait for the user's words. Invented
- * words only.
+ * around them, and a press made right after the microphone heard sound may wait for the user's words. ADR-0146:
+ * their sentence-long sound alone keeps the key on them. Invented words only.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -251,5 +251,31 @@ describe('chooseOwnQuestion (ADR-0123, amended 27 Nov 2026)', () => {
       text: 'Good morning.',
       lineIds: ['u1'],
     });
+  });
+});
+
+describe('pressTarget with the other side’s sound alone (ADR-0146)', () => {
+  it('keeps the key on them while their sound came within the window, even with no line of theirs', () => {
+    // Their transcript fell behind: no line for 3 minutes, but their meter had a sentence 40 s ago.
+    const lines = [line('u1', 'you', 'I led the migration at Northwind.', 100, 104)];
+    expect(pressTarget(lines, at(200), true, () => true, at(160))).toBe('them');
+    // Without that sound the key answers the user, as before.
+    expect(pressTarget(lines, at(200), true, () => true, null)).toBe('you');
+    expect(pressTarget(lines, at(200), true, () => true)).toBe('you');
+  });
+
+  it('takes the later of their newest line and their newest sound, and still lets the window run out', () => {
+    const lines = [line('u1', 'them', 'What is your notice period?', 10, 14)];
+    // A line at 14 s and sound at 60 s: on a call until 60 s + the window.
+    expect(pressTarget(lines, at(60) + ON_CALL_WINDOW_MS - 1, true, () => true, at(60))).toBe(
+      'them',
+    );
+    expect(pressTarget(lines, at(60) + ON_CALL_WINDOW_MS, true, () => true, at(60))).toBe('you');
+    // Sound older than the line changes nothing.
+    expect(pressTarget(lines, at(20), true, () => true, at(5))).toBe('them');
+  });
+
+  it('never makes a call out of their sound when there is no other-side source', () => {
+    expect(pressTarget([], at(10), false, () => true, at(9))).toBe('you');
   });
 });

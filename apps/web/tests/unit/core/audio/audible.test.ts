@@ -2,7 +2,7 @@
  * Tests for apps/web/src/core/audio/audible.ts (ADR-0144): a channel's memory of when its meter had sound, as
  * stretches of time: readings above the threshold make stretches (close ones join), questions about a moment
  * allow AUDIBLE_SLACK_MS either side, old stretches are forgotten, and with no reading at all nothing is known
- * (so every question answers "yes"). Meter levels only.
+ * (so every question answers "yes"). ADR-0146: the end of the newest sentence-long stretch. Meter levels only.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,6 +11,7 @@ import {
   AudibleTimeline,
   MIC_SOUND_LEVEL,
   THEM_AUDIBLE_LEVEL,
+  THEM_SPEECH_MIN_MS,
 } from '@/core/audio/audible';
 
 /** A clock: second s, as Unix ms. */
@@ -69,5 +70,24 @@ describe('AudibleTimeline (ADR-0144)', () => {
     timeline.level(0, at(1) + AUDIBLE_KEEP_MS + 1);
     expect(timeline.during(at(0), at(1))).toBe(false);
     expect(timeline.lastSoundAt()).toBeNull();
+  });
+});
+
+describe('AudibleTimeline.lastLongSoundAt (ADR-0146)', () => {
+  it('finds the end of the newest stretch that lasts a sentence, past shorter sounds after it', () => {
+    const timeline = new AudibleTimeline(THEM_AUDIBLE_LEVEL);
+    feed(timeline, 0.3, 10, 14); // A 4 s sentence.
+    feed(timeline, 0, 14.05, 20);
+    feed(timeline, 0.3, 20, 20.5); // A 0.5 s click.
+    feed(timeline, 0, 20.55, 25);
+    expect(timeline.lastLongSoundAt(THEM_SPEECH_MIN_MS)).toBe(at(14));
+  });
+
+  it('is null with only short sounds, with silence, or before any reading', () => {
+    const timeline = new AudibleTimeline(THEM_AUDIBLE_LEVEL);
+    expect(timeline.lastLongSoundAt(THEM_SPEECH_MIN_MS)).toBeNull();
+    feed(timeline, 0, 0, 5);
+    feed(timeline, 0.3, 5, 5.5);
+    expect(timeline.lastLongSoundAt(THEM_SPEECH_MIN_MS)).toBeNull();
   });
 });

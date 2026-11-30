@@ -9,11 +9,13 @@
  *          2. Did the microphone hear sound a moment ago? A press made right after a short phrase can come before
  *             Nova-3 has sent any word of it; the press then waits for the words instead of saying nothing was
  *             said.
+ *          ADR-0146: 3. When did the other side last speak by their meter alone (lastLongSoundAt)? Their transcript can
+ *             fall behind or drop lines while their sound keeps coming; the press then still answers them.
  *          Uses meter levels only (0…1, levels.ts), never audio or words.
  * Used by: src/features/live/LivePage.tsx (fed from each meter update), src/core/answer/ownQuestion.ts (via the
  *          ChannelHearing it is given), src/features/live/useLiveAnswers.ts, src/features/live/usePressTarget.ts
  * Depends on: nothing (pure)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0144
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0144, ADR-0146
  */
 
 /**
@@ -31,6 +33,12 @@ export const THEM_AUDIBLE_LEVEL = 0;
  * about -55 dBFS: silence.ts SILENT_LEVEL).
  */
 export const MIC_SOUND_LEVEL = 0.1;
+
+/**
+ * ADR-0146: on the other side's meter (the THEM_AUDIBLE_LEVEL timeline), a stretch of sound counts as them speaking
+ * only when it lasts at least this long, ms: a sentence does; a notification sound or a click does not.
+ */
+export const THEM_SPEECH_MIN_MS = 1_500;
 
 /**
  * ADR-0144: how far around a line its sound may be, ms. A line's times are Deepgram's word times on the capture
@@ -113,6 +121,22 @@ export class AudibleTimeline {
   lastSoundAt(): number | null {
     return this.stretches.at(-1)?.to ?? null;
   }
+
+  /**
+   * ADR-0146: when the newest stretch of sound lasting at least minMs ended (stretches join across gaps under
+   * JOIN_GAP_MS, so a sentence with short pauses is one stretch).
+   *
+   * @param minMs The shortest stretch that counts, ms.
+   * @returns Its end (Unix ms), or null when there is none in the last AUDIBLE_KEEP_MS.
+   * Called from: LivePage.tsx (ChannelHearing.themSpeechAt); tests
+   */
+  lastLongSoundAt(minMs: number): number | null {
+    for (let i = this.stretches.length - 1; i >= 0; i -= 1) {
+      const stretch = this.stretches[i]!;
+      if (stretch.to - stretch.from >= minMs) return stretch.to;
+    }
+    return null;
+  }
 }
 
 /**
@@ -127,4 +151,9 @@ export interface ChannelHearing {
   themAudible: (from: number, to: number) => boolean;
   /** When the microphone's meter last had sound (Unix ms), or null. */
   micSoundAt: () => number | null;
+  /**
+   * ADR-0146: when the other side last spoke by their meter alone: the end of their newest stretch of sound lasting
+   * THEM_SPEECH_MIN_MS (Unix ms), or null. Optional: without it (tests, the harness) only their lines count.
+   */
+  themSpeechAt?: () => number | null;
 }
