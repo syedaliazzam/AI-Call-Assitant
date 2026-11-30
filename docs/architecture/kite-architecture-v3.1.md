@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.77.0"
+version: "4.78.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-01"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.77.0, **Current**: the only document to build from |
+| Version | 4.78.0, **Current**: the only document to build from |
+| Changes in 4.78.0 | **A press is updated only when the other person really went on** (ADR-0147; web only, no prompt or server change; amends ADR-0132). §6.1: the one in-place update of a press now needs their newest words to end at least 600 ms after the press (`PRESS_WENT_ON_MS`, checked once their turn is over). Words that only finished the question already pressed on (said before the press, transcribed about a second after it) no longer give the card a second answer about 3 s later. |
 | Changes in 4.77.0 | **The Answer key follows the other side's audio** (ADR-0146; web only, no prompt or server change; amends ADR-0123 §1 on top of ADR-0144). §6.1: Ctrl+Enter answers the other person while either a line of theirs with sound around it (ADR-0144) or a stretch of their sound lasting at least 1.5 s (`AudibleTimeline.lastLongSoundAt()` on ADR-0144's "Them" timeline) came within the last 2 minutes, so a transcript that fell behind or dropped lines while they spoke no longer turns the key to the user's own words. The bar-2 hint follows the same rule. |
 | Changes in 4.76.0 | **Readable call diagnostics** (ADR-0145; web only, no prompt or server change). §11: every call keeps the light trace (presses and their decisions, the keys that reached the call and from where, keys another app holds, sockets, failovers, gaps, notices, device changes, page visibility, and a per-minute summary of each channel's seconds with sound and final lines); the heavy per-second kinds stay behind "Timing trace". The running call's log is saved every 30 s, when the page is hidden and at pagehide; the overlay's ⋮ menu has **Download call log** (the same file as Settings, version 3), so desktop users can send it. Ids, codes, counts and times only. |
 | Changes in 4.75.0 | **The personal voice assistant listens to the audio** (ADR-0144; web only, no prompt or server change; amends ADR-0123 §1 and §3). §6.1: a "Them" line counts for who Ctrl+Enter answers only with sound on the other side's meter around it (above -60 dBFS, `core/audio/audible.ts`), so words Deepgram Flux writes for a silent source no longer make a solo session look like a call, and an "[audio gap]" marker (a failover) never counts as their speech; a press for the user's own words that finds none new while the microphone had sound in the last 2 s waits for them, at most 3 s, instead of saying nothing was said; and a first "nothing to answer" reply (type none, no text) to the user's own question is asked again once, silently (ADR-0112), instead of dropping the card. |

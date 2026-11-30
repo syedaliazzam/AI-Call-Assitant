@@ -825,6 +825,9 @@ test('f) Batch D, auto-answer off: no re-ask of a finished press, a press always
   await call.turn('them', 'TELL ME ABOUT THE TIME YOU', { grey: true });
   await page.keyboard.press('Control+Enter');
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(1);
+  // ADR-0147: they say the rest after the press (a line's end is when turn() sends it), so its words end well
+  // after the press: they went on, and the card is asked again.
+  await pause(1_000);
   await call.turn('them', 'TELL ME ABOUT THE TIME YOU LED A MIGRATION.', { endOfTurn: true });
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(2);
   expect(since()[1]).toContain('LED A MIGRATION');

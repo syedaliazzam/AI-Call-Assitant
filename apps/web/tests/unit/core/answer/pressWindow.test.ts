@@ -14,6 +14,7 @@ import {
   chooseNewest,
   PRESS_UPDATE_MAX_MS,
   pressUpdateDue,
+  PRESS_WENT_ON_MS,
   pressWindow,
   type PressWatch,
 } from '@/core/answer/newestQuestion';
@@ -187,5 +188,50 @@ describe('pressUpdateDue (ADR-0132)', () => {
       kind: 'stop',
       reason: 'expired',
     });
+  });
+});
+
+describe('pressUpdateDue: only when they went on (ADR-0147)', () => {
+  /**
+   * A press 0.5 s after a question ended at 14 s, while its last word was still grey: the press sent
+   * "What is your notice" (4 words) and the final brought "period?" a second later.
+   */
+  const watch: PressWatch = {
+    answerId: 'card-2',
+    pressedAt: at(14.5),
+    from: at(0),
+    themWords: 4,
+    themEnd: at(13.6),
+  };
+
+  it('does not ask again when the final only finished the question pressed on', () => {
+    const finished = [
+      { ...line('t1', 'them', 'What is your notice period?', 12, 14), engineTurnEnd: true },
+    ];
+    expect(pressUpdateDue(watch, finished, at(15.5))).toEqual({ kind: 'stop', reason: 'finished' });
+  });
+
+  it('still asks again when they kept talking past the press', () => {
+    const wentOn = [
+      {
+        ...line('t1', 'them', 'What is your notice period, and when could you start?', 12, 16.5),
+        engineTurnEnd: true,
+      },
+    ];
+    expect(pressUpdateDue(watch, wentOn, at(17)).kind).toBe('update');
+    // Words ending just past the press (under PRESS_WENT_ON_MS) are still the same question.
+    const justAfter = [
+      {
+        ...line(
+          't1',
+          'them',
+          'What is your notice period?',
+          12,
+          14.5 + PRESS_WENT_ON_MS / 1_000 - 0.1,
+        ),
+        engineTurnEnd: true,
+      },
+    ];
+    expect(pressUpdateDue(watch, justAfter, at(16)).kind).toBe('stop');
   });
 });
