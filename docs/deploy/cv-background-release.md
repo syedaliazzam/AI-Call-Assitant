@@ -9,3 +9,10 @@ ADR-0140; architecture 4.73.0. Web only: the desktop apps load the new site with
 ## After the deploy
 
 - Production end-to-end with a disposable test account, deleted afterwards: `tests/e2e-prod/cv-background.spec.ts` (one typed own-experience question on an invented interview session whose instructions hold the user's story; the answer must tell that story), and the sign-in suite (`domain.spec.ts`).
+
+### Result (30 Nov 2026)
+
+- Deployed: `https://kite-call-assistant-kzonzhktr-paramount-intelligence.vercel.app` (`dpl_2ERYFTicE72hgDqJAnEzu27iMK6U`, `main` @ `4f0c183`). The first deploy command's output was cut off; it also made a production deployment (`emv0lxn9p`, the same commit), replaced two minutes later.
+- `cv-background.spec.ts` on production, with a fresh disposable account: **before the deploy 0 of 2** told the story (an "I would…" approach both times); **after, 3 of 3** (past tense, the 9 s → 2 s result, no approach). 5 Claude requests in all.
+- `domain.spec.ts`: 6 passed, 1 skipped (the admin-page test, which needs a disposable admin account).
+- The account was deleted afterwards (`delete-test-accounts --prod`: 1 user row).
