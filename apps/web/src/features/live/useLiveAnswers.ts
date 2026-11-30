@@ -55,7 +55,14 @@ import { warmGroup, warmSession } from '@/core/answer/warm';
 import { answerFailureText, OFFLINE_TEXT, type AnswerProblem } from '@/core/answer/unavailable';
 import { finishedReplyAction } from '@/core/answer/finishedReply';
 import { choosePress } from '@/core/answer/pressQuestion';
-import { chooseOwnQuestion, OWN_WAIT_MS, pressTarget } from '@/core/answer/ownQuestion';
+import {
+  chooseOwnQuestion,
+  mayStillBeTranscribing,
+  OWN_FIRST_WORDS_MS,
+  OWN_WAIT_MS,
+  pressTarget,
+} from '@/core/answer/ownQuestion';
+import type { ChannelHearing } from '@/core/audio/audible';
 import {
   chooseNewest,
   FINISHING_NOTICE_AFTER_MS,
@@ -449,6 +456,12 @@ export interface LiveAnswersInput {
    * (core/answer/ownQuestion.ts pressTarget()). Default true.
    */
   themConnected?: boolean;
+  /**
+   * ADR-0144: what the call's meters heard (core/audio/audible.ts): the other side's words count for who
+   * Ctrl+Enter answers only with sound around them, and a press for the user's own words made right after they
+   * spoke waits for the words. Absent: both rules work as before ADR-0144.
+   */
+  hearing?: ChannelHearing;
 }
 
 /** What useLiveAnswers() returns. */
@@ -746,6 +759,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   } | null>(null);
   // ADR-0123: whether the call has an other-side source (read when a key is pressed).
   const themConnectedRef = useRef(input.themConnected ?? true);
+  // ADR-0144: what the call's meters heard (read when a key is pressed).
+  const hearingRef = useRef(input.hearing);
   // ADR-0101: when the answer's prompt cache was last warmed for a voice question (Unix ms).
   const lastPrewarmRef = useRef(0);
   // Batch C (P1-1): an answer's finishing work (save, history) when it finished while still held, by id;
@@ -804,6 +819,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     chatTargetRef.current = input.chatTarget ?? 'auto';
     warmInputRef.current = { session, documents, lessons };
     themConnectedRef.current = input.themConnected ?? true;
+    hearingRef.current = input.hearing;
   });
 
   // A new call: a new conversation; End (unmount) stops any answer still streaming.
@@ -2417,6 +2433,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
    * own question (mode 'chat', exactly as a typed or voice question is sent: no new prompt). When the newest one
    * is still grey it waits for it to finish, at most OWN_WAIT_MS ("Finishing the question…" after 150 ms; a
    * second press answers at once). A question answered already shows its card again. Only ever on a key press.
+   * ADR-0144: when there are no new words yet but the microphone heard sound just before the press
+   * (mayStillBeTranscribing()), the words are on their way: it waits for them, at most OWN_FIRST_WORDS_MS, before
+   * saying there is nothing to answer (or showing the earlier card).
    *
    * @param trigger 'own-question' (Ctrl+Enter on your own) or 'own-question-key' (Ctrl+Shift+Space).
    */
@@ -2433,6 +2452,13 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         return;
       }
       const resolve = (id: string) => transcript.resolveId(id);
+      // ADR-0144: the microphone heard sound just before the press, so the user has most likely just said
+      // something that is not transcribed yet (Nova-3 sends a short phrase only with its final, 0.7–0.9 s later).
+      const pressedAt = Date.now();
+      const wordsComing = mayStillBeTranscribing(
+        hearingRef.current?.micSoundAt() ?? null,
+        pressedAt,
+      );
       /**
        * Decides on the lines as they are now.
        *
@@ -2449,8 +2475,14 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         }
         const choice = chooseOwnQuestion({ lines, answeredUntil: ownAnsweredUntilRef.current });
         if (choice.kind === 'answer' && choice.grey && !final) return false;
-        // Ids and the decision only (never the words).
-        callTimings.noteTrace('press-decision', { decision: `own-${choice.kind}`, trigger });
+        // ADR-0144: nothing new yet, but the user was just heard: wait for their words.
+        if (choice.kind !== 'answer' && wordsComing && !final) return false;
+        // Ids, the decision and how long it waited only (never the words).
+        callTimings.noteTrace('press-decision', {
+          decision: `own-${choice.kind}`,
+          trigger,
+          waitedMs: Date.now() - pressedAt,
+        });
         if (choice.kind === 'none') {
           setNotice(NO_OWN_QUESTION_NOTICE);
           return true;
@@ -2471,7 +2503,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       };
       if (decide(false)) return;
       // The user's last words are still grey: wait for them to finish (each transcript change), at most
-      // OWN_WAIT_MS, then send what there is.
+      // OWN_WAIT_MS, then send what there is. ADR-0144: or they are not shown yet (the microphone just heard
+      // sound): wait for them, at most OWN_FIRST_WORDS_MS from the press.
       let done = false;
       const end = () => {
         done = true;
@@ -2488,7 +2521,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       const noticeTimer = setTimeout(() => {
         if (!done) setNotice(FINISHING_NOTICE);
       }, FINISHING_NOTICE_AFTER_MS);
-      const limit = setTimeout(() => finish(true), OWN_WAIT_MS);
+      const limit = setTimeout(() => finish(true), wordsComing ? OWN_FIRST_WORDS_MS : OWN_WAIT_MS);
       const stopListening = transcript.subscribe(() => finish(false));
       ownWaitRef.current = {
         force: () => finish(true),
@@ -2536,7 +2569,14 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       (trigger?: AnswerTrigger) => {
         // ADR-0123: on your own (the other side quiet for ON_CALL_WINDOW_MS, or no other side), the user's own
         // newest question; on a call only the other person's, exactly as before.
-        if (pressTarget(transcript.lines(), Date.now(), themConnectedRef.current) === 'you') {
+        // ADR-0144: the other side's words count only with sound around them.
+        const target = pressTarget(
+          transcript.lines(),
+          Date.now(),
+          themConnectedRef.current,
+          hearingRef.current?.themAudible,
+        );
+        if (target === 'you') {
           ownQuestion('own-question');
           return;
         }

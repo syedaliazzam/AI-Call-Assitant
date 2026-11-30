@@ -85,6 +85,7 @@ import type { CallDictation } from './useCallDictation';
 import { openDashboard } from '@/features/sync/dashboardLink';
 import { useLiveAnswers, type AnswerStore } from './useLiveAnswers';
 import { usePressTarget } from './usePressTarget';
+import type { ChannelHearing } from '@/core/audio/audible';
 import type { CallRecording } from './useCallRecording';
 import type { CallNotice } from '@/core/live/callNotice';
 
@@ -142,6 +143,11 @@ export interface LiveAnswersProps {
   slimTopBar?: boolean;
   /** v1.1.0: the audio levels, for the overlay's level bars. */
   levels?: CompactLevels;
+  /**
+   * ADR-0144: what the call's meters heard (core/audio/audible.ts), for who Ctrl+Enter answers and for a press
+   * made right after the user spoke. Absent: the rules work as before.
+   */
+  hearing?: ChannelHearing;
   /** v1.1.0: lines that started before this time are off the overlay too (Unix ms; 0: none). */
   transcriptClearedAt?: number;
   /** v1.1.0: clears the words on screen (the overlay's Clear). */
@@ -340,6 +346,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
     ...(props.voiceNames ? { voiceNames: props.voiceNames } : {}),
     // ADR-0123: with no other-side source, Ctrl+Enter answers the user's own questions.
     themConnected: props.audio?.them ?? true,
+    // ADR-0144: the meters, for who Ctrl+Enter answers and for a press made right after the user spoke.
+    ...(props.hearing ? { hearing: props.hearing } : {}),
     chatTarget,
     session,
     documents: props.documents,
@@ -453,7 +461,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
   // ADR-0101: where the voice shortcut works (browser only; the platform says).
   const [voiceHint] = useState(() => getPlatform().voiceShortcutHint());
   // ADR-0123: who Ctrl+Enter answers right now, for the hint on bar 2 (the press reads the same rule).
-  const target = usePressTarget(lines, audioThem);
+  const target = usePressTarget(lines, audioThem, props.hearing?.themAudible);
   const compactState = useMemo<CompactState>(() => {
     const parts = entry ? splitAnswer(entry.text) : null;
     const answeredIds = answeredGroupIds(
