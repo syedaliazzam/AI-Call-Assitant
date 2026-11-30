@@ -14,6 +14,7 @@
  */
 import 'server-only';
 import {
+  answerTypeOf,
   createQuestionLineFilter,
   isTemplateQuestion,
   leadingTemplateLine,
@@ -56,10 +57,101 @@ export interface AnswerMetaOptions<R> {
    * Without it (the Ask AI page), the template line is dropped and the real line looked for after it.
    */
   stopOnTemplate?: () => R;
+  /**
+   * ADR-0143, live answers: instead of stopping on a copied template, read the reply's start tolerantly.
+   * Every hidden-looking line before the answer is taken out (a copied template, the question line written
+   * first, a cross of the two such as "[[question|When is it due?|call|docs]]", whose question and label are
+   * kept), and so are lines of reasoning about the format ("Wait, the required format says…", "Hidden line:
+   * …"). The answer is shown whenever any text is left; only a reply with no answer text at all ends empty, and
+   * the page then asks again once (ADR-0112). The prompt is unchanged.
+   */
+  tolerant?: boolean;
 }
 
 /** A complete hidden question line at the very start of the text, with the line break after it. */
 const LEADING_QUESTION_LINE = /^\[\[\s*question\s*\|([^[\]\n]*)\]\][ \t]*(?:\n|$)/i;
+
+/** ADR-0143: a complete hidden question tag at the very start of the text, whatever follows it on the line. */
+const LEADING_QUESTION_TAG = /^\[\[\s*question\s*\|([^[\]\n]*)\]\][ \t]*\n?/i;
+
+/**
+ * ADR-0143: a line of reasoning about the reply's format, which the model sometimes writes before the answer
+ * after getting its hidden lines mixed up (measured: "Wait, the required format says start with hidden type
+ * line. Let me produce:", "Hmm, I need to write the hidden type line exactly: …", "Hidden line: the app shows
+ * the answer…", "— mapping: type=sales, for=call", "line: type sales, for call, source docs.", "Actually, this is a
+ * question for the call…", "Per the app reminder…"). Only the format's own words count, so an answer's first line
+ * is never taken for one.
+ */
+const FORMAT_TALK =
+  /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\|/i;
+
+/**
+ * ADR-0143: how a line of reasoning about the format opens (measured: "— mapping: …", "line: type sales…",
+ * "Actually, this is a question for the call…", "Hmm, wait…", "Per the app reminder…", "The question is about
+ * … Per the app reminder"). An answer line seldom opens this way, so only such a line is held to its end.
+ */
+const REASONING_OPENERS: readonly string[] = [
+  '—',
+  '-- ',
+  'line:',
+  'actually',
+  'hmm',
+  'wait',
+  'per the',
+  'the question is',
+  'okay,',
+  'ok,',
+  'so the',
+  'note to self',
+];
+
+/**
+ * ADR-0143: whether text after the label opens like reasoning about the format.
+ *
+ * @param text The text so far (white space at the start removed).
+ * @returns 'yes', 'maybe' (too short to tell yet) or 'no'.
+ * Called from: withAnswerMeta() (tolerant)
+ */
+function reasoningOpener(text: string): 'yes' | 'maybe' | 'no' {
+  const start = text.toLowerCase();
+  if (REASONING_OPENERS.some((opener) => start.startsWith(opener))) return 'yes';
+  return REASONING_OPENERS.some((opener) => opener.startsWith(start)) ? 'maybe' : 'no';
+}
+
+/** ADR-0143: the most text taken out before the answer, in characters (then the rest is shown as it is). */
+const MAX_DROPPED_CHARS = 1_200;
+
+/** ADR-0143: the words that name a hidden line's slots instead of filling them. */
+const SLOT_WORDS: ReadonlySet<string> = new Set(['type', 'for', 'source', 'question', '…', '...']);
+
+/**
+ * ADR-0143: reads a hidden question line that also holds other values ("[[question|When is it due?|call|docs]]",
+ * "[[question|for|source]]"): its question, when the first value is one, and a label from the other values,
+ * when they name a reader or a source.
+ *
+ * @param values The line's values after "question", trimmed.
+ * @returns The question (or null) and the label (or null).
+ * Called from: withAnswerMeta() (tolerant)
+ */
+export function mergedQuestionLine(values: readonly string[]): {
+  question: string | null;
+  meta: AnswerMeta | null;
+} {
+  const [first = '', ...rest] = values;
+  const question =
+    first !== '' && !SLOT_WORDS.has(first.toLowerCase()) && !isTemplateQuestion(first)
+      ? first.replace(/\s+/g, ' ')
+      : null;
+  const words = rest.map((value) => value.toLowerCase()).filter((value) => !SLOT_WORDS.has(value));
+  const named = words.some((value) =>
+    ['call', 'kite', 'docs', 'general', 'example'].includes(value),
+  );
+  if (!named) return { question, meta: null };
+  // The type is the first value when it is one; otherwise the label has no type ("other").
+  const typed = words[0] && answerTypeOf(words[0]) !== 'other' ? words : ['other', ...words];
+  const split = splitMetaLine(`[[${typed.join('|')}]]`);
+  return { question, meta: split.state === 'found' ? split.meta : null };
+}
 
 /** What leadingText() decides about text that did not open with the hidden first line. */
 type LeadingDecision =
@@ -176,6 +268,9 @@ export async function* withAnswerMeta<R>(
   };
   // ADR-0112: set when the leading text held a copied template and the reply is to stop.
   let templated = false;
+  // ADR-0143 (tolerant): how much was taken out before the answer, and whether a label was already sent.
+  let dropped = 0;
+  let sawMeta = false;
   // try/finally: when the browser disconnects, the wrapped reply must stop too, or Claude keeps
   // writing (and billing) an answer nobody reads.
   /**
@@ -188,6 +283,44 @@ export async function* withAnswerMeta<R>(
     const items: ReplyItem[] = [];
     for (;;) {
       held = held.trimStart();
+      if (options.tolerant && dropped < MAX_DROPPED_CHARS) {
+        // ADR-0143: a question tag written first (alone, with other values, or with chatter after it on the same
+        // line): its question and any label are kept, the tag goes, and what follows is read like any other start.
+        const merged = LEADING_QUESTION_TAG.exec(held);
+        if (merged) {
+          const read = mergedQuestionLine(merged[1]!.split('|').map((value) => value.trim()));
+          if (read.question) items.push({ question: read.question });
+          if (read.meta && !sawMeta) {
+            sawMeta = true;
+            items.push({ meta: read.meta });
+          }
+          dropped += merged[0].length;
+          held = held.slice(merged[0].length);
+          if (stats) stats.droppedLeadingText = true;
+          continue;
+        }
+        // ADR-0143: a line of reasoning about the format before the answer goes too.
+        const lineBreak = held.indexOf('\n');
+        const firstLine = lineBreak === -1 ? held : held.slice(0, lineBreak);
+        const complete = lineBreak !== -1 || ended;
+        if (!held.startsWith('[')) {
+          if (complete && FORMAT_TALK.test(firstLine)) {
+            dropped += firstLine.length;
+            held = lineBreak === -1 ? '' : held.slice(lineBreak + 1);
+            if (stats) stats.droppedLeadingText = true;
+            continue;
+          }
+          if (sawMeta) {
+            // After the label, words go out at once unless the line opens like reasoning; such a line is held
+            // until it ends (at most MAX_LEADING_CHARS), so the check above can drop it.
+            const opener = reasoningOpener(held);
+            if (opener === 'no' || complete || held.length > MAX_LEADING_CHARS) {
+              return { items, looking: false };
+            }
+            return { items, looking: true };
+          }
+        }
+      }
       const template = leadingTemplateLine(held);
       if (template) {
         // ADR-0112: live answers stop here (the browser asks again); nothing of this reply is shown.
@@ -201,6 +334,17 @@ export async function* withAnswerMeta<R>(
         continue;
       }
       const split = splitMetaLine(held);
+      if (split.state === 'found' && options.tolerant) {
+        // ADR-0143: a label read from a crossed question line comes first; a later line is only taken out, and
+        // so is a copied "[[type|…]]" that is not a whole line of its own. Then keep reading: format chatter
+        // can follow the label.
+        if (!sawMeta && !/^\[\[\s*type\s*\|/i.test(held)) {
+          items.push({ meta: split.meta });
+          sawMeta = true;
+        }
+        held = split.rest;
+        continue;
+      }
       if (split.state === 'found') {
         items.push({ meta: split.meta });
         held = split.rest;

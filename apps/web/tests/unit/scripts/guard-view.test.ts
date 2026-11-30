@@ -1,7 +1,8 @@
 /**
  * Tests guardCheck() and pipeReply() in apps/web/scripts/lib/guard-view.ts (ADR-0112, the evaluation's
- * --guard check): what the user sees for a raw reply after the live route's template stop and the page's
- * silent retry. The second request is a mock here; no Claude call is made.
+ * --guard check): what the user sees for a raw reply after the live route's tolerant reader (ADR-0143: hidden
+ * lines out of order and copied templates are taken out, the answer shown) and the page's silent retry. The
+ * second request is a mock here; no Claude call is made.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { guardCheck, pipeReply } from '../../../scripts/lib/guard-view';
@@ -18,9 +19,13 @@ describe('pipeReply', () => {
     expect(piped.templated).toBe(false);
   });
 
-  it('stops a templated reply with nothing shown', async () => {
+  it('takes a copied template out and shows the answer after the real line (ADR-0143)', async () => {
     const piped = await pipeReply('[[type|for|source]]\nHmm.\n[[sales|call|docs]]\nAnswer.');
-    expect(piped).toMatchObject({ text: '', meta: null, templated: true });
+    expect(piped).toMatchObject({
+      text: 'Answer.',
+      meta: { type: 'sales', target: 'call', source: 'docs' },
+      templated: false,
+    });
   });
 });
 
@@ -32,11 +37,11 @@ describe('guardCheck', () => {
     expect(again).not.toHaveBeenCalled();
   });
 
-  it('asks again after a templated first line, and shows the retry when it answers', async () => {
+  it('shows the answer after a templated first line, with no second request (ADR-0143)', async () => {
     const again = vi.fn(async () => GOOD);
     const check = await guardCheck('[[type|for|source]]\nThe notice is 30 days.', again);
-    expect(again).toHaveBeenCalledTimes(1);
-    expect(check).toMatchObject({ firstTemplated: true, retried: true, outcome: 'card' });
+    expect(again).not.toHaveBeenCalled();
+    expect(check).toMatchObject({ firstTemplated: false, retried: false, outcome: 'card' });
   });
 
   it('asks again after an empty reply, and shows the notice when the retry is empty too', async () => {

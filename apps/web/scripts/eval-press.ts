@@ -344,7 +344,8 @@ async function seen(raw: string): Promise<{ text: string; question: string | und
   }
   const stats: ContractStats = { missingMeta: false, missingQuestion: false, strippedTags: 0 };
   const items = withContractFallback<null>(
-    withAnswerMeta<null>(source(), stats, { stopOnTemplate: () => null }),
+    // ADR-0143: the route's tolerant reader.
+    withAnswerMeta<null>(source(), stats, { tolerant: true }),
     { type: 'other', target: 'call', source: 'general' },
     stats,
   );
