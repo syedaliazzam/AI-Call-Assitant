@@ -67,7 +67,10 @@ export type ThemAudible = (from: number, to: number) => boolean;
 
 /**
  * When the other side last spoke: the end of their newest line with words (capture clock, Unix ms). ADR-0144: a
- * line with no sound on their channel around it does not count (the speech engine wrote it from silence).
+ * line with no sound on their channel around it does not count (the speech engine wrote it from silence), nor
+ * does an "[audio gap]" marker (ADR-0076 rule 8: their audio was lost when their socket failed over; nobody
+ * spoke). The other person's press (useLiveAnswers.ts decideNewest) already left markers out; this rule counted
+ * them, so one failover on a solo session made Ctrl+Enter answer "them" for two minutes (found 30 Nov 2026).
  *
  * @param lines      The call's lines (Transcript.lines()).
  * @param themAudible ADR-0144: whether their meter had sound then; absent, every line counts.
@@ -81,6 +84,7 @@ export function lastThemSpeech(
   const last = lines.findLast(
     (line) =>
       line.speaker === 'them' &&
+      line.gap !== true &&
       line.text.trim() !== '' &&
       (themAudible === undefined || themAudible(line.tStart, line.tEnd)),
   );
