@@ -1559,6 +1559,15 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           // Not a screenshot's: the same words go with a different screen each time.
           // ADR-0107: a screenshot is never "garbled" or "none": its card must stay (removing it showed the
           // previous screenshot's answer in its place). Such a reply is shown as an unreadable screen.
+          // ADR-0144: the user's own question (typed, spoken, or a voice question: mode 'chat') always asks the
+          // assistant something, so a first reply saying "nothing to answer" is not taken. It stays unlabelled,
+          // and with no answer text it is asked again once, silently, as an empty reply is (ADR-0112). Measured
+          // on production 30 Nov 2026: the fast model labelled "Tell me a fun fact about octopuses." none, with no
+          // text, in 3 of 8 runs. A second "none" is dropped as before.
+          if (mode === 'chat' && received.type === 'none' && options.emptyRetry !== true) {
+            callTimings.noteTrace('own-none', { answerId: entry.id });
+            return;
+          }
           const type =
             mode === 'screenshot' && isNoAnswer(received.type)
               ? 'unreadable'
