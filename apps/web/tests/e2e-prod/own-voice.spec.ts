@@ -13,7 +13,8 @@
  * Run: KITE_VOICE_WAV=<track.wav> KITE_VOICE_SCHEDULE=<schedule.json> [KITE_VOICE_LABEL=before] [KITE_VOICE_THEM=hiss]
  *      pnpm --filter web exec playwright test -c tests/e2e-prod/playwright.config.ts own-voice.spec.ts
  * The shared tab plays digital silence (a computer playing nothing, as the desktop app hears it), or with
- * KITE_VOICE_THEM=hiss a faint hiss, which Chrome's auto gain lifts to speech level (see voiceTrack.ts quietWav()).
+ * KITE_VOICE_THEM=hiss a faint hiss. In headless Chromium the captured tab carries some sound either way (see
+ * voiceTrack.ts quietWav()), so Flux sometimes writes "Them" words and a run then answers the other side, by design.
  * The schedule has questions [{ q, words, start, end, key?, after? }] (s, in the track; key 'enter' (default) or
  * 'space' for Ctrl+Shift+Space; after = seconds after the line's end to press, default 0.3).
  */

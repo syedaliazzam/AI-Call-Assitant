@@ -13,8 +13,8 @@ import type { Request } from '@playwright/test';
 /**
  * One second of near-silence (a faint hiss, so the tab really plays audio) as a WAV, base64. ADR-0144: with
  * amplitude 0 it is digital silence, as a computer playing nothing sounds through the desktop app (whose loopback has
- * no gain control). Chrome turns auto gain on for a shared tab, which lifts the hiss to speech level (measured 30 Nov
- * 2026: -50 dBFS average, -22 dBFS peaks), and Deepgram Flux sometimes writes words for it.
+ * no gain control). Note: in headless Chromium the captured tab is not silent whatever it plays (measured 30 Nov 2026:
+ * about -48 dBFS average, -22 dBFS peaks, even for digital zeros), and Deepgram Flux sometimes writes words for it.
  *
  * @param amplitude The hiss's peak-to-peak size in 16-bit steps (default 20; 0 for silence).
  * @returns The base64 WAV.

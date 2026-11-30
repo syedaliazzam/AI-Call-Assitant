@@ -3,8 +3,8 @@
  * Purpose: ADR-0144: remembers when a call channel's meter had sound in the last few minutes, as short stretches
  *          of time, so the press rules can ask two questions about the audio itself:
  *          1. Did the other side ("Them") make any sound around a line of theirs? Deepgram Flux sometimes writes
- *             words for a source that plays nothing at all (measured on production 30 Nov 2026: "Yes, Sarah, you
- *             are there." from a shared tab playing only a -75 dBFS hiss). One such line made Ctrl+Enter treat a
+ *             words for a source with no speech in it (measured on production 30 Nov 2026: "Yes, Sarah, you
+ *             are there." from a shared tab with no one speaking). One such line made Ctrl+Enter treat a
  *             solo session as a call for two minutes (ADR-0123), so the user's own question was not answered.
  *          2. Did the microphone hear sound a moment ago? A press made right after a short phrase can come before
  *             Nova-3 has sent any word of it; the press then waits for the words instead of saying nothing was
@@ -20,7 +20,9 @@
  * ADR-0144: a meter level above this counts as audible for the other side: anything above the meter's floor
  * (levels.ts MIN_DB, -60 dBFS). Deliberately far below the silence warning's level (silence.ts SILENT_LEVEL, 0.1):
  * a teammate's real call had the other side's words under that level (ADR-0082), and real speech is never
- * entirely under -60 dBFS, while the hiss that made Flux write words measured -75 dBFS (level 0).
+ * entirely under -60 dBFS, while a source playing nothing (digital silence, as the desktop app hears a quiet
+ * computer) reads 0. Words written for a source that does have sound (music, a chime, a test signal) still count,
+ * as ADR-0123 counts any sound from the other side.
  */
 export const THEM_AUDIBLE_LEVEL = 0;
 
