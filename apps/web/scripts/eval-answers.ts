@@ -96,7 +96,7 @@ import {
 } from '@kite/shared';
 import { buildClaimCorpus, checkClaims, needsClaimCheck } from '@/core/answer/claimCheck';
 import { findSimilarAnswer } from '@/core/answer/similar';
-import { jsonReply, streamReply } from '@/server/claude';
+import { jsonReply, ReplyRefusedError, streamReply } from '@/server/claude';
 import { getClaudeEnv, getGeminiEnv, getOpenAIEnv } from '@/server/env';
 import { streamGeminiReply } from '@/server/gemini';
 import { streamOpenAIReply } from '@/server/openai';
@@ -846,8 +846,11 @@ async function grade(
     // 20 Nov 2026: a grader reply with no text (NO_JSON) stopped three full runs about a minute in; the same
     // scenarios graded again passed. Ask once more, with the same settings, so one such reply does not lose
     // the whole run; the scenario id is logged (never the answer). Any other error still stops the run.
-    if (!(error instanceof Error) || error.message !== 'NO_JSON') throw error;
-    console.log(`grader: no JSON for ${scenario.id}; asked once more`);
+    // 30 Nov 2026: a grader refusal (ReplyRefusedError, stop reason 'refusal') stopped a full run the same
+    // way, on an invented scenario; it is asked once more too (the app itself never retries a refusal).
+    const refused = error instanceof ReplyRefusedError;
+    if (!refused && (!(error instanceof Error) || error.message !== 'NO_JSON')) throw error;
+    console.log(`grader: ${refused ? 'refused' : 'no JSON'} for ${scenario.id}; asked once more`);
     reply = await ask();
   }
   meter.add(model, reply.usage);

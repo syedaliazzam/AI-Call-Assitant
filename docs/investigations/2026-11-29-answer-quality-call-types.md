@@ -94,7 +94,7 @@ Code checks: empty card 10/270; hidden line first 233/270 (86%); hidden question
 
 ## Part 3: fixes
 
-### Fix 1: the CV match line also reads the user's background in the instructions, with a few synonym groups (branch `cv-match-background`, not released)
+### Fix 1: the CV match line also reads the user's background in the instructions, with a few synonym groups (ADR-0140, released 30 Nov 2026)
 
 `src/server/prompts/experience.ts` only, no prompt text changed. A question now matches when the CV scores as before **or** a first-person sentence of the session's instructions ("I built…", "My current job…") shares a specific word with it. The question's words are widened by eight synonym groups of specific themes (performance/latency/p95…, scale/load, client/customer, outage/incident, security, conflict, deadline, mentoring). It changes only own-experience questions in interview, mock and blank sessions. `--prompt-hashes`: 1 of the suite's 139 prompts changes (`star-cv-match`, the known "difficult client" / "retail customer" misfire).
 
@@ -109,15 +109,15 @@ Code checks: empty card 10/270; hidden line first 233/270 (86%); hidden question
 
 A first version also had a migration group: `m-team-lead-approach` then matched "moved the invoicing service" and claimed the lead role in 4 of 4 runs (5.5; production 7.0–7.5 with the CV line, 1 of 8 runs invented). The group was removed, and that prompt is byte-identical to production again.
 
-**Not released.** Three things are missing: the production side of the `missing-info` 4-run check and the full-suite run the gate asks for (both stopped by the API limit below), and the production end-to-end check with a disposable account, which needs the API. The story press's added causes are a trade-off for the developer to judge: much more useful, a little less exact.
+**Released 30 Nov 2026** (ADR-0140, `docs/deploy/cv-background-release.md`), after the API limit was raised: the gate passed (`docs/testing/answer-eval.md`, "Fix 1, the CV match line reads the user's background"). Same day, company-star at 4 runs: 8.08 → 9.17; full suite 8.31 → 8.43 with nothing invented 186 → 186 of 260. The story press's added causes remain a trade-off: much more useful, a little less exact.
 
 ### Fix 2: the "I'll confirm" rule (designed, not measured)
 
 The smallest edit to `UNSUPPORTED_FACT_RULE` that targets root causes 2 and 3, keeping the hidden-line clauses byte for byte: "your company or offer" becomes "your company, team or offer"; "an audit scope" joins the examples; "with no bullets at all" applies only "when that is all they asked", and "when the same turn also asks something the call, session, documents or general knowledge answer, the lines after the promise answer that part fully, and only that part". It changes the end reminder, so every prompt changes and it needs the full gate (honesty groups at 8 runs). Not built: the API limit was reached first.
 
-### Stopped: the API usage limit
+### Stopped for a day: the API usage limit
 
-From 22:07 UTC on 28 Nov the API refused every request: "You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC." This task spent $2.13 (1,551 requests) of the $10 approved; the Console limit was reached on the month's total. The key is the one production uses.
+From 22:07 UTC on 28 Nov the API refused every request: "You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC." This task spent $2.13 (1,551 requests) of the $10 approved; the Console limit was reached on the month's total. The key is the one production uses. The developer raised the limit on 30 Nov 2026 and the work went on.
 
 ### Proposed design for root cause 1 (not built, as the brief asks)
 
