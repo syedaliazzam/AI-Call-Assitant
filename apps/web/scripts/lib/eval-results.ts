@@ -3,7 +3,7 @@
  * Purpose: Saves every evaluation run's per-scenario scores and grader reasons to a git-ignored
  *          JSON file (apps/web/eval-results/), so a score drop can be diagnosed without paying for
  *          another run. Answers and notes themselves are not saved: the file holds numbers and the
- *          grader's one-sentence reasons only.
+ *          grader's one-sentence reasons only (since 30 Nov 2026, the answers too with --save-text).
  * Used by: scripts/eval-answers.ts, scripts/eval-notes.ts
  * Depends on: node:fs, node:path
  * Architecture: docs/testing/answer-eval.md (results and how to read them)
@@ -56,6 +56,11 @@ export interface ScenarioRunResult {
   discardedFirstTotal?: number;
   /** The grader's sentence on what cost points ("none" when nothing did). */
   reason: string;
+  /**
+   * 30 Nov 2026: the answer's text, only with --save-text (eval-answers.ts), so another grader can be
+   * compared on the same answers later. Scenarios are invented; the file is git-ignored.
+   */
+  text?: string;
   /** The checks made in code on top of the score (ADR-0030), when this evaluation has them. */
   checks?: RunChecks;
 }

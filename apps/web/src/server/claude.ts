@@ -7,7 +7,8 @@
  *          used by the call notes (Day 5) and the evaluations' graders; textReply(), a non-streaming
  *          plain-text reply that survives being cut off, used by the documents summary (ADR-0067,
  *          plain text since ADR-0116); and countInputTokens(), the free token count a measurement
- *          uses (ADR-0067).
+ *          uses (ADR-0067); jsonBatch(), many JSON requests as one Message Batch at half price (the
+ *          evaluations' graders only, 30 Nov 2026).
  * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts
  *          (Day 5); scripts/verify-warm.ts, scripts/verify-answer-cache.ts,
  *          scripts/eval-answers.ts (developer-only)
@@ -317,17 +318,40 @@ export class ReplyRefusedError extends Error {
  *              summary, which is plain text (textReply(), ADR-0116).
  */
 export async function jsonReply(input: JsonReplyInput): Promise<JsonReplyResult> {
-  const message = await getClaude().messages.create(
-    {
-      model: input.model,
-      max_tokens: input.maxTokens,
-      system: typeof input.system === 'string' ? [cachedBlock(input.system)] : input.system,
-      messages: [{ role: 'user', content: input.prompt }],
-      thinking: thinkingFor(input.tier),
-      output_config: { format: { type: 'json_schema', schema: input.schema } },
-    },
-    { timeout: input.timeoutMs ?? CLAUDE_TIMEOUT_MS },
-  );
+  const message = await getClaude().messages.create(jsonParams(input), {
+    timeout: input.timeoutMs ?? CLAUDE_TIMEOUT_MS,
+  });
+  return readJsonMessage(message, input);
+}
+
+/**
+ * The request body of a JSON reply: the same for jsonReply() and for each request of jsonBatch().
+ *
+ * @param input See JsonReplyInput.
+ * @returns The Messages API parameters (not streamed).
+ * Called from: jsonReply(), jsonBatch()
+ */
+function jsonParams(input: JsonReplyInput): Anthropic.MessageCreateParamsNonStreaming {
+  return {
+    model: input.model,
+    max_tokens: input.maxTokens,
+    system: typeof input.system === 'string' ? [cachedBlock(input.system)] : input.system,
+    messages: [{ role: 'user', content: input.prompt }],
+    thinking: thinkingFor(input.tier),
+    output_config: { format: { type: 'json_schema', schema: input.schema } },
+  };
+}
+
+/**
+ * Reads a finished JSON reply: the stop reason first (ADR-0121), then the text.
+ *
+ * @param message The finished message.
+ * @param input   The request's input (keepCutOff).
+ * @returns The parsed value, usage, stop reason and whether it was cut off.
+ * @throws ReplyRefusedError, ReplyCutOffError, Error('NO_JSON'), or a SyntaxError for text that is not JSON.
+ * Called from: jsonReply(), jsonBatch()
+ */
+function readJsonMessage(message: Anthropic.Message, input: JsonReplyInput): JsonReplyResult {
   const usage = toAnswerUsage(message.usage);
   const stopReason = message.stop_reason;
   if (stopReason === 'refusal') throw new ReplyRefusedError();
@@ -339,6 +363,57 @@ export async function jsonReply(input: JsonReplyInput): Promise<JsonReplyResult>
   }
   if (!text) throw new Error('NO_JSON');
   return { value: JSON.parse(text) as unknown, usage, stopReason, cutOff: false };
+}
+
+/** How often jsonBatch() asks whether its batch has finished, in ms. */
+export const BATCH_POLL_MS = 15_000;
+
+/**
+ * 30 Nov 2026 (the cheap evaluation gate): sends many JSON requests as one Message Batch, at half the
+ * price of separate requests, and waits for it to finish (usually minutes; at most 24 hours). For the
+ * evaluations' graders only: nothing a user waits for goes through a batch.
+ *
+ * @param inputs The requests, each as jsonReply() would send it.
+ * @param pollMs How often to check (default BATCH_POLL_MS; tests pass 0).
+ * @returns One result per input, in the inputs' order: the parsed reply, or the Error it ended with
+ *          (refused, cut off, no JSON, errored or expired in the batch).
+ * @throws Anthropic.APIError when the batch cannot be created or read.
+ * Called from: scripts/eval-calltypes.ts (--batch); tests
+ */
+export async function jsonBatch(
+  inputs: readonly JsonReplyInput[],
+  pollMs: number = BATCH_POLL_MS,
+): Promise<(JsonReplyResult | Error)[]> {
+  if (inputs.length === 0) return [];
+  const claude = getClaude();
+  const created = await claude.messages.batches.create({
+    requests: inputs.map((input, index) => ({
+      custom_id: `r${index}`,
+      params: jsonParams(input),
+    })),
+  });
+  let batch = created;
+  while (batch.processing_status !== 'ended') {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    batch = await claude.messages.batches.retrieve(created.id);
+  }
+  const results: (JsonReplyResult | Error)[] = inputs.map(() => new Error('BATCH_MISSING'));
+  // Results come in any order: matched by custom_id, never by position.
+  for await (const entry of await claude.messages.batches.results(created.id)) {
+    const index = Number(entry.custom_id.slice(1));
+    const input = inputs[index];
+    if (!input) continue;
+    if (entry.result.type !== 'succeeded') {
+      results[index] = new Error(`BATCH_${entry.result.type.toUpperCase()}`);
+      continue;
+    }
+    try {
+      results[index] = readJsonMessage(entry.result.message, input);
+    } catch (error) {
+      results[index] = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  return results;
 }
 
 /** Input for textReply(). */

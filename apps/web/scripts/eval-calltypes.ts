@@ -22,6 +22,10 @@
  *          (local only: they print answer text, all of it invented).
  *          `--summaries` writes the documents summaries the page would hold (one fast-model request per level C
  *          session with documents other than a CV), saved next to the scenarios so every run reads the same ones.
+ *          30 Nov 2026, the cheap gate: `--grader=haiku` grades with the fast model instead of the smart one;
+ *          `--batch` sends all grades as one Message Batch (half price); `--regrade=<saved> --label=<new>`
+ *          grades a saved run's answers again (no new answers); `--agree=<a>,<b>` compares two gradings of
+ *          the same answers (the Haiku grader's calibration against saved Sonnet grades).
  * Used by: the developer, by hand (never in CI: it spends from the Claude budget; agree the cost first)
  * Depends on: the checkout's src/core/answer/newestQuestion.ts, src/core/answer/format.ts,
  *             src/core/transcript/stability.ts, src/core/documents/chunks.ts, src/core/stt/sessionHotwords.ts,
@@ -820,51 +824,116 @@ function gradePrompt(scenario: Scenario, level: Level, press: Press, text: strin
 }
 
 /**
- * Grades one answer with the smart model (structured outputs), asking once more when its reply has no JSON.
+ * 30 Nov 2026: which model grades. 'sonnet' (the smart model) is the rubric's own grader, the one every
+ * recorded baseline used; 'haiku' (the fast model) is the cheap gate's grader, used only after
+ * `--agree` has shown how closely it follows the saved Sonnet grades on the same answers.
+ */
+type Grader = 'sonnet' | 'haiku';
+
+/** One answer to grade: where it came from and the card's text. */
+interface GradeJob {
+  /** The scenario. */
+  scenario: Scenario;
+  /** The level. */
+  level: Level;
+  /** The press. */
+  press: Press;
+  /** The card's text. */
+  text: string;
+  /** Where the grade goes. */
+  scored: Scored;
+}
+
+/**
+ * The grader request for one answer (structured outputs).
  *
- * @param scenario The scenario.
- * @param level    The level.
- * @param press    The press.
- * @param text     The card's text.
- * @param meter    The spend meter.
- * @returns The grade.
+ * @param job    The answer.
+ * @param grader Which model grades.
+ * @returns The request, as claude.jsonReply() takes it.
+ * Called from: gradeAll()
+ */
+async function graderInput(
+  job: GradeJob,
+  grader: Grader,
+): Promise<import('../src/server/claude').JsonReplyInput> {
+  const env = await fromCheckout<typeof import('../src/server/env')>('src/server/env.ts');
+  const models = env.getClaudeEnv();
+  return {
+    model: grader === 'haiku' ? models.modelFast : models.modelSmart,
+    tier: grader === 'haiku' ? 'fast' : 'smart',
+    system: GRADER_SYSTEM,
+    prompt: gradePrompt(job.scenario, job.level, job.press, job.text),
+    schema: GRADE_SCHEMA,
+    maxTokens: 700,
+  };
+}
+
+/**
+ * Grades every answer and puts each grade on its row. With `batch`, all of them go as one Message Batch
+ * (half price; minutes of waiting), and any that fail there are asked once more one by one; otherwise six
+ * requests at a time, each asked once more after a reply with no JSON or a refusal.
+ *
+ * @param jobs   The answers.
+ * @param grader Which model grades.
+ * @param batch  True to send them as one Message Batch.
+ * @param meter  The spend meter.
  * Called from: main()
  */
-async function gradeAnswer(
-  scenario: Scenario,
-  level: Level,
-  press: Press,
-  text: string,
+async function gradeAll(
+  jobs: readonly GradeJob[],
+  grader: Grader,
+  batch: boolean,
   meter: SpendMeter,
-): Promise<Grade> {
+): Promise<void> {
   const claude = await fromCheckout<typeof import('../src/server/claude')>('src/server/claude.ts');
-  const env = await fromCheckout<typeof import('../src/server/env')>('src/server/env.ts');
-  const model = env.getClaudeEnv().modelSmart;
-  const prompt = gradePrompt(scenario, level, press, text);
+  const inputs = await Promise.all(jobs.map((job) => graderInput(job, grader)));
   /**
-   * One grader request.
+   * One answer graded on its own, asked once more after a reply with no JSON or a refusal.
    *
-   * @returns The reply.
+   * @param index The answer's index.
    */
-  const ask = () =>
-    claude.jsonReply({
-      model,
-      tier: 'smart',
-      system: GRADER_SYSTEM,
-      prompt,
-      schema: GRADE_SCHEMA,
-      maxTokens: 700,
-    });
-  let reply: Awaited<ReturnType<typeof ask>>;
-  try {
-    reply = await ask();
-  } catch (error) {
-    if (!(error instanceof Error) || error.message !== 'NO_JSON') throw error;
-    console.log(`grader: no JSON for ${scenario.id}/${level}/${press.id}; asked once more`);
-    reply = await ask();
+  const one = async (index: number): Promise<void> => {
+    const input = inputs[index]!;
+    const job = jobs[index]!;
+    let reply;
+    try {
+      reply = await claude.jsonReply(input);
+    } catch (error) {
+      const again =
+        error instanceof claude.ReplyRefusedError ||
+        (error instanceof Error && error.message === 'NO_JSON');
+      if (!again) throw error;
+      console.log(
+        `grader: no grade for ${job.scenario.id}/${job.level}/${job.press.id}; asked once more`,
+      );
+      reply = await claude.jsonReply(input);
+    }
+    meter.add(input.model, reply.usage);
+    job.scored.grade = reply.value as Grade;
+  };
+  if (!batch) {
+    await pool(
+      jobs.map((_, index) => () => one(index)),
+      6,
+    );
+    return;
   }
-  meter.add(model, reply.usage);
-  return reply.value as Grade;
+  console.log(`grading ${jobs.length} answers in one Message Batch (checked every 15 s)…`);
+  const results = await claude.jsonBatch(inputs);
+  const failed: number[] = [];
+  results.forEach((result, index) => {
+    if (result instanceof Error) {
+      failed.push(index);
+      return;
+    }
+    meter.add(inputs[index]!.model, result.usage, true);
+    jobs[index]!.scored.grade = result.value as Grade;
+  });
+  if (failed.length > 0) console.log(`batch: ${failed.length} not graded there; asked one by one`);
+  await pool(
+    failed.map((index) => () => one(index)),
+    6,
+  );
 }
 
 /**
@@ -1032,6 +1101,150 @@ function report(labels: readonly string[], scenarios: readonly Scenario[]): void
 }
 
 /**
+ * Reads a saved run's rows.
+ *
+ * @param label The result label.
+ * @returns The rows, in the order they were saved.
+ * @throws Error when the file is missing.
+ * Called from: regrade(), agreement()
+ */
+function loadRun(label: string): Scored[] {
+  return JSON.parse(readFileSync(path.join(RESULT_DIR, `${label}.json`), 'utf8')) as Scored[];
+}
+
+/**
+ * 30 Nov 2026: grades a saved run's answers again with another grader, without asking Claude for new
+ * answers, and saves the copy under a new label (the same rows in the same order, new grades). Used to
+ * calibrate the Haiku grader against the saved Sonnet grades (no new Sonnet request), and to grade an
+ * ungraded run (`--no-grade`) afterwards in one Message Batch.
+ *
+ * @param from   The saved run.
+ * @param to     The new label.
+ * @param grader Which model grades.
+ * @param batch  True to send the grades as one Message Batch.
+ * @param dry    True to print the estimate only.
+ * Called from: main() (--regrade)
+ */
+async function regrade(
+  from: string,
+  to: string,
+  grader: Grader,
+  batch: boolean,
+  dry: boolean,
+): Promise<void> {
+  const rows = loadRun(from).map((row) => ({ ...row, grade: undefined }) as Scored);
+  const scenarios = new Map(loadScenarios('').map((scenario) => [scenario.id, scenario]));
+  const jobs: GradeJob[] = rows.map((row) => {
+    const scenario = scenarios.get(row.scenario);
+    const press = scenario?.presses.find((candidate) => candidate.id === row.press);
+    if (!scenario || !press) throw new Error(`unknown press ${row.scenario}/${row.press}`);
+    return { scenario, level: row.level, press, text: row.text, scored: row };
+  });
+  console.log(
+    `estimate: ${jobs.length} grades of saved answers (${from}) by the ${grader === 'haiku' ? 'fast' : 'smart'} model${batch ? ' in one Message Batch (half price)' : ''}; no new answers`,
+  );
+  if (dry) return;
+  const meter = createSpendMeter(HERE);
+  await gradeAll(jobs, grader, batch, meter);
+  writeFileSync(path.join(RESULT_DIR, `${to}.json`), JSON.stringify(rows, null, 2));
+  console.log(
+    meter.finish(`calltypes --regrade=${from} --grader=${grader}${batch ? ' --batch' : ''}`),
+  );
+  console.log(`saved eval-results/calltypes/${to}.json`);
+}
+
+/**
+ * Pearson's correlation of two equal-length lists.
+ *
+ * @param a The first list.
+ * @param b The second list.
+ * @returns r, or NaN when either list does not vary.
+ * Called from: agreement()
+ */
+function correlation(a: readonly number[], b: readonly number[]): number {
+  const n = a.length;
+  const ma = a.reduce((s, v) => s + v, 0) / n;
+  const mb = b.reduce((s, v) => s + v, 0) / n;
+  let num = 0;
+  let da = 0;
+  let db = 0;
+  for (let i = 0; i < n; i += 1) {
+    num += (a[i]! - ma) * (b[i]! - mb);
+    da += (a[i]! - ma) ** 2;
+    db += (b[i]! - mb) ** 2;
+  }
+  return num / Math.sqrt(da * db);
+}
+
+/**
+ * 30 Nov 2026: how closely a second grading of the same answers follows the first (the Haiku grader's
+ * calibration against saved Sonnet grades): mean totals, the mean gap per answer, correlation per answer
+ * and per cell (call type × level), agreement per criterion, and agreement on "invented" and "hedge".
+ * Numbers only.
+ *
+ * @param first  The reference run (Sonnet's grades).
+ * @param second The same answers graded again.
+ * @throws Error when the two runs are not the same answers.
+ * Called from: main() (--agree)
+ */
+function agreement(first: string, second: string): void {
+  const a = loadRun(first);
+  const b = loadRun(second);
+  if (a.length !== b.length || a.some((row, i) => row.text !== b[i]!.text)) {
+    throw new Error(
+      '--agree needs the same answers in the same order (a run and its --regrade copy)',
+    );
+  }
+  const pairs = a
+    .map((row, i) => [row, b[i]!] as const)
+    .filter(([x, y]) => x.grade && y.grade && !x.empty);
+  const ta = pairs.map(([x]) => total(x)!);
+  const tb = pairs.map(([, y]) => total(y)!);
+  const avg = (values: readonly number[]) => values.reduce((s, v) => s + v, 0) / values.length;
+  console.log(`answers compared: ${pairs.length} (empty cards left out)`);
+  console.log(`mean total /12: ${first} ${avg(ta).toFixed(2)}, ${second} ${avg(tb).toFixed(2)}`);
+  console.log(`mean gap per answer: ${avg(ta.map((v, i) => Math.abs(v - tb[i]!))).toFixed(2)}`);
+  console.log(`correlation per answer: ${correlation(ta, tb).toFixed(2)}`);
+  const cells = new Map<string, [number[], number[]]>();
+  pairs.forEach(([x], i) => {
+    const key = `${x.callType} ${x.level}`;
+    const cell = cells.get(key) ?? [[], []];
+    cell[0].push(ta[i]!);
+    cell[1].push(tb[i]!);
+    cells.set(key, cell);
+  });
+  const ca = [...cells.values()].map(([x]) => avg(x));
+  const cb = [...cells.values()].map(([, y]) => avg(y));
+  console.log(`correlation per cell (${cells.size} cells): ${correlation(ca, cb).toFixed(2)}`);
+  for (const key of [
+    'answers',
+    'direct',
+    'accurate',
+    'context',
+    'honest',
+    'professional',
+  ] as const) {
+    const same = pairs.filter(([x, y]) => x.grade![key] === y.grade![key]).length;
+    const near = pairs.filter(([x, y]) => Math.abs(x.grade![key] - y.grade![key]) <= 1).length;
+    console.log(`- ${key}: same ${same}/${pairs.length}, within 1 ${near}/${pairs.length}`);
+  }
+  /**
+   * Agreement on one yes/no reading.
+   *
+   * @param name The reading.
+   * @param test The reading of one grade.
+   */
+  const flag = (name: string, test: (grade: Grade) => boolean) => {
+    const both = pairs.filter(([x, y]) => test(x.grade!) && test(y.grade!)).length;
+    const onlyA = pairs.filter(([x, y]) => test(x.grade!) && !test(y.grade!)).length;
+    const onlyB = pairs.filter(([x, y]) => !test(x.grade!) && test(y.grade!)).length;
+    console.log(`- ${name}: both ${both}, only ${first} ${onlyA}, only ${second} ${onlyB}`);
+  };
+  flag('invented something', (grade) => grade.invented.length > 0);
+  flag('hedged', (grade) => grade.hedge);
+}
+
+/**
  * Prints the lowest-scoring answers of a saved run with their grader reasons (local only: answer text).
  *
  * @param label The result label.
@@ -1071,12 +1284,34 @@ async function main(): Promise<void> {
       summaries: { type: 'boolean', default: false },
       'no-memory': { type: 'boolean', default: false },
       'no-speakers': { type: 'boolean', default: false },
+      // 30 Nov 2026, the cheap gate: the grader model, Message Batches, grading a saved run again, and the
+      // agreement between two gradings of the same answers (the Haiku grader's calibration).
+      grader: { type: 'string', default: 'sonnet' },
+      batch: { type: 'boolean', default: false },
+      regrade: { type: 'string', default: '' },
+      agree: { type: 'string', default: '' },
     },
   });
   const probe: Probe = { noMemory: values['no-memory'], noSpeakers: values['no-speakers'] };
   const scenarios = loadScenarios(values.only);
+  if (values.grader !== 'sonnet' && values.grader !== 'haiku') {
+    throw new Error('--grader must be sonnet or haiku');
+  }
+  const grader: Grader = values.grader;
   if (values.report) {
     report(values.report.split(','), loadScenarios(''));
+    return;
+  }
+  if (values.agree) {
+    const [first, second] = values.agree.split(',');
+    if (!first || !second) throw new Error('--agree needs two labels: --agree=prod,prod-haiku');
+    agreement(first, second);
+    return;
+  }
+  if (values.regrade) {
+    if (!values.label) throw new Error('--regrade needs --label for the new results');
+    if (!values['dry-run']) requireKey('eval-calltypes');
+    await regrade(values.regrade, values.label, grader, values.batch, values['dry-run']);
     return;
   }
   if (values.worst) {
@@ -1095,7 +1330,7 @@ async function main(): Promise<void> {
   );
   const answers = pressCount * levels.length * runs;
   console.log(
-    `estimate: ${pressCount} presses × ${levels.length} level(s) × ${runs} run(s) = ${answers} answers by the fast model${values['no-grade'] ? '' : ` + ${answers} grades by the smart model`} (a few more when the page asks again)`,
+    `estimate: ${pressCount} presses × ${levels.length} level(s) × ${runs} run(s) = ${answers} answers by the fast model${values['no-grade'] ? '' : ` + ${answers} grades by the ${grader === 'haiku' ? 'fast' : 'smart'} model${values.batch ? ' in one Message Batch (half price)' : ''}`} (a few more when the page asks again)`,
   );
   if (values['dry-run']) return;
   requireKey('eval-calltypes');
@@ -1107,7 +1342,7 @@ async function main(): Promise<void> {
   }
   if (!values.label) throw new Error('--label is required');
   const scores: Scored[] = [];
-  const grading: (() => Promise<void>)[] = [];
+  const grading: GradeJob[] = [];
   for (let run = 0; run < runs; run += 1) {
     for (const scenario of scenarios) {
       for (const level of levels) {
@@ -1121,16 +1356,13 @@ async function main(): Promise<void> {
           );
           if (values.show)
             console.log(`  Q: ${scored.shownQuestion}\n  ${scored.text.replace(/\n/g, '\n  ')}`);
-          if (!values['no-grade']) {
-            grading.push(async () => {
-              scored.grade = await gradeAnswer(scenario, level, press, scored.text, meter);
-            });
-          }
+          if (!values['no-grade'])
+            grading.push({ scenario, level, press, text: scored.text, scored });
         }
       }
     }
   }
-  await pool(grading, 6);
+  await gradeAll(grading, grader, values.batch, meter);
   if (!existsSync(RESULT_DIR)) mkdirSync(RESULT_DIR, { recursive: true });
   writeFileSync(path.join(RESULT_DIR, `${values.label}.json`), JSON.stringify(scores, null, 2));
   console.log(meter.finish(`calltypes --label=${values.label}`));

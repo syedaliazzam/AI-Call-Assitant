@@ -41,6 +41,9 @@
  *                       19 Nov 2026, option B; off in the app)
  *            --spoken   ADR-0101: typed (chat) questions are sent as spoken voice questions (the prompt's
  *                       "spoken by the user (speech recognition…)" label)
+ *            --grader=haiku  30 Nov 2026: grade with the fast model (the cheap gate; calibrated against
+ *                       saved Sonnet grades in docs/testing/answer-eval.md)
+ *            --save-text  30 Nov 2026: also save each answer's text with its scores (invented scenarios)
  *            --guard    ADR-0112: also check what the user sees after the server's template stop and the
  *                       page's silent retry (one more request only for a reply the page asks again;
  *                       scripts/lib/guard-view.ts). From 20 Nov 2026 a run the page asked again is graded
@@ -833,7 +836,8 @@ async function grade(
   const ask = () =>
     jsonReply({
       model,
-      tier: 'smart',
+      // The fast model (--grader=haiku) runs on the fast tier's thinking setting.
+      tier: model === getClaudeEnv().modelFast ? 'fast' : 'smart',
       system: graderSystem(rubric),
       prompt,
       schema: GRADE_SCHEMA,
@@ -1060,6 +1064,11 @@ async function main(): Promise<void> {
   // 19 Nov 2026: --compare-rubric also grades each answer with the rubric before that day (one more grader
   // request per answer), to show what the new invented rule changes on the same replies.
   const compareRubric = process.argv.slice(2).includes('--compare-rubric');
+  // 30 Nov 2026, the cheap gate: --grader=haiku grades with the fast model (calibrated against saved Sonnet
+  // grades first, docs/testing/answer-eval.md); --save-text also saves each answer's text (invented
+  // scenarios only) so later graders can be compared on the same answers.
+  const haikuGrader = process.argv.slice(2).includes('--grader=haiku');
+  const saveText = process.argv.slice(2).includes('--save-text');
   // ADR-0108: the CV match signal as the app sends it, unless --no-cv-match; the smart model only on request.
   const experiment: Experiment = {
     options: { cvMatchSignal: !process.argv.slice(2).includes('--no-cv-match') },
@@ -1080,7 +1089,14 @@ async function main(): Promise<void> {
           : (answerModel ?? (process.env.KITE_MODEL_FAST || 'the fast model')),
       },
       ...(options.grade
-        ? [{ label: 'grades', model: process.env.KITE_MODEL_SMART || 'the smart model' }]
+        ? [
+            {
+              label: 'grades',
+              model: haikuGrader
+                ? process.env.KITE_MODEL_FAST || 'the fast model'
+                : process.env.KITE_MODEL_SMART || 'the smart model',
+            },
+          ]
         : []),
       ...(options.grade && compareRubric
         ? [
@@ -1143,10 +1159,12 @@ async function main(): Promise<void> {
   }
   requireKey('eval-answers');
   const env = getClaudeEnv();
+  // The grader's model: the smart one unless --grader=haiku.
+  const graderModel = haikuGrader ? env.modelFast : env.modelSmart;
   const third = answerModel ? providerModel(answerModel) : null;
   const answeredBy = third ? third.modelId : sonnet ? env.modelSmart : env.modelFast;
   console.log(
-    `eval-answers: answers by ${answeredBy}, ${options.grade ? `graded by ${env.modelSmart}` : 'not graded'}; ${scenarios.length} scenarios × ${options.runs} runs`,
+    `eval-answers: answers by ${answeredBy}, ${options.grade ? `graded by ${graderModel}` : 'not graded'}; ${scenarios.length} scenarios × ${options.runs} runs`,
   );
   const meter = createSpendMeter();
   const header =
@@ -1209,7 +1227,7 @@ async function main(): Promise<void> {
                 ? { ...scenario, session: { ...scenario.session, themName: theirName } }
                 : scenario,
               text,
-              env.modelSmart,
+              graderModel,
               meter,
               first,
             )
@@ -1234,7 +1252,7 @@ async function main(): Promise<void> {
       const checks = await extraChecks(scenario, answer, graded, first);
       const previous =
         compareRubric && options.grade && !nothingToGrade
-          ? await grade(scenario, text, env.modelSmart, meter, first, 'previous')
+          ? await grade(scenario, text, graderModel, meter, first, 'previous')
           : null;
       // --guard, when the page asked again: the run is scored on the retry (what the user sees); grading the
       // discarded first reply too only measures how much the old way of scoring it differed.
@@ -1251,7 +1269,7 @@ async function main(): Promise<void> {
                 ? { ...scenario, session: { ...scenario.session, themName: theirName } }
                 : scenario,
               discarded.text,
-              env.modelSmart,
+              graderModel,
               meter,
               first,
             );
@@ -1267,6 +1285,7 @@ async function main(): Promise<void> {
         total: Object.values(scores).reduce((a, b) => a + b, 0),
         ...(discardedFirstTotal !== undefined ? { discardedFirstTotal } : {}),
         reason: graded.reason,
+        ...(saveText ? { text } : {}),
         checks: {
           ...checks,
           // ADR-0107: depth per question type, and empty answers (a card left with "…").
@@ -1322,7 +1341,7 @@ Stopped at the --max-dollars cap: ${stopped} scenario(s) not run.`);
     style: options.style ?? 'current',
     finishedAt: new Date().toISOString(),
     model: answeredBy,
-    grader: options.grade ? env.modelSmart : 'none (--no-grade)',
+    grader: options.grade ? graderModel : 'none (--no-grade)',
     overall: sum / scenarios.length,
     scenarios: results,
   });
