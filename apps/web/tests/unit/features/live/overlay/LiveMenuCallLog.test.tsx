@@ -1,6 +1,6 @@
 /**
  * Tests for the ⋮ menu's "Download call log" row in apps/web/src/features/live/overlay/LiveMenu.tsx (ADR-0145):
- * shown when the overlay can download; absent otherwise.
+ * shown when the overlay can download; absent otherwise. ADR-0155: the Timing trace switch after it, on the same terms.
  */
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -60,5 +60,17 @@ describe('the ⋮ menu: Download call log (ADR-0145)', () => {
 
   it('leaves the row out without a handler', () => {
     expect(menu(false)).not.toContain('Download call log');
+  });
+});
+
+describe('the ⋮ menu: Timing trace (ADR-0155)', () => {
+  it('shows the switch next to Download call log (the desktop app has no other way to turn it on)', () => {
+    const html = menu(true);
+    expect(html).toContain('Timing trace');
+    expect(html.indexOf('Timing trace')).toBeGreaterThan(html.indexOf('Download call log'));
+  });
+
+  it('leaves it out where the overlay cannot download the log', () => {
+    expect(menu(false)).not.toContain('Timing trace');
   });
 });

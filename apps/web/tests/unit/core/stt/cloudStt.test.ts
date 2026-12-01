@@ -358,7 +358,7 @@ describe('cloud transcription', () => {
     t.cloud.stop();
   });
 
-  it('a stall (speech, no message for 3 s) and going offline both fail over', async () => {
+  it('ADR-0151: a stall (speech, no message for 3 s) reconnects that stream; a second within a minute fails over', async () => {
     const t = setup();
     await t.cloud.attach('them', stream);
     await t.cloud.attach('you', stream);
@@ -366,10 +366,149 @@ describe('cloud transcription', () => {
     t.cloud.sound('them');
     t.advance(3_000);
     await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    // A new "Them" socket; the call and the microphone's socket carry on, nothing on the on-device engine.
+    expect(t.cloud.engineOf('them')).toBe('deepgram');
+    expect(t.sockets).toHaveLength(3);
+    expect(t.sockets[0]!.readyState).toBe(3);
+    expect(t.sockets[1]!.readyState).toBe(1);
+    expect(t.traces.find(([kind]) => kind === 'reconnect')?.[1]).toEqual({
+      channel: 'them',
+      reason: 'stalled',
+    });
+    expect(t.traces.find(([kind]) => kind === 'reconnected')?.[1]).toMatchObject({
+      channel: 'them',
+      reason: 'stalled',
+    });
+    expect(t.engines).not.toContainEqual(['them', 'local', 'stalled']);
+    // A second stall within a minute: the on-device engine, as before ADR-0151.
+    t.cloud.sound('them');
+    t.advance(3_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(t.engines).toContainEqual(['them', 'local', 'stalled']);
     t.goOffline();
     expect(t.engines).toContainEqual(['you', 'local', 'offline']);
     t.cloud.stop();
+  });
+
+  it('ADR-0151: Flux sending but processing nothing for 10 s while they speak is reconnected from its open line', async () => {
+    const t = setup();
+    await t.cloud.attach('them', stream);
+    await flush();
+    for (let i = 1; i <= 25; i += 1) t.chunk('them', 100 + i * 0.08);
+    const update = {
+      type: 'TurnInfo',
+      event: 'Update',
+      turn_index: 0,
+      audio_window_start: 1.0,
+      audio_window_end: 1.5,
+      transcript: 'What is',
+    };
+    // Messages keep coming (no stall), but the processed window never moves past 1.5 s.
+    for (let second = 0; second < 11; second += 1) {
+      t.cloud.sound('them');
+      t.sockets[0]!.receive(update);
+      t.advance(1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    await flush();
+    expect(t.traces.find(([kind]) => kind === 'reconnect')?.[1]).toEqual({
+      channel: 'them',
+      reason: 'no-progress',
+    });
+    expect(t.cloud.engineOf('them')).toBe('deepgram');
+    // The grey line goes; the new socket hears its audio again (from the line's start, not everything kept),
+    // and nothing went to the on-device engine.
+    expect(t.events.at(-1)?.[1]).toMatchObject({ type: 'partial', text: '' });
+    const fresh = t.sockets.at(-1)!;
+    expect(fresh).not.toBe(t.sockets[0]);
+    expect(fresh.sent.length).toBeGreaterThan(0);
+    expect(fresh.sent.length).toBeLessThan(25);
+    expect(t.local.accept).not.toHaveBeenCalled();
+    t.cloud.stop();
+  });
+
+  it('ADR-0151: a "You" (Nova-3) socket is never reconnected for no progress (it may stay quiet in noise)', async () => {
+    const t = setup();
+    await t.cloud.attach('you', stream);
+    await flush();
+    for (let second = 0; second < 15; second += 1) {
+      t.cloud.sound('you');
+      // Messages keep coming, so it is not stalled either.
+      t.sockets[0]!.receive({ type: 'Metadata' });
+      t.advance(1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(t.traces.some(([kind]) => kind === 'reconnect')).toBe(false);
+    t.cloud.stop();
+  });
+
+  it('ADR-0152: a slow token at Connect: on-device first, back to Deepgram 2 s after the token comes, at a pause', async () => {
+    let calls = 0;
+    const t = setup({
+      token: async () => {
+        calls += 1;
+        if (calls === 1) throw new SttTokenError('upstream_error', 'slow');
+        return TOKEN;
+      },
+    });
+    await t.cloud.attach('them', stream);
+    await flush();
+    expect(t.engines).toEqual([['them', 'local', 'token']]);
+    // The retry after 1 s gets the token; its probe opens (muted) and the on-device engine still writes.
+    t.advance(1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    expect(t.sockets).toHaveLength(1);
+    expect(t.cloud.engineOf('them')).toBe('local');
+    // Mid-line on the on-device engine: it waits for the pause.
+    t.setIdle(false);
+    t.advance(2_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.cloud.engineOf('them')).toBe('local');
+    t.setIdle(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.cloud.engineOf('them')).toBe('deepgram');
+    expect(t.engines.at(-1)).toEqual(['them', 'deepgram', 'recovered']);
+    expect(t.traces.filter(([kind]) => kind === 'failover').map(([, fields]) => fields)).toEqual([
+      { channel: 'them', to: 'local', reason: 'token' },
+      { channel: 'them', to: 'deepgram', reason: 'recovered', quick: true, localMs: 3_000 },
+    ]);
+    t.cloud.stop();
+  });
+
+  it('ADR-0151: the burst sent when a socket opens late is not taken for "cannot keep up"', async () => {
+    const t = setup({ autoOpen: false });
+    await t.cloud.attach('them', stream);
+    // 8 s said while the socket opened (a slow handshake).
+    for (let i = 1; i <= 100; i += 1) t.chunk('them', 100 + i * 0.08);
+    await vi.waitFor(() => expect(t.sockets).toHaveLength(1));
+    t.sockets[0]!.open();
+    await flush();
+    expect(t.sockets[0]!.sent).toHaveLength(100);
+    // The burst is still in the send queue (16 kHz, 16-bit: 32,000 bytes a second).
+    t.sockets[0]!.bufferedAmount = 8 * 32_000;
+    t.chunk('them', 108.08);
+    expect(t.cloud.engineOf('them')).toBe('deepgram');
+    // More than 5 s on top of the burst: the connection really cannot keep up.
+    t.sockets[0]!.bufferedAmount = 14 * 32_000;
+    t.chunk('them', 108.16);
+    expect(t.engines.at(-1)).toEqual(['them', 'local', 'buffered']);
+    t.cloud.stop();
+  });
+
+  it('ADR-0151: alive() and deadChannel() tell the page whether the call is really transcribed', async () => {
+    const t = setup({ autoOpen: false });
+    await t.cloud.attach('them', stream);
+    expect(t.cloud.alive()).toBe(true);
+    // Opening counts as served.
+    expect(t.cloud.deadChannel()).toBeNull();
+    await vi.waitFor(() => expect(t.sockets).toHaveLength(1));
+    t.sockets[0]!.open();
+    await flush();
+    expect(t.cloud.deadChannel()).toBeNull();
+    t.cloud.stop();
+    expect(t.cloud.alive()).toBe(false);
   });
 
   it('retries in the background and switches back after 30 s healthy, only at a pause', async () => {

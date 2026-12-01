@@ -14,6 +14,7 @@
  *          ADR-0105 (desktop 1.7.1): choosing an item (a switch, a recording type, a position, a link) closes
  *          the menu; Display, Answer preferences and the Model row open more instead.
  *          ADR-0145: Download call log, after Open call window (this device's call log, ids and times only).
+ *          ADR-0155: the Timing trace switch after it (the detailed timings, this device; also the running call).
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared (ShareProtectionState), lucide-react, ./ModelChoice.tsx, src/core/storage (types),
  *             src/core/live/liveChannel.ts, src/features/privacy/usePrivate.ts,
@@ -38,6 +39,7 @@ import {
   Video,
 } from 'lucide-react';
 import { forwardRef, useState } from 'react';
+import { setTraceEnabled, traceEnabled } from '@/core/live/callTimings';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import type { AnswerModel } from '@/core/storage/types';
 import { PRIVATE_LABEL, privateHint, privateNote } from '@/features/privacy/usePrivate';
@@ -191,6 +193,9 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
   const modelChoice = props.onModel ? modelOf(state) : null;
   // The Model row's three choices, open in place under it (one row while shut keeps the menu short).
   const [modelOpen, setModelOpen] = useState(false);
+  // ADR-0155: the "Timing trace" switch, read from this device's storage (the desktop app's overlay shares the call
+  // window's storage, so it is the switch the desktop app's calls read).
+  const [trace, setTrace] = useState(() => traceEnabled());
   /**
    * ADR-0105: a choice (a switch, a recording type, a position) is applied, then the menu closes. Rows that
    * open more (Display, Answer preferences, the Model row) keep it open; the links close it in CompactView.
@@ -340,6 +345,20 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
               props.onDownloadLog?.();
               props.onClose?.();
             }}
+          />
+        )}
+        {/* ADR-0155: the detailed timings for this computer's calls, here because the desktop app's Settings open
+            in the browser (another storage), where the switch could not reach the desktop app's calls. */}
+        {props.onDownloadLog && (
+          <MenuSwitch
+            label="Timing trace"
+            checked={trace}
+            info="Adds detailed speech timings to the call log on this computer: times and counts only, never words. Applies to the call now running and the calls after it. For when we ask you to."
+            // ADR-0105: a switch closes the menu once applied.
+            onChange={chosen((on: boolean) => {
+              setTraceEnabled(on);
+              setTrace(on);
+            })}
           />
         )}
         {props.onPosition && (

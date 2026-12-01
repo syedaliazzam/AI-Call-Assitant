@@ -87,6 +87,7 @@
     "drizzle-kit": "^0.31.11",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.5",
+    "happy-dom": "21.0.4",
     "pyodide": "314.0.7",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",

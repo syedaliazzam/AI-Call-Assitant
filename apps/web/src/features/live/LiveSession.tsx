@@ -9,7 +9,8 @@
  *             from the route and buildKeyterms(),
  *             src/core/stt/sessionHotwords.ts, src/core/answer/warm.ts,
  *             src/core/documents/summary.ts (ADR-0067), ./LivePage.tsx
- * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect, Live session), §8.1
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect, Live session), §8.1; ADR-0151 (the
+ *               hotwords follow the session too; LivePage never stops a call for any of these changes)
  *               (data stays on this computer), §6.3 (pre-warm); day-03-sessions.md Stages 4–5
  *
  * The session is loaded here, in the browser, because it lives in IndexedDB on this computer:
@@ -181,11 +182,19 @@ export function LiveSession({
       const sameDocuments = docKey(documents) === docKey(current.documents);
       const summaryAt = session.documentsSummary?.createdAt ?? 0;
       const sameSummary = summaryAt === (current.session.documentsSummary?.createdAt ?? 0);
-      if (sameTerms && sameDocuments && sameSummary) return;
-      // Only what the call follows changes: the summary on the session, the documents, the keyterms.
+      // ADR-0151: the on-device engine's hotwords follow the same changes (LivePage passes them to the running
+      // engine with setHotwords, never by rebuilding it, so the call keeps going).
+      const hotwords = buildHotwords(session, documents);
+      const sameHotwords = hotwordsText(hotwords) === current.hotwords;
+      if (sameTerms && sameDocuments && sameSummary && sameHotwords) return;
+      // Only what the call follows changes: the summary on the session, the documents, the keyterms and
+      // hotwords. ADR-0151: LivePage reads all of them without stopping a running call.
       const next = {
         ...current,
         ...(sameTerms ? {} : { keyterms }),
+        ...(sameHotwords
+          ? {}
+          : { hotwords: hotwordsText(hotwords), hotwordCount: hotwords.length }),
         ...(sameDocuments ? {} : { documents }),
         ...(sameSummary
           ? {}

@@ -1,13 +1,14 @@
 /**
  * File: apps/web/src/core/live/callNotice.ts
  * Purpose: The one notice a call shows about what it hears (1.5.1, ADR-0069), in order of importance:
+ *          (ADR-0151) the call stopped being transcribed ("Transcription stopped — Reconnect"),
  *          a channel that hears nothing while the other talks (with a button to its device list), the
  *          speech worker catching up (some of the other side's words skipped), and the user's own lines
  *          set aside while the computer is busy ("filled in after the call"). Shown in the overlay's bars
  *          and in the call window.
  * Used by: src/features/live/LivePage.tsx (and through LiveAnswers.tsx the overlay, CompactView.tsx)
  * Depends on: nothing (pure)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (live session); ADR-0069
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (live session); ADR-0069, ADR-0151
  */
 
 /** Which notice. */
@@ -17,7 +18,12 @@ export type CallNoticeKind =
   | 'catching-up'
   | 'you-deferred'
   // ADR-0076: cloud transcription could not be reached; the on-device engine writes the lines.
-  | 'cloud-fallback';
+  | 'cloud-fallback'
+  // ADR-0151: the call stopped being transcribed and could not recover by itself (the overlay's button reconnects).
+  | 'transcription-stopped';
+
+/** ADR-0151: the short line of the 'transcription-stopped' notice. */
+export const TRANSCRIPTION_STOPPED_TEXT = 'Transcription stopped — Reconnect';
 
 /** A call notice. */
 export interface CallNotice {
@@ -49,6 +55,8 @@ export interface CallNoticeInput {
   platform: string;
   /** ADR-0076: true while a channel of a cloud-transcribed call uses the on-device engine instead. */
   cloudFallback?: boolean;
+  /** ADR-0151: true when the call stopped being transcribed and the safety net could not recover it. */
+  stopped?: boolean;
 }
 
 /**
@@ -60,6 +68,15 @@ export interface CallNoticeInput {
  */
 export function callNoticeFor(input: CallNoticeInput): CallNotice | null {
   const desktop = input.platform === 'desktop';
+  // ADR-0151: first of all: nothing else matters while nothing is transcribed.
+  if (input.stopped) {
+    return {
+      kind: 'transcription-stopped',
+      text: TRANSCRIPTION_STOPPED_TEXT,
+      detail:
+        'Paramount AI stopped hearing the call and could not restart it by itself. Reconnect to continue; the transcript and answers so far stay.',
+    };
+  }
   if (input.silent === 'you') {
     return {
       kind: 'mic-silent',

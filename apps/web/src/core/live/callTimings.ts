@@ -17,7 +17,8 @@
  *          src/features/settings/CallTimingLog.tsx
  * Depends on: localStorage (missing or blocked: the log stays in memory for this page only);
  *             src/core/storage/accountScope.ts (the signed-in account: the log is kept per account)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §11 (testing); ADR-0069
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §11 (testing); ADR-0069; ADR-0155 (the switch reaches
+ *               the running call, also from another window)
  */
 import type { AnswerModel } from '@kite/shared';
 import { currentAccountId } from '../storage/accountScope';
@@ -93,10 +94,12 @@ export function traceEnabled(): boolean {
 }
 
 /**
- * ADR-0076: switches "Timing trace" on or off for this device (from the next call).
+ * ADR-0076: switches "Timing trace" on or off for this device. ADR-0155: from the call running now too (in this
+ * page at once; in another page of this device, such as the desktop app's call window when the switch is in its
+ * overlay, through followTraceSwitch()).
  *
  * @param on True to record the trace.
- * Called from: CallTimingLog.tsx
+ * Called from: CallTimingLog.tsx, features/live/overlay/LiveMenu.tsx (ADR-0155)
  */
 export function setTraceEnabled(on: boolean): void {
   try {
@@ -105,6 +108,30 @@ export function setTraceEnabled(on: boolean): void {
   } catch {
     // Storage blocked: the switch cannot be kept; calls go on without the trace.
   }
+  callTimings.setTraceLevel(on ? 'full' : 'light');
+}
+
+/**
+ * ADR-0155: makes this page's running call follow the "Timing trace" switch when another page of this device changes
+ * it (the desktop app's overlay window changes it for the call window; browsers tell other pages through the
+ * 'storage' event).
+ *
+ * @param target Where to listen (default this window; absent on the server).
+ * @returns A function that stops listening.
+ * Called from: src/features/live/LivePage.tsx (while the page is open); tests
+ */
+export function followTraceSwitch(
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | undefined = globalThis.window,
+): () => void {
+  if (!target) return () => undefined;
+  const onStorage = (event: Event) => {
+    const change = event as StorageEvent;
+    if (change.key === TRACE_KEY) {
+      callTimings.setTraceLevel(change.newValue === '1' ? 'full' : 'light');
+    }
+  };
+  target.addEventListener('storage', onStorage);
+  return () => target.removeEventListener('storage', onStorage);
 }
 
 /** The most entries of each kind kept per call (a long call stays small). */
@@ -389,6 +416,13 @@ export interface CallTimings {
   noteTrace: (kind: string, fields?: Record<string, TraceField>, at?: number) => void;
   /** ADR-0076: whether this call records the full trace ("Timing trace" on; ADR-0145: the light one always runs). */
   tracing: () => boolean;
+  /**
+   * ADR-0155: the "Timing trace" switch changed during the call: the running call records the full trace (or the
+   * light one) from now on; the change goes into its trace. Nothing happens without a running call.
+   *
+   * @param level 'full' (the switch on) or 'light'.
+   */
+  setTraceLevel: (level: 'light' | 'full') => void;
   /** ADR-0076: notes the call's speech engine ('local', 'deepgram'; a second kind makes it 'mixed'). */
   noteEngine: (engine: 'local' | 'deepgram') => void;
   /** Ends the call and saves it; nothing happens without a started call. */
@@ -582,6 +616,11 @@ export function createCallTimings(
       trace(kind, fields, at);
     },
     tracing: () => log?.traceLevel === 'full',
+    setTraceLevel(level) {
+      if (!log || log.traceLevel === level) return;
+      log.traceLevel = level;
+      trace('trace-level', { level }, clock());
+    },
     noteEngine(engine) {
       if (!log) return;
       log.engine = log.engine === undefined || log.engine === engine ? engine : 'mixed';

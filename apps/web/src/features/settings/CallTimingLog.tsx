@@ -7,9 +7,13 @@
  *          each call's timed events to the same log and download. ADR-0145: every call now keeps the light trace
  *          (presses, sockets, gaps, notices); the switch adds the heavy, per-second events. The file is built by
  *          core/live/callLogDownload.ts, as in the call's own ⋮ menu.
+ *          ADR-0155: Settings opens in the browser, also from the desktop app, and the browser keeps its own storage:
+ *          the log and the switch here are this browser's. The section says so, and points desktop-app calls to the
+ *          overlay's ⋮ menu (Download call log, Timing trace). With no call in this browser it says that, instead of
+ *          showing a disabled button with no reason.
  * Used by: src/features/settings/Settings.tsx
  * Depends on: React, src/core/live/callTimings.ts, src/core/live/callLogDownload.ts, src/ui/Button, src/ui/Toggle
- * Architecture: docs/architecture/kite-architecture-v3.1.md §11 (testing); ADR-0069
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §11 (testing); ADR-0069, ADR-0155
  */
 'use client';
 
@@ -18,6 +22,13 @@ import { callTimings, setTraceEnabled, traceEnabled } from '@/core/live/callTimi
 import { downloadCallLog } from '@/core/live/callLogDownload';
 import { Button } from '@/ui/Button';
 import { Toggle } from '@/ui/Toggle';
+
+/** ADR-0155: where desktop-app calls keep their log and switch (Settings cannot reach them). */
+export const DESKTOP_LOG_NOTE =
+  'For calls in the desktop app, use the overlay’s ⋮ menu: Download call log and Timing trace. The log and switch here are for calls in this browser.';
+
+/** ADR-0155: why there is nothing to download yet. */
+export const NO_BROWSER_CALLS_TEXT = 'No calls in this browser yet.';
 
 /**
  * A subscription that never fires (useSyncExternalStore needs one).
@@ -56,24 +67,33 @@ export function CallTimingLog() {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-[13px] text-ui-muted">
-        Call timing log: how quickly lines and answers arrived in your last{' '}
-        {count === 1 ? 'call' : `${Math.min(count, 5)} calls`} on this device. Times and ids only,
-        never words. For testing call speed with the Paramount AI team.
+        Call timing log: how quickly lines and answers arrived in your recent calls in this browser
+        (the last five). Times and ids only, never words. For testing call speed with the Paramount
+        AI team.
       </p>
+      {/* ADR-0155: the desktop app's calls keep their own log (its Settings open here, in the browser). */}
+      <p className="text-[13px] text-ui-muted">{DESKTOP_LOG_NOTE}</p>
       <Toggle
         label="Timing trace"
-        hint="Every call already records its key presses, connections and notices. This adds the detailed speech events (every second), with times and counts only (never words). This device only. Takes effect from the next call."
+        hint="Every call already records its key presses, connections and notices. This adds the detailed speech events (every second), with times and counts only (never words). Calls in this browser, from the one running now."
         checked={trace}
         onChange={(on) => {
           setTraceEnabled(on);
           setTraceChoice(on);
         }}
       />
-      <div>
-        <Button size="sm" variant="secondary" onClick={download} disabled={count === 0}>
-          Download call timing log
-        </Button>
-      </div>
+      {count === 0 ? (
+        // ADR-0155: no disabled button without a reason.
+        <p className="text-[13px] text-ui-muted" role="status">
+          {NO_BROWSER_CALLS_TEXT}
+        </p>
+      ) : (
+        <div>
+          <Button size="sm" variant="secondary" onClick={download}>
+            Download call timing log
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -7,11 +7,17 @@
  *            (AEC3 + coupling gate on "You", one capture clock), then here, then to that channel's socket.
  *            The last 10 s of each channel are kept (ringBuffer.ts).
  *          - Sockets open at Connect (attach), with a token from /api/stt/token; never at a key press.
- *          - Failover (failover.ts): a channel whose socket closes, stalls or falls behind, or that cannot
- *            get a token, or any channel while offline, moves to the on-device engine (loaded and idle since
+ *          - Failover (failover.ts): a channel whose socket closes or falls behind, or that cannot get a
+ *            token, or any channel while offline, moves to the on-device engine (loaded and idle since
  *            the page opened); the audio Deepgram had not finished is replayed into it from the 10 s store.
  *            Deepgram is retried in the background and takes the channel back after 30 s healthy, at a
- *            pause.
+ *            pause. ADR-0152: a channel whose first token or handshake failed (no socket worked yet) is
+ *            retried sooner and taken back after 2 s healthy, at a pause.
+ *          - ADR-0151: a stalled stream (no message while there is speech), or on Flux a stuck one (messages
+ *            but nothing processed for 10 s while speech keeps arriving), is reconnected directly: a new socket
+ *            gets the audio since the open line's start from the store; a second one within a minute fails
+ *            over as above. A fresh socket's first burst of audio is allowed for in the send-queue rule.
+ *            alive() and deadChannel() let the page check that the call is really transcribed.
  *          - Key press (catchUp): waits until the channel is processed up to the press, at most the cap.
  *          - ADR-0101 voice stream: in English sessions the microphone's audio also goes to a second socket on
  *            Flux, for voice questions only. Its turn events (EagerEndOfTurn, EndOfTurn, TurnResumed) and turn
@@ -226,6 +232,20 @@ export interface CloudStt {
    * @returns True when open.
    */
   voiceReady(): boolean;
+  /**
+   * ADR-0151 (safety net): whether this object still runs (stop() was not called).
+   *
+   * @returns True until stop().
+   */
+  alive(): boolean;
+  /**
+   * ADR-0151 (safety net): a channel the capture feeds that is meant to be on Deepgram but has no socket and none
+   * opening (nothing would ever transcribe it), or null when every channel is served (on Deepgram, opening, or on
+   * the on-device fallback with its retries).
+   *
+   * @returns The channel, or null.
+   */
+  deadChannel(): ChannelId | null;
   /** Stops everything. Cannot be used afterwards. */
   stop(): void;
 }
@@ -262,7 +282,23 @@ interface ChannelState {
    * later is sent everything from here first, so nothing said while it opened is lost.
    */
   attachedFrom: number | null;
+  /** ADR-0151: the kind of this channel's latest socket ('flux' or 'nova'), or null before one opened. */
+  kind: string | null;
+  /**
+   * ADR-0151: the audio a socket was sent at once when it opened (what was said while it opened, or since a
+   * stuck stream's last result), ms, and until when (Unix ms) the send-queue rule allows for it. Without this a
+   * slow handshake followed by that burst could look like "cannot keep up" and move the channel off Deepgram.
+   */
+  burst: {
+    /** The burst's audio, ms. */
+    ms: number;
+    /** Until when it is allowed for (Unix ms). */
+    until: number;
+  } | null;
 }
+
+/** ADR-0151: how long after a socket opens its first burst of audio is allowed for in the send-queue rule, ms. */
+export const BURST_GRACE_MS = 5_000;
 
 /**
  * Creates cloud transcription for a call. Nothing opens until attach().
@@ -327,6 +363,8 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       bufferedMax: 0,
       noOptional: false,
       attachedFrom: null,
+      kind: null,
+      burst: null,
     };
   }
 
@@ -421,6 +459,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
           terms: optional ? keyterms.length : 0,
         });
         if (!optional && attempts.length > 1) state.noOptional = true;
+        state.kind = kind;
         return socket;
       } catch {
         trace('socket-open-failed', { channel, ms: deps.now() - startedAt, optional, kind });
@@ -533,9 +572,101 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     if (!state.socket) return;
     options.local()?.detach(channel);
     state.socket.muted = false;
-    state.failover.returned(deps.now());
-    trace('failover', { channel, to: 'deepgram', reason: 'recovered' });
+    const now = deps.now();
+    // ADR-0152: how long the channel was on the on-device engine, and whether this was the quick return of a
+    // channel whose first token or handshake failed (times and flags only).
+    const stay = state.failover.stay(now);
+    state.failover.returned(now);
+    trace('failover', {
+      channel,
+      to: 'deepgram',
+      reason: 'recovered',
+      quick: stay.quick,
+      localMs: stay.localMs,
+    });
     handlers.onEngine(channel, 'deepgram', 'recovered');
+  }
+
+  /**
+   * ADR-0151: reconnects one channel's stream without stopping the call: the stalled or stuck socket is closed,
+   * a new one opened, and everything from the start of the line being spoken (else from what Deepgram had
+   * processed) is sent to it first from the 10 s store, so no words are lost. The channel stays on Deepgram
+   * meanwhile (its audio waits in the store); if the new socket cannot open, it moves to the on-device engine
+   * exactly as a failed handshake does. A second reconnect within RECONNECT_AGAIN_MS goes to the on-device
+   * engine instead (ChannelFailover.mayReconnect).
+   *
+   * @param channel Which channel.
+   * @param reason  'stalled' (no message) or 'no-progress' (messages, but nothing processed).
+   */
+  function reconnect(channel: ChannelId, reason: 'stalled' | 'no-progress'): void {
+    const state = channels[channel];
+    if (state.failover.engine !== 'deepgram' || state.opening) return;
+    const now = deps.now();
+    if (!state.failover.mayReconnect(now)) {
+      toLocal(channel, reason);
+      return;
+    }
+    const old = state.socket;
+    const fromUnix = state.openSince ?? old?.processedToUnix() ?? null;
+    // The cloud grey line goes: the new socket writes those words again from their audio.
+    if (state.openSince !== null) {
+      handlers.onEvent(channel, { type: 'partial', text: '', tStart: now, tEnd: now });
+    }
+    state.openSince = null;
+    state.socket = null;
+    // Closed by us: its close is not a failure (onSocketClose ignores a socket that is no longer the channel's).
+    old?.close();
+    state.opening = true;
+    trace('reconnect', { channel, reason });
+    const startedAt = now;
+    openSocket(channel).then(
+      (socket) => {
+        state.opening = false;
+        if (stopped || !state.attached || state.failover.engine !== 'deepgram') {
+          socket.close();
+          return;
+        }
+        const kept = sendKept(channel, socket, fromUnix);
+        state.socket = socket;
+        state.failover.opened(deps.now());
+        trace('reconnected', { channel, reason, ms: deps.now() - startedAt, chunks: kept });
+      },
+      (error: unknown) => {
+        state.opening = false;
+        if (!stopped && state.attached && state.failover.engine === 'deepgram') {
+          toLocal(channel, error instanceof SttTokenError ? 'token' : 'open-failed');
+        }
+      },
+    );
+  }
+
+  /**
+   * ADR-0151: sends a freshly opened socket the kept audio from a moment on (never from before this attach), and
+   * notes the burst for the send-queue rule. A gap is reported when the store does not reach back that far.
+   *
+   * @param channel  Which channel.
+   * @param socket   The new socket.
+   * @param fromUnix Where its audio should start (Unix ms), or null for everything kept since the attach.
+   * @returns How many chunks were sent.
+   */
+  function sendKept(channel: ChannelId, socket: DeepgramChannel, fromUnix: number | null): number {
+    const state = channels[channel];
+    const oldest = Math.max(state.ring.oldestStart() ?? 0, state.attachedFrom ?? 0);
+    const fromAudio =
+      fromUnix === null || clockOffset === null
+        ? (state.attachedFrom ?? oldest)
+        : Math.max(toAudio(fromUnix), state.attachedFrom ?? 0);
+    if (fromUnix !== null && clockOffset !== null && oldest > toAudio(fromUnix) + 0.2) {
+      handlers.onGap(channel, fromUnix, Math.round(oldest * 1000 + clockOffset));
+    }
+    const kept = state.ring.since(fromAudio);
+    for (const chunk of kept) socket.send(toLinear16(chunk.samples), chunk.endTime);
+    const burstMs = kept.reduce(
+      (total, chunk) => total + (chunk.samples.length / TARGET_SAMPLE_RATE) * 1000,
+      0,
+    );
+    state.burst = burstMs > 0 ? { ms: burstMs, until: deps.now() + BURST_GRACE_MS } : null;
+    return kept.length;
   }
 
   /**
@@ -753,8 +884,20 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
         trace('buffered', { channel, maxMs: Math.round(state.bufferedMax) });
       state.bufferedMax = 0;
       if (state.failover.engine === 'deepgram') {
-        if (!online) toLocal(channel, 'offline');
-        else if (state.failover.stalled(now)) toLocal(channel, 'stalled');
+        if (!online) {
+          toLocal(channel, 'offline');
+          continue;
+        }
+        const socket = state.socket;
+        if (!socket) continue;
+        // ADR-0151: how far the stream has processed, and whether this second had sound on the channel.
+        const heard = state.lastSoundAt !== null && now - state.lastSoundAt <= TICK_MS;
+        state.failover.checkProgress(now, socket.processedToUnix(), heard);
+        // ADR-0151: a stalled stream (no message at all) and, on Flux, a stuck one (messages, but nothing
+        // processed while speech kept arriving) are reconnected without stopping the call.
+        if (state.failover.stalled(now)) reconnect(channel, 'stalled');
+        else if (state.kind === 'flux' && state.failover.stuck(now))
+          reconnect(channel, 'no-progress');
         continue;
       }
       // On the on-device engine: keep its clock fresh, retry Deepgram, switch back at a pause.
@@ -794,7 +937,10 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       socket.send(message.pcm, message.endTime);
       const buffered = socket.bufferedMs();
       state.bufferedMax = Math.max(state.bufferedMax, buffered);
-      if (state.failover.engine === 'deepgram' && buffered > MAX_BUFFERED_MS) {
+      // ADR-0151: the burst a socket was sent when it opened is still draining for a few seconds; only more
+      // than that on top of it means the connection cannot keep up.
+      const burst = state.burst && deps.now() < state.burst.until ? state.burst.ms : 0;
+      if (state.failover.engine === 'deepgram' && buffered > MAX_BUFFERED_MS + burst) {
         toLocal(message.channel, 'buffered');
         return;
       }
@@ -889,11 +1035,8 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
             socket.close();
             return;
           }
-          if (state.attachedFrom !== null) {
-            for (const kept of state.ring.since(state.attachedFrom)) {
-              socket.send(toLinear16(kept.samples), kept.endTime);
-            }
-          }
+          // Everything said while it opened goes first (ADR-0151: noted as a burst for the send-queue rule).
+          if (state.attachedFrom !== null) sendKept(channel, socket, null);
           state.socket = socket;
           state.failover.opened(deps.now());
           handlers.onEngine(channel, 'deepgram', 'start');
@@ -980,6 +1123,25 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
 
     voiceReady() {
       return voiceSocket?.isOpen() === true;
+    },
+
+    alive() {
+      return !stopped;
+    },
+
+    deadChannel() {
+      for (const channel of ['them', 'you'] as const) {
+        const state = channels[channel];
+        if (
+          state.attached &&
+          state.failover.engine === 'deepgram' &&
+          state.socket === null &&
+          !state.opening
+        ) {
+          return channel;
+        }
+      }
+      return null;
     },
 
     stop() {

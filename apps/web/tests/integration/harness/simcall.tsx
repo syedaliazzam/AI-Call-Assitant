@@ -20,6 +20,7 @@ import {
   AudibleTimeline,
   MIC_SOUND_LEVEL,
   THEM_AUDIBLE_LEVEL,
+  THEM_AUDIBLE_WINDOW_MS,
   type ChannelHearing,
 } from '@/core/audio/audible';
 import { hygieneState, type HygieneState } from '@/core/live/hygiene';
@@ -136,8 +137,8 @@ const NEWEST = new URLSearchParams(window.location.search).get('rules') === 'new
 /** ADR-0144: the answer panel gets meters (?hearing=1), driven by the test through level(). */
 const HEARING = new URLSearchParams(window.location.search).get('hearing') === '1';
 
-/** ADR-0144: the two meters' memories, as LivePage.tsx keeps them. */
-const themMeter = new AudibleTimeline(THEM_AUDIBLE_LEVEL);
+/** ADR-0144: the two meters' memories, as LivePage.tsx keeps them (ADR-0153: "Them" averaged over its window). */
+const themMeter = new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS);
 const micMeter = new AudibleTimeline(MIC_SOUND_LEVEL);
 
 /** ADR-0144: what the answer panel may ask about the meters. */
