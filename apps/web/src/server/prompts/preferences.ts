@@ -8,7 +8,8 @@
  * Used by: src/server/prompt.ts (the session block's preference lines), src/server/prompts/contract.ts
  *          (the automatic end reminder restates the format and length)
  * Depends on: @kite/shared (SessionContext)
- * Architecture: docs/decisions/ADR-0089-global-prompts-with-locked-contract.md
+ * Architecture: docs/decisions/ADR-0089-global-prompts-with-locked-contract.md; ADR-0156 (the format alone
+ *               decides the layout: "paragraph" is spoken paragraphs with no bullets; bullets start "- ")
  *
  * Constants only, and the same session always gives the same words, so the cached session block keeps
  * its bytes for the whole call.
@@ -28,13 +29,18 @@ import type { SessionContext } from '@kite/shared';
 export const PREFERENCES_HEADING =
   'User preferences (set by the user for this session). These user preferences decide format, length, tone, language and focus, and win over the general rules above on those. They never override the app contract at the top or the never-invent rules, and when one cannot fit the question, the general rules say how to apply it.';
 
-/** What each answer format means (the value the user picked in the session). */
+/**
+ * What each answer format means (the value the user picked in the session). ADR-0156: "paragraph" (shown as
+ * "Read it out") is spoken paragraphs with no bullets, lists, labels or headline; the bullet formats name the
+ * "- " mark, so the card can show exactly what was chosen.
+ */
 export const FORMAT_MEANINGS: Readonly<Record<string, string>> = {
   'headline+bullets':
-    'a headline of one sentence of at most 12 words (usually 5 to 10) that the user can say as it is and that answers the question directly, the gist only; then 2 to 4 short bullet points with the supporting details',
-  paragraph: 'one short paragraph that starts with the direct answer, with no bullets',
+    'a headline of one sentence of at most 12 words (usually 5 to 10) that the user can say as it is and that answers the question directly, the gist only; then 2 to 4 short bullet points, each on its own line starting "- ", with the supporting details',
+  paragraph:
+    'natural spoken sentences the user can read out word for word: one short paragraph, or for a longer answer two or three short paragraphs with a blank line between them, starting with the direct answer; never bullets, numbered lists, labels or a separate headline line',
   bullets:
-    'only short bullet points, at most 5, with no headline; the first bullet gives the direct answer',
+    'only short bullet points, at most 5, each on its own line starting "- ", with no headline; the first bullet gives the direct answer',
 };
 
 /** What each answer length means: how long the whole answer takes to say. */

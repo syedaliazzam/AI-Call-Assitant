@@ -28,6 +28,7 @@ import {
   MAX_CONVERSATION_CHUNKS,
   MAX_CONVERSATION_TOKENS,
   MAX_LINE_CHARS,
+  MAX_PRESS_WINDOW_ITEMS,
   MAX_TAIL_LINES,
   estimateItemTokens,
   type AnswerRequest,
@@ -122,7 +123,8 @@ export interface AnswerContextInput {
   screenOnly?: boolean;
   /**
    * ADR-0133: a key press on the call: what both sides said since the last answer (newestQuestion.ts
-   * pressWindow()), sent as the request's press context.
+   * pressWindow()), sent as the request's press context. ADR-0157: its lines go as press.recent, and the model
+   * chooses what to answer from them.
    */
   press?: PressWindow;
   /** ADR-0133: the questions an earlier card left on its "Also asked:" line, answered by this press. */
@@ -135,18 +137,36 @@ export interface AnswerContextInput {
 
 /**
  * ADR-0133: a press window as the request carries it: whether the other side was still speaking, and any
- * questions an earlier card left open. (The words themselves are the request's question; the user's replies
- * are in the conversation.)
+ * questions an earlier card left open. ADR-0157: and the window's lines, both sides, oldest first, with speaker
+ * labels and times (press.recent): the model reads them and decides what the other person is really asking.
+ * A line longer than MAX_LINE_CHARS keeps its newest words (a long turn ends with the question).
  *
- * @param window    The window (newestQuestion.ts pressWindow()).
- * @param alsoAsked Questions an earlier card left open, if this press answers them.
+ * @param window        The window (newestQuestion.ts pressWindow()).
+ * @param alsoAsked     Questions an earlier card left open, if this press answers them.
+ * @param callStartedAt When the call connected (Unix ms): line times are seconds since then. Absent: no lines.
  * @returns The press context.
  * Called from: buildAnswerRequest(); tests
  */
-export function toPressContext(window: PressWindow, alsoAsked?: string): PressContext {
+export function toPressContext(
+  window: PressWindow,
+  alsoAsked?: string,
+  callStartedAt?: number,
+): PressContext {
+  const recent: CallLine[] =
+    callStartedAt === undefined
+      ? []
+      : window.stretches
+          .filter((stretch) => stretch.text.trim() !== '')
+          .slice(-MAX_PRESS_WINDOW_ITEMS)
+          .map((stretch) => ({
+            speaker: stretch.speaker,
+            text: stretch.text.trim().slice(-MAX_LINE_CHARS),
+            at: secondsSince(stretch.tStart, callStartedAt),
+          }));
   return {
     speaking: window.speaking,
     ...(alsoAsked?.trim() ? { alsoAsked: alsoAsked.trim().slice(0, MAX_LINE_CHARS) } : {}),
+    ...(recent.length > 0 ? { recent } : {}),
   };
 }
 
@@ -336,7 +356,7 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
       ? { memory: input.memory.trim().slice(0, MAX_CALL_MEMORY_CHARS) }
       : {}),
     ...(input.mode === 'answer' && input.press
-      ? { press: toPressContext(input.press, input.alsoAsked) }
+      ? { press: toPressContext(input.press, input.alsoAsked, input.callStartedAt) }
       : {}),
     ...(input.mode === 'screenshot' && input.image ? { image: input.image } : {}),
     ...(documentChunks.length > 0 ? { documentChunks } : {}),

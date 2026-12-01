@@ -1,7 +1,8 @@
 /**
  * File: apps/web/src/features/answers/AnswerBody.tsx
  * Purpose: Shows an answer's text, as it streams, the same way everywhere: for the call, the answer
- *          line, bullets, code blocks with Copy, what to say, the tip and the private note, with
+ *          line, bullets (or, in the "Read it out" format, spoken paragraphs: ADR-0156), code blocks with
+ *          Copy, what to say and the private note (ADR-0156: never a Tip), with
  *          anything the claim check could not find underlined and a private "check before saying"
  *          line; for a private (Ask Kite) answer, paragraphs, lists and code blocks.
  * Used by: src/features/live/AnswerPanel.tsx, src/features/live/CompactView.tsx,
@@ -17,7 +18,7 @@
 import type { AnswerTarget } from '@kite/shared';
 import { useState } from 'react';
 import { claimSegments } from '@/core/answer/claimCheck';
-import { labelOf, splitAnswer } from '@/core/answer/format';
+import { labelOf, splitAnswer, type AnswerFormat } from '@/core/answer/format';
 import { inlinePieces, markdownBlocks } from '@/core/answer/markdown';
 
 /**
@@ -62,6 +63,11 @@ export interface AnswerBodyProps {
   cutOff?: boolean;
   /** Puts text on the clipboard (tests pass a fake). */
   copy?: (text: string) => Promise<void>;
+  /**
+   * ADR-0156: the user's answer format for this answer, when known. 'paragraph' ("Read it out") shows spoken
+   * paragraphs with no bullets; the others show an answer line and bullets. Absent: answer line and bullets.
+   */
+  format?: AnswerFormat;
 }
 
 /**
@@ -318,8 +324,8 @@ export function AnswerBody(props: AnswerBodyProps) {
       <p className={`text-ui-muted ${sizes.body}`}>…</p>
     );
   }
-  const { headline, bullets, keySteps, code, complexity, say, tip, note, alsoAsked, labelled } =
-    splitAnswer(text, props.finished ?? false);
+  const { headline, bullets, layout, keySteps, code, complexity, say, note, alsoAsked, labelled } =
+    splitAnswer(text, props.finished ?? false, props.format);
   // ADR-0133: several questions, one labelled line each: the labels in bold.
   const Line = labelled ? LabelledText : ClaimText;
   return (
@@ -327,16 +333,31 @@ export function AnswerBody(props: AnswerBodyProps) {
       {!(props.hideEmptyHeadline && !headline) && (
         <h2
           aria-label={props.headlineLabel ?? 'Answer headline'}
-          className={`leading-snug text-ui-heading [text-wrap:pretty] ${sizes.headline}`}
+          // ADR-0156: in the "Read it out" layout the first line is a spoken paragraph, not a short headline,
+          // so it reads at body size (still in the heading colour, so the start of the answer stands out).
+          className={`leading-snug text-ui-heading [text-wrap:pretty] ${layout === 'paragraphs' ? `font-medium ${sizes.body}` : sizes.headline}`}
         >
           {props.answerLabel && <span className="mr-1.5 font-extrabold">Answer:</span>}
           {headline ? <Line text={headline} claims={claims} /> : '…'}
         </h2>
       )}
+      {layout === 'paragraphs' && bullets.length > 0 && (
+        // ADR-0156: "Read it out": the paragraphs after the first, as plain spoken text with no bullets.
+        <div
+          aria-label="Answer details"
+          className={`mt-2 flex flex-col gap-2 leading-snug text-ui-text ${sizes.body}`}
+        >
+          {bullets.map((paragraph, i) => (
+            <p key={i}>
+              <ClaimText text={paragraph} claims={claims} />
+            </p>
+          ))}
+        </div>
+      )}
       {keySteps && bullets.length > 0 && (
         <p className={`mt-2 font-semibold text-ui-heading ${sizes.body}`}>Key steps</p>
       )}
-      {bullets.length > 0 && (
+      {layout === 'bullets' && bullets.length > 0 && (
         <ul
           aria-label="Answer details"
           className={`mt-2 list-disc space-y-1 pl-5 leading-snug text-ui-text marker:text-ui-muted ${sizes.body}`}
@@ -362,15 +383,8 @@ export function AnswerBody(props: AnswerBodyProps) {
           <ClaimText text={say} claims={claims} />
         </p>
       )}
-      {tip && (
-        // Its own subtle line: optional extra depth, so it must not compete with the answer.
-        <p aria-label="Tip" className={`mt-2.5 leading-relaxed text-ui-muted ${sizes.body}`}>
-          <span className="mr-1 font-medium">Tip:</span>
-          <ClaimText text={tip} claims={claims} />
-        </p>
-      )}
       {alsoAsked && (
-        // ADR-0133: the questions left for the next press: not words to say, so muted like the Tip.
+        // ADR-0133: the questions left for the next press: not words to say, so muted.
         <p aria-label="Also asked" className={`mt-2.5 leading-relaxed text-ui-muted ${sizes.body}`}>
           <span className="mr-1 font-medium">Also asked:</span>
           {alsoAsked} <span className="text-ui-muted">({ALSO_ASKED_HINT})</span>

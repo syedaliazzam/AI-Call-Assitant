@@ -417,16 +417,26 @@ export interface PressContext {
    * nothing new said since: they are answered now. Never logged.
    */
   alsoAsked?: string;
+  /**
+   * ADR-0157: everything both sides said since the last answer (at most PRESS_WINDOW_MS back), oldest first,
+   * with speaker labels. The model reads it and decides what the other person is really asking now; the
+   * request's question then only labels the card until the model's own summary arrives. At most
+   * MAX_PRESS_WINDOW_ITEMS lines. Uncached (in the tail). Never logged.
+   */
+  recent?: CallLine[];
 }
 
 /**
- * ADR-0133: how far back a press's window reaches when there was no answer since, ms (about the last
- * three minutes of the call: the open questions, and with none, what needs a reply in the last minutes).
+ * ADR-0133: how far back a press's window reaches when there was no answer since, ms. ADR-0157: about the last
+ * two minutes (was three), so the window the model reads stays small and the first word comes as fast as before.
  */
-export const PRESS_WINDOW_MS = 180_000;
+export const PRESS_WINDOW_MS = 120_000;
 
-/** ADR-0133: most words a press's window carries (the newest kept): about three minutes of speech. */
-export const MAX_PRESS_WINDOW_WORDS = 450;
+/**
+ * ADR-0133: most words a press's window carries (the newest kept). ADR-0157: about two minutes of speech (was
+ * 450 for three minutes).
+ */
+export const MAX_PRESS_WINDOW_WORDS = 320;
 
 /** ADR-0133: most stretches in a press's window. */
 export const MAX_PRESS_WINDOW_ITEMS = 40;

@@ -247,6 +247,7 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                     hideEmptyHeadline={answer.status === 'cancelled' || answer.status === 'error'}
                     claims={answer.claims}
                     cutOff={answer.cutOff === true}
+                    {...(answer.format ? { format: answer.format } : {})}
                     {...(answer.meta?.target ? { target: answer.meta.target } : {})}
                     {...(props.copy ? { copy: props.copy } : {})}
                   />
@@ -283,7 +284,9 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                     onClick={() => {
                       // A private answer is read as written; for the call, Copy leaves out the note.
                       const text =
-                        answer.meta?.target === 'kite' ? answer.text : answerText(answer.text);
+                        answer.meta?.target === 'kite'
+                          ? answer.text
+                          : answerText(answer.text, answer.format);
                       void copy(text).then(() => {
                         setCopied(true);
                         setTimeout(() => setCopied(false), 1_500);

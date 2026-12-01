@@ -1,8 +1,9 @@
 /**
  * File: apps/web/src/core/answer/format.ts
  * Purpose: Splits an answer's text (complete or still streaming) into its parts: the answer line,
- *          the bullet points, any code blocks, a coding answer's complexity, an optional closing tip to
- *          say, what to say about the code, and an optional private note for the user only. Joins the
+ *          the bullet points (or, in the "Read it out" format, spoken paragraphs: ADR-0156), any code blocks,
+ *          a coding answer's complexity, what to say about the code, and an optional private note for the
+ *          user only. ADR-0156: a "Tip:" line is never shown (not a bullet, not a part). Joins the
  *          speakable parts back as plain text for Copy. ADR-0135 (was v1.1.0, ADR-0043): an answer line
  *          longer than 12 words shows its first sentence and the rest becomes the first bullet; a sentence
  *          is never split, and a line that only goes on with the sentence above is joined to it.
@@ -19,6 +20,12 @@
 
 import { chipWords, sentenceCase, type DisplayTerm } from '../transcript/display';
 
+/** ADR-0156: the user's answer format (session preferences: 'headline+bullets', 'bullets' or 'paragraph'). */
+export type AnswerFormat = 'headline+bullets' | 'bullets' | 'paragraph';
+
+/** ADR-0156: how a card lays out an answer: bullets after an answer line, or spoken paragraphs. */
+export type AnswerLayout = 'bullets' | 'paragraphs';
+
 /** A code block in an answer. */
 export interface AnswerCode {
   /** The language it names, for example 'python' ('' when none). */
@@ -31,8 +38,17 @@ export interface AnswerCode {
 export interface AnswerParts {
   /** The first line, the answer to say ('' before any text has arrived). */
   headline: string;
-  /** The bullet points after it, without their marks (lines that are not bullets included). */
+  /**
+   * The bullet points after it, without their marks (lines that are not bullets included). With layout
+   * 'paragraphs', the paragraphs after the first, shown as plain paragraphs, never as bullets.
+   */
   bullets: string[];
+  /**
+   * ADR-0156: how the card lays the answer out. 'paragraphs' for the "Read it out" format (paragraph): the
+   * first line and the lines after it are spoken paragraphs, with no bullets and no cut answer line.
+   * 'bullets' otherwise (and always for a coding answer or code).
+   */
+  layout: AnswerLayout;
   /** True when the bullets are a coding answer's "Key steps:" (v1.1.0). */
   keySteps: boolean;
   /** Code blocks (the coding shape, ADR-0030), never treated as bullets. */
@@ -41,8 +57,6 @@ export interface AnswerParts {
   complexity: string;
   /** How to say a coding answer ("Say: …", without its label), or ''. */
   say: string;
-  /** The closing line to say ("Tip: …", without its label), or '' when there is none. */
-  tip: string;
   /** A private note for the user, not to be said ("Note: …", without its label), or ''. */
   note: string;
   /**
@@ -63,8 +77,12 @@ export interface AnswerParts {
  */
 const HEADLINE_LABEL = /^(?:headline|answer)\s*:\s*/i;
 
-/** The label of a closing tip line. */
-const TIP_LABEL = /^tip\s*:\s*/i;
+/**
+ * ADR-0156: a Tip line's label ("Tip:", "Pro tip:", "Tips -"). Such a line is dropped: tips were read aloud on
+ * calls. core/answer/cleanAnswer.ts takes them out of a live answer's text; this keeps them off every card,
+ * saved answers included.
+ */
+const TIP_LABEL = /^(?:pro[\s-]+)?tips?\s*[:：\-–—]/i;
 
 /** The label of the line that says how to explain the code. */
 const SAY_LABEL = /^(?:how to )?say(?: it)?\s*:\s*/i;
@@ -155,8 +173,7 @@ const HIDDEN_LINE = /^\s*\[\[/;
 
 /**
  * A line about the other person rather than words to say ("If they want more depth, …", "You
- * could mention …"). The rules ask for depth only as the Tip (v1.0.2); a line like this that still
- * arrives is shown as the Tip, never as a bullet.
+ * could mention …"). ADR-0156: such a line was shown as the Tip; Tips are gone, so it is dropped.
  */
 const DEPTH_OFFER =
   /^(?:if (?:they|he|she|the (?:interviewer|client|customer|other person))\b[^.]*\b(?:want|wants|ask|asks|need|needs|press|presses)\b|(?:you|I) (?:could|can) (?:also )?(?:mention|add|offer)\b)/i;
@@ -232,18 +249,22 @@ export function splitLongLine(line: string): { line: string; rest: string } {
 }
 
 /**
- * Splits an answer into its parts. A line after the first that starts "Tip:", "Say:" or "Note:" is
- * that part; a fenced block is code (one still streaming runs to the end); every other line is a
- * bullet. While the text streams, a line becomes the tip or note as soon as its label has arrived.
+ * Splits an answer into its parts. A line after the first that starts "Say:" or "Note:" is that part; a
+ * "Tip:" line is dropped (ADR-0156); a fenced block is code (one still streaming runs to the end); every
+ * other line is a bullet, or with the "Read it out" format a paragraph. While the text streams, a line
+ * becomes the note as soon as its label has arrived.
  *
  * @param text     The answer text so far.
  * @param finished True when no more text will come: a short one-line answer can then be cut too. While
  *                 it streams it could still become a paragraph, and would jump back.
- * @returns The answer line (first non-empty line), bullets, code, complexity, what to say, tip and
+ * @param format   ADR-0156: the user's answer format, when known. 'paragraph' lays the answer out as spoken
+ *                 paragraphs (no bullets, the first line never cut), unless it holds code. Absent or another
+ *                 format: an answer line, then bullets, as before.
+ * @returns The answer line (first non-empty line), bullets or paragraphs, code, complexity, what to say and
  *          note.
  * Called from: AnswerBody.tsx; LiveAnswers.tsx; answerText(); conversation.ts; tests
  */
-export function splitAnswer(text: string, finished = false): AnswerParts {
+export function splitAnswer(text: string, finished = false, format?: AnswerFormat): AnswerParts {
   const lines = text.split('\n');
   const bullets: string[] = [];
   const code: AnswerCode[] = [];
@@ -251,7 +272,6 @@ export function splitAnswer(text: string, finished = false): AnswerParts {
   let complexity = '';
   let headline = '';
   let say = '';
-  let tip = '';
   let note = '';
   let alsoAsked = '';
   for (let i = 0; i < lines.length; i += 1) {
@@ -280,6 +300,8 @@ export function splitAnswer(text: string, finished = false): AnswerParts {
       }
     }
     if (headline === '' && bullets.length === 0 && code.length === 0) {
+      // ADR-0156: a Tip as the very first line is dropped too (never the answer line).
+      if (TIP_LABEL.test(plain(line.replace(BULLET_MARK, '')))) continue;
       // A model sometimes labels the first line "Headline:"; the panel shows the headline itself.
       headline = plain(line.replace(BULLET_MARK, '')).replace(HEADLINE_LABEL, '');
       continue;
@@ -288,12 +310,13 @@ export function splitAnswer(text: string, finished = false): AnswerParts {
     if (!clean) continue;
     if (KEY_STEPS_LABEL.test(clean)) keySteps = true;
     else if (COMPLEXITY_LABEL.test(clean)) complexity = clean.replace(COMPLEXITY_LABEL, '');
-    else if (TIP_LABEL.test(clean)) tip = clean.replace(TIP_LABEL, '');
+    // ADR-0156: a Tip line is never shown.
+    else if (TIP_LABEL.test(clean)) continue;
     else if (SAY_LABEL.test(clean)) say = clean.replace(SAY_LABEL, '');
     else if (NOTE_LABEL.test(clean)) note = clean.replace(NOTE_LABEL, '');
     else if (ALSO_ASKED_LABEL.test(clean)) alsoAsked = clean.replace(ALSO_ASKED_LABEL, '');
-    // A depth offer is the Tip when there is none; a second one adds nothing to say.
-    else if (DEPTH_OFFER.test(clean)) tip ||= clean;
+    // A depth offer is advice about the other person, not words to say (it was shown as the Tip).
+    else if (DEPTH_OFFER.test(clean)) continue;
     else bullets.push(clean);
   }
   // With something after it, or as a finished one-line answer. A paragraph is complete as it stands,
@@ -302,12 +325,27 @@ export function splitAnswer(text: string, finished = false): AnswerParts {
     finished && bullets.length === 0 && answerLineWords(headline) <= ONE_LINE_MAX_WORDS;
   // ADR-0133: several questions answered one labelled line each: shown as written, never cut.
   const labelled = labelOf(headline) !== null && bullets.some((bullet) => labelOf(bullet) !== null);
-  if (!labelled && (bullets.length > 0 || code.length > 0 || oneLine)) {
+  // ADR-0156: the "Read it out" format is spoken paragraphs: never bullets and never a cut answer line. A
+  // coding answer keeps its own shape (steps, code, complexity) in every format.
+  const layout: AnswerLayout =
+    format === 'paragraph' && code.length === 0 && !keySteps ? 'paragraphs' : 'bullets';
+  if (layout === 'bullets' && !labelled && (bullets.length > 0 || code.length > 0 || oneLine)) {
     const { line, rest } = splitLongLine(headline);
     headline = line;
     if (rest) bullets.unshift(rest);
   }
-  return { headline, bullets, keySteps, code, complexity, say, tip, note, alsoAsked, labelled };
+  return {
+    headline,
+    bullets,
+    layout,
+    keySteps,
+    code,
+    complexity,
+    say,
+    note,
+    alsoAsked,
+    labelled,
+  };
 }
 
 /**
@@ -324,22 +362,23 @@ export function labelOf(line: string): { label: string; text: string } | null {
 }
 
 /**
- * The answer as plain text for the clipboard: the answer line, "- " bullets, the code, what to say
- * and the tip. The private note is left out: it is not part of what the user says.
+ * The answer as plain text for the clipboard: the answer line, "- " bullets (or, in the "Read it out" format,
+ * paragraphs), the code and what to say. The private note is left out: it is not part of what the user says.
+ * ADR-0156: no Tip.
  *
- * @param text The answer text.
+ * @param text   The answer text.
+ * @param format ADR-0156: the user's answer format, when known.
  * @returns Clean text.
  * Called from: AnswerPanel.tsx and CompactView.tsx (Copy); tests
  */
-export function answerText(text: string): string {
-  const { headline, bullets, code, complexity, say, tip } = splitAnswer(text, true);
+export function answerText(text: string, format?: AnswerFormat): string {
+  const { headline, bullets, layout, code, complexity, say } = splitAnswer(text, true, format);
   return [
     headline,
-    ...bullets.map((bullet) => `- ${bullet}`),
+    ...bullets.map((bullet) => (layout === 'paragraphs' ? bullet : `- ${bullet}`)),
     ...code.map((block) => block.text),
     ...(complexity ? [`Complexity: ${complexity}`] : []),
     ...(say ? [say] : []),
-    ...(tip ? [tip] : []),
   ].join('\n');
 }
 

@@ -24,7 +24,9 @@ import {
   LIVE_CONTRACT,
   liveEndReminder,
   NOTES_CONTRACT,
-  UNSUPPORTED_FACT_RULE,
+  NO_PROMISE_RULE,
+  CLEAR_MEANING_RULE,
+  PERSONAL_FACTS_RULE,
 } from '@/server/prompts/contract';
 import { DEFAULT_PROMPTS } from '@/server/prompts/defaults';
 import { PREFERENCES_HEADING } from '@/server/prompts/preferences';
@@ -89,8 +91,9 @@ describe('the app contract', () => {
       'garbled: when the words make no sense',
       'write only the two hidden lines, with nothing between them',
       'none: when the words ask the user nothing',
-      'The first line after the hidden line is the answer line',
-      '"Tip:"',
+      'The answer starts on the line after the hidden line',
+      "laid out in the user's answer format",
+      'There is no tip line',
       '"Note:"',
       '"Key steps:"',
       '"Complexity:"',
@@ -130,33 +133,41 @@ describe('the order and who wins', () => {
     expect(session.indexOf('Mention the free trial')).toBeGreaterThan(heading);
     // The question, then the reminder last.
     expect(tail.indexOf('Question to answer:')).toBeLessThan(tail.indexOf('Reminder from the app'));
-    expect(tail.trimEnd().endsWith(GENERAL_KNOWLEDGE_RULE)).toBe(true);
+    expect(tail.trimEnd().endsWith(CLEAR_MEANING_RULE)).toBe(true);
   });
 
   it("lets the user's Short / paragraph preference win over an admin's detailed bullets", () => {
     const { session, tail } = parts(REQUEST, ADMIN_TEXT);
     // The user's choice with its meaning, after the admin text, under the heading that says it wins.
     expect(session).toContain(
-      'Answer format: paragraph (one short paragraph that starts with the direct answer, with no bullets)',
+      'Answer format: paragraph (natural spoken sentences the user can read out word for word',
     );
     expect(session).toContain(
       'Answer length: short (the whole answer, every line together, takes about 10 to 20 seconds to say)',
     );
     // And restated last of all, after the admin text and the question.
     expect(tail).toContain(
-      "follow the user's answer format and length exactly (format: paragraph (one short paragraph",
+      "follow the user's answer format and length exactly, as the only guide to the layout (format: paragraph (natural spoken sentences",
     );
     expect(tail).toContain('length: short (');
     expect(tail).not.toContain('detailed');
   });
 
-  it('keeps ADR-0088 word for word in the end reminder, not in a rollback', () => {
-    expect(liveEndReminder(SESSION)).toContain(UNSUPPORTED_FACT_RULE);
-    expect(UNSUPPORTED_FACT_RULE).toContain('never answer yes or no and never guess');
-    expect(UNSUPPORTED_FACT_RULE).toContain('with no bullets at all');
-    expect(parts({ ...REQUEST, styleVersion: 'previous' }).tail).not.toContain(
-      UNSUPPORTED_FACT_RULE,
-    );
+  it('ends with the two kinds of facts, no promises and clear meaning (ADR-0158), not in a rollback', () => {
+    const reminder = liveEndReminder(SESSION);
+    for (const rule of [
+      PERSONAL_FACTS_RULE,
+      GENERAL_KNOWLEDGE_RULE,
+      NO_PROMISE_RULE,
+      CLEAR_MEANING_RULE,
+    ]) {
+      expect(reminder).toContain(rule);
+      expect(parts({ ...REQUEST, styleVersion: 'previous' }).tail).not.toContain(rule);
+    }
+    expect(NO_PROMISE_RULE).toContain('never answer yes or no and never guess');
+    // ADR-0158: the old "I'll confirm … send it after the call" promise is gone from everything the model reads.
+    const { rules, session, tail } = parts(REQUEST);
+    expect([rules, session, tail].join('\n')).not.toContain('send it after the call');
   });
 });
 

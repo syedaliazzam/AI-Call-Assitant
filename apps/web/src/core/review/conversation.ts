@@ -14,7 +14,7 @@
  *
  * Runs on this device only; nothing here is sent or logged.
  */
-import { hasSeveralVoices, voiceName } from '../transcript/voices';
+import { fillVoices, hasSeveralVoices, voiceName } from '../transcript/voices';
 import { cardQuestion, splitAnswer } from '../answer/format';
 import { mergeAnswers } from '../answer/history';
 import { CALL_GAP_MS } from '../storage/migrate';
@@ -339,7 +339,7 @@ type DownloadSession = Pick<Session, 'company' | 'role' | 'contactName'> &
  * The paragraphs of a download, shared by TXT and PDF so they always say the same (v1.3.2, the Otter
  * export format): blocks separated by one blank line. A turn is "<Speaker name>  <mm:ss>" then its words;
  * an answer is "Paramount AI answered  <mm:ss>" then "Question:" and "Answer:" lines, written out in full
- * (bullets, code, tip), never its private note.
+ * (bullets, code; ADR-0156: never a Tip), never its private note.
  *
  * @param session     The session.
  * @param items       The conversation.
@@ -374,20 +374,36 @@ function paragraphs(
    * @param turn The turn.
    * @returns The name.
    */
+  const entries = conversationEntries(items, terms);
+  // ADR-0159: a turn whose voice was not known takes the nearest voice of its own call (never a separate person).
+  const turnVoice = new Map<object, number | undefined>();
+  const callTurns = new Map<
+    string,
+    { speaker: string; voice?: number; parts: readonly { lineIds: readonly string[] }[] }[]
+  >();
+  for (const entry of entries) {
+    if (entry.kind !== 'turn') continue;
+    const callId = lineCall.get(entry.turn.parts[0]?.lineIds[0] ?? '') ?? '';
+    callTurns.set(callId, [...(callTurns.get(callId) ?? []), entry.turn]);
+  }
+  for (const turns of callTurns.values()) {
+    fillVoices(turns).forEach((voice, index) => turnVoice.set(turns[index]!, voice));
+  }
   const themNameOf = (turn: {
     voice?: number;
     parts: readonly { lineIds: readonly string[] }[];
   }) => {
     const callId = lineCall.get(turn.parts[0]?.lineIds[0] ?? '') ?? '';
-    if (turn.voice === undefined || !hasSeveralVoices(callVoices.get(callId) ?? [])) {
+    const voice = turn.voice ?? turnVoice.get(turn);
+    if (voice === undefined || !hasSeveralVoices(callVoices.get(callId) ?? [])) {
       return names.them;
     }
-    return voiceName(turn.voice, session.voiceNames?.[callId]);
+    return voiceName(voice, session.voiceNames?.[callId]);
   };
   const blocks: PdfLine[][] = [
     [{ text: about ? `Paramount AI transcript: ${about}` : 'Paramount AI transcript', bold: true }],
   ];
-  for (const entry of conversationEntries(items, terms)) {
+  for (const entry of entries) {
     if (entry.kind === 'call') {
       // 1.5.1 (ADR-0069): every call, the first too, with its real start; and a call that heard nothing
       // from the other side says so (a short first call looked like noise before the second one).
@@ -406,10 +422,7 @@ function paragraphs(
       continue;
     }
     const { answer } = entry;
-    const { headline, bullets, code, complexity, say, tip, alsoAsked } = splitAnswer(
-      answer.text,
-      true,
-    );
+    const { headline, bullets, code, complexity, say, alsoAsked } = splitAnswer(answer.text, true);
     const question = cardQuestion(
       answer.question,
       answer.cleanQuestion,
@@ -428,7 +441,6 @@ function paragraphs(
     if (complexity) block.push({ text: `Complexity: ${complexity}` });
     // Labelled, so the file says which line is which.
     if (say) block.push({ text: `Say: ${say}` });
-    if (tip) block.push({ text: `Tip: ${tip}` });
     // ADR-0133: the questions the answer left for the next press.
     if (alsoAsked) block.push({ text: `Also asked: ${alsoAsked}` });
     blocks.push(block);

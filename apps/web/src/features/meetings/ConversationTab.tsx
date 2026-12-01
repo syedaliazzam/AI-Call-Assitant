@@ -70,8 +70,7 @@ function AnswerCard({
   const [open, setOpen] = useState(true);
   const parts = splitAnswer(answer.text, true);
   const question = cardQuestion(answer.question, answer.cleanQuestion, terms, '');
-  const hasMore =
-    parts.bullets.length > 0 || parts.code.length > 0 || Boolean(parts.say || parts.tip);
+  const hasMore = parts.bullets.length > 0 || parts.code.length > 0 || Boolean(parts.say);
   const bodyId = `answer-${answer.id}`;
   return (
     <article
@@ -115,11 +114,6 @@ function AnswerCard({
                 {parts.say && (
                   <p>
                     <span className="font-semibold">Say:</span> {parts.say}
-                  </p>
-                )}
-                {parts.tip && (
-                  <p>
-                    <span className="font-semibold">Tip:</span> {parts.tip}
                   </p>
                 )}
               </div>

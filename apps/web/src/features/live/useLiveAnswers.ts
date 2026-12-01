@@ -75,7 +75,8 @@ import {
   type PressWatch,
   type PressWindow,
 } from '@/core/answer/newestQuestion';
-import { splitAnswer } from '@/core/answer/format';
+import { splitAnswer, type AnswerFormat } from '@/core/answer/format';
+import { cleanLiveAnswer, promisesAllowed } from '@/core/answer/cleanAnswer';
 import {
   emptyMemory,
   memoryDue,
@@ -137,6 +138,11 @@ type AskAgainOptions = Record<string, unknown> & {
   replaces: string;
   /** Marks the second request, so a second empty reply ends with a notice. */
   emptyRetry: true;
+  /**
+   * ADR-0157: the retry asks the newest words as one question, without the "since the last answer" window, so
+   * a reply the window confused is followed by the request shape measured before it (no empty card).
+   */
+  noWindow: true;
 };
 
 /**
@@ -277,6 +283,11 @@ export interface AnswerEntry {
    * review say "Answer cut off"). Saved with the answer. Absent otherwise.
    */
   cutOff?: true;
+  /**
+   * ADR-0156: the session's answer format when this answer was asked, so its card lays it out that way
+   * ("Read it out" = spoken paragraphs, never bullets). In memory only.
+   */
+  format?: AnswerFormat;
   /**
    * ADR-0076 (E3 rule 2): the press gave up waiting for the other side's last words, so the question may
    * be incomplete (the card says so). In memory only.
@@ -1067,6 +1078,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
          * removes the card with a notice instead of asking a third time.
          */
         emptyRetry?: boolean;
+        /** ADR-0157: send no "since the last answer" window (the silent retry of an empty reply). */
+        noWindow?: boolean;
         /** ADR-0107: the press's trace id (the screenshot trace), kept on the card's timing entry. */
         traceId?: string;
       } = {},
@@ -1195,6 +1208,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         ...(memoryRef.current.text ? { memory: memoryRef.current.text } : {}),
         // ADR-0138: who among the other side's people said each line, when there are several.
         voiceNames: voiceNamesRef.current,
+        // ADR-0157: a key press sends everything said since the last answer; the model chooses what to answer.
+        ...(mode === 'answer' && pressFor && options.noWindow !== true ? { press: pressFor } : {}),
         // Found by looking back past a greeting or an instruction: asked as it is.
         ...(picked?.kind === 'question' && (picked.lookedBack || partOfLines)
           ? { question: picked.selected.text }
@@ -1292,6 +1307,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         status: 'streaming',
         askedAt: Date.now(),
         model: session.preferences.model,
+        // ADR-0156: the card lays the answer out in the format chosen for the session.
+        format: session.preferences.style.format,
         rating: null,
         note: '',
         // ADR-0123: typed, spoken as a voice question, or the user's own spoken question: their own words.
@@ -1614,6 +1631,14 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       const endRetry = () => {
         setRetryingId((current) => (current === entry.id ? null : current));
       };
+      // ADR-0156, ADR-0158: the text the card shows and saves: no Tip lines, and no invented promise (sending
+      // something later, a follow-up) unless the session's own instructions or documents speak of follow-ups.
+      const keepPromises = promisesAllowed([
+        session.instructions,
+        ...documents.map((document) => document.text),
+      ]);
+      const shownText = (raw: string, finished: boolean) =>
+        cleanLiveAnswer(raw, { finished, keepPromises });
       // ADR-0099: the call's id goes with the request (OpenAI's prompt_cache_key; nothing else reads it).
       // ADR-0101: a voice question is marked spoken (the prompt says speech recognition wrote it).
       const sent = {
@@ -1714,7 +1739,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           }
           update(entry.id, { meta });
         },
-        onText: (text) => {
+        onText: (raw) => {
+          const text = shownText(raw, false);
           if (!firstWordLogged) {
             firstWordLogged = true;
             callTimings.noteAnswer({ answerId: timingId, firstWordAt: Date.now() });
@@ -1735,7 +1761,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
             update(entry.id, { text, held: false });
           } else update(entry.id, { text });
         },
-        onDone: (text, done, timeline) => {
+        onDone: (raw, done, timeline) => {
+          // ADR-0156: an answer that was only a Tip line has no text left, so it is asked again like an empty one.
+          const text = shownText(raw, true);
           endRetry();
           idleSinceRef.current = Date.now();
           if (streamingIdRef.current === entry.id) streamingIdRef.current = null;
@@ -1796,6 +1824,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
                 pressedAt: keyPressAt,
                 replaces: entry.id,
                 emptyRetry: true,
+                noWindow: true,
               });
             if (!asked) {
               // ADR-0154: no retry went out after all: the user's own lines are given back too.

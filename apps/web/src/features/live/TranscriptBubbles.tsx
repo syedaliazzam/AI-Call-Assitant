@@ -20,7 +20,7 @@
  */
 'use client';
 
-import { hasSeveralVoices, voiceName } from '@/core/transcript/voices';
+import { fillVoices, hasSeveralVoices, voiceName } from '@/core/transcript/voices';
 import { InlineRename } from '@/ui/InlineRename';
 import { useMemo, useState } from 'react';
 import type { TranscriptGroup } from '@/core/transcript/group';
@@ -152,6 +152,12 @@ export function TranscriptBubbles<T extends BubbleGroup>({
       })),
     [groups],
   );
+  // ADR-0159: a "Them" turn whose voice is not known yet shows the nearest voice's name, never the other side's
+  // general name ("Interviewer") as if it were another person.
+  const turnVoices = useMemo(() => {
+    const voices = fillVoices(turns.map((shown) => shown.turn));
+    return new Map(turns.map((shown, index) => [shown.id, voices[index]]));
+  }, [turns]);
   if (turns.length === 0) return <p className="text-[13px] text-ui-muted">{emptyText}</p>;
   // Before the call's start is known, the first words count from 00:00.
   const start = startedAt ?? turns[0]!.turn.tStart;
@@ -165,7 +171,7 @@ export function TranscriptBubbles<T extends BubbleGroup>({
   const row = ({ turn }: ShownTurn<T>) => {
     const style = SPEAKER_STYLE[turn.speaker];
     const you = turn.speaker === 'you';
-    const voice = !you && severalVoices ? turn.voice : undefined;
+    const voice = !you && severalVoices ? turnVoices.get(turn.id) : undefined;
     const name = you
       ? youName?.trim() || DEFAULT_YOU_NAME
       : voice !== undefined

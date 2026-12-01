@@ -31,9 +31,11 @@ import { parseAnswerRequest } from '@/server/validate';
  * garbled or none) and the default prompt's screenshot section (find the question or task and answer it),
  * checked with the answers, screenshots, screenshot-types and screen-only groups. Earlier history:
  * ADR-0032, v1.0.1–v1.4, ADR-0084 (unchanged), ADR-0086, ADR-0088, ADR-0089 (see git history of this
- * file). Changing it needs a re-run of the answers group.
+ * file). Changing it needs a re-run of the answers group. 2 Dec 2026 (ADR-0156 to ADR-0158): the contract's
+ * Tip, answer-line and question-line wording and the default prompt's rewrite (two kinds of facts, no promises,
+ * no Tip, the format decides the layout); released without an evaluation run, at the developer's request.
  */
-const RULES_SHA256 = 'e837e15711cfc391411b8788fad7d32fe22c60d79e1a7c75f1937aef28e8b076';
+const RULES_SHA256 = 'bee28c26f7580f1767e238719f62fdaec8aa9a03f84330d62c98fdcb113653c4';
 
 /**
  * SHA-256 of the v-previous rules block (the rollback target, ADR-0032). It must stay byte-for-byte

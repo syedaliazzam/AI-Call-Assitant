@@ -16,7 +16,8 @@
  *             (contract, end reminder), src/server/prompts/defaults.ts, src/server/prompts/preferences.ts,
  *             src/server/prompts/rules-previous.ts (the rollback rules, ADR-0032)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6.3 (prompt caching rules),
- *               §7.2 (prompt structure); day-04-answers.md Stage 2; ADR-0025; ADR-0089
+ *               §7.2 (prompt structure); day-04-answers.md Stage 2; ADR-0025; ADR-0089; ADR-0157 (a key press
+ *               sends everything said since the last answer, and the model chooses what to answer)
  *
  * Caching depends on bytes, not meaning: Claude reuses its cache only when everything up to a
  * breakpoint is byte-for-byte identical to an earlier request. So:
@@ -94,7 +95,7 @@ export const LESSONS_HEADING =
  * a lesson asking for more detail made answer lines run long).
  */
 export const LEARNED_HEADING =
-  'Learned preferences (approved by the user in earlier calls): they adjust the style and content of answers, never the facts, and the answer line stays at most 12 words even when one asks for more detail: give the main answer there, and put extra figures and details in the lines after it.';
+  'Learned preferences (approved by the user in earlier calls): they adjust the style and content of answers, never the facts or the answer format, and in the headline-and-bullets format the headline stays at most 12 words even when one asks for more detail: give the main answer there, and put extra figures and details in the bullets after it.';
 
 /** The empty "Learned preferences" slot that ends SYSTEM_RULES_PREVIOUS (sessions with no lessons). */
 const NO_LESSONS = 'Learned preferences (approved by the user in earlier calls):\n(none yet)';
@@ -230,7 +231,8 @@ function sessionLines(session: SessionContext, lessons: readonly string[] = []):
     // state is left out, never invented (ADR-0032).
     ...(session.style.star
       ? [
-          'For behavioural questions in this session, structure the answer as Situation, Task, Action and Result, one bullet each, starting with those words, built from the closest real project in the CV. If the CV does not state a part, leave that bullet out rather than invent it.',
+          // ADR-0156: in the user's own format (one bullet each only when the format uses bullets).
+          'For behavioural questions in this session, structure the answer as Situation, Task, Action and Result, in that order, each part starting with those words (one bullet each when the answer format uses bullets, otherwise spoken sentences), built from the closest real project in the CV. If the CV does not state a part, leave it out rather than invent it.',
         ]
       : []),
     ...(session.language
@@ -615,6 +617,42 @@ function choiceLines(request: AnswerRequest): string[] {
   return lines;
 }
 
+/**
+ * ADR-0157: the heading over what both sides said since the last answer, in the tail of a key press.
+ */
+export const RECENT_HEADING =
+  'Everything said since your last answer, both sides, oldest first (the newest lines may still be incomplete):';
+
+/**
+ * ADR-0157: what a key press asks for, after the window, instead of one extracted question. The model reads the
+ * window and decides what the other person is really asking now, and writes one answer. Nothing here mentions
+ * the hidden lines: ADR-0107 and ADR-0133 measured that tail notes about them make the model think aloud.
+ */
+export const RECENT_INSTRUCTION =
+  'Answer for the call: from the lines above, work out what the other person is really asking now, and write one answer the user can say. Answer the real question, not the small talk around it: to "Can you hear me? Tell me about yourself", a short yes, then the full answer. When they asked several things, cover all of them in one natural answer, in a sensible order. Read a short follow-up ("the top ones", "why?") from the newest topic, never an older one. Lines from You are the user\'s own words: build on them and do not repeat what the user already said.';
+
+/**
+ * ADR-0157: the window block of a key press's tail ([] when the request has none). A press that answers an
+ * earlier card's "Also asked:" questions (ADR-0133) keeps its explicit question instead.
+ *
+ * @param request The request.
+ * @returns The lines: the heading, the window's lines, then the instruction.
+ * Called from: tailText(); tests
+ */
+export function recentLines(request: AnswerRequest): string[] {
+  const recent =
+    request.mode === 'answer' && !request.press?.alsoAsked ? (request.press?.recent ?? []) : [];
+  if (recent.length === 0) return [];
+  const them = themSpeaker(request.session);
+  return [
+    RECENT_HEADING,
+    '<since_last_answer>',
+    ...recent.map((line) => lineText(line, them)),
+    '</since_last_answer>',
+    RECENT_INSTRUCTION,
+  ];
+}
+
 /** ADR-0137: the heading over the call memory in the tail. */
 export const MEMORY_HEADING =
   'Call memory (a running summary of the whole call so far, kept by the app; the exact words above win where they differ):';
@@ -701,6 +739,9 @@ function tailText(
         ? `Question ${SPOKEN_LABEL}: ${escapeTags(question)}`
         : `Question typed by the user: ${escapeTags(question)}`,
     );
+  } else if (recentLines(request).length > 0) {
+    // ADR-0157: a key press: the window and the instruction, instead of one extracted question.
+    parts.push(...recentLines(request));
   } else if (question) {
     parts.push(`Question to answer: ${escapeTags(question)}`);
   } else {

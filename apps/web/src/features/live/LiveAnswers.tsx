@@ -473,7 +473,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     props.hearing?.themSpeechAt?.() ?? null,
   );
   const compactState = useMemo<CompactState>(() => {
-    const parts = entry ? splitAnswer(entry.text) : null;
+    const parts = entry ? splitAnswer(entry.text, false, entry.format) : null;
     const answeredIds = answeredGroupIds(
       groups,
       answeredSpanList.map((item) => item.span),
@@ -532,6 +532,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
               claims: entry.claims ?? [],
               // ADR-0121: the reply reached its output limit (the overlay card says so).
               ...(entry.cutOff ? { cutOff: true } : {}),
+              // ADR-0156: the overlay card lays it out in the same format.
+              ...(entry.format ? { format: entry.format } : {}),
               askedAt: entry.askedAt,
               rating: entry.rating,
               reported: entry.reported ?? false,
