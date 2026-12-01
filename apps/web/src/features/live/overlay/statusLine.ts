@@ -15,6 +15,8 @@
  * in the rename offer (ADR-0093), which is shown, never logged.
  */
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
+// ADR-0149: the Answer key in words, from the one source (ADR-0128).
+import { shownKeyLabel } from '@/ui/shownKeys';
 import { MAC_RECORDING_TEXT, PRIVATE_OFF_TEXT } from '../PrivateOffWarning';
 
 /** The button beside a message. */
@@ -53,6 +55,7 @@ export interface StatusMessage {
     | 'mic-silent'
     | 'them-silent'
     | 'answer-key'
+    | 'key-apps'
     | 'private-off'
     | 'private-off-call'
     | 'rename-them'
@@ -116,6 +119,20 @@ export const PRIVATE_OFF_CALL_TEXT_MAC =
  * something. After that it falls back to its usual place.
  */
 export const FRESH_NOTICE_MS = 5_000;
+
+/**
+ * ADR-0149: the warning line's words when key apps run on a Mac.
+ *
+ * @param apps Their names.
+ * @param mac  True on a Mac (always, today: only a Mac shell reports them).
+ * @returns The words, for example "ParakeetAI is open and may take ⌘ ↵".
+ * Called from: statusMessage(); tests
+ */
+export function keyAppsText(apps: readonly string[], mac: boolean): string {
+  const names =
+    apps.length === 1 ? apps[0]! : `${apps.slice(0, -1).join(', ')} and ${apps.at(-1)!}`;
+  return `${names} ${apps.length === 1 ? 'is' : 'are'} open and may take ${shownKeyLabel('answer', mac)}`;
+}
 
 /** ADR-0082: the headphones hint, short. */
 export const HEADPHONES_TEXT = 'Speakers echoing — use headphones';
@@ -193,6 +210,17 @@ export function statusMessage(
       key: 'answer-key',
       text: `${state.answerKeyTaken} is used by another app`,
       tone: 'alert',
+      action: { kind: 'command', command: { type: 'hotkey-settings' }, label: 'Hotkeys' },
+    };
+  }
+  // ADR-0149 (Mac 1.8.4): an app known to take global keys runs; on a Mac it may take the Answer key silently.
+  if (state.keyApps && state.keyApps.length > 0) {
+    return {
+      key: 'key-apps',
+      text: keyAppsText(state.keyApps, mac),
+      tone: 'warning',
+      detail:
+        'On a Mac two apps can use the same shortcut, and a key press goes to only one of them. Quit the other app for the call, or change its shortcut.',
       action: { kind: 'command', command: { type: 'hotkey-settings' }, label: 'Hotkeys' },
     };
   }

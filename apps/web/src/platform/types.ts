@@ -513,7 +513,9 @@ export interface Platform {
    *                  them. ADR-0110 (amended 25 Nov 2026): the third lists the taken ones the page does not
    *                  handle (show or hide, moves, Click-through, Rec), which then do not work at all.
    *                  ADR-0055 (amended 26 Nov 2026): the fourth lists every taken one by its action (so the
-   *                  page knows when the Click-through shortcut cannot turn the mode off).
+   *                  page knows when the Click-through shortcut cannot turn the mode off). ADR-0149: called again
+   *                  when a taken key comes free (all lists empty: the warnings go), and the fifth lists the apps known
+   *                  to take global keys that run on a Mac (they may take the Answer key).
    * @returns A function that removes the listener (and, on desktop, releases the shortcuts).
    */
   onHotkey(
@@ -523,6 +525,7 @@ export interface Platform {
       answerTaken?: string | null,
       unavailable?: string[],
       takenActions?: readonly string[],
+      keyApps?: readonly string[],
     ) => void,
   ): () => void;
 

@@ -389,6 +389,48 @@ export interface HotkeyStatus {
    * Screenshot then work only while Kite has focus; the overlay shortcuts do not work.
    */
   registered: boolean;
+  /**
+   * ADR-0149 (Mac 1.8.4): the names of running apps known to use global shortcuts (ParakeetAI, Raycast, Alfred…),
+   * on the Answer key only. On a Mac two apps can hold the same key and nobody is told: the press may go to the
+   * other app. Absent on Windows (registering there fails instead) and from older apps.
+   */
+  sharedWith?: string[];
+}
+
+/**
+ * ADR-0149: apps known to take global shortcuts on a Mac, as their process names start (matched without case). Shown
+ * by name when one runs during a call, so the user knows why ⌘↵ may not reach Paramount AI.
+ */
+export const MAC_KEY_APPS: readonly string[] = [
+  'ParakeetAI',
+  'Parakeet',
+  'Cluely',
+  'Raycast',
+  'Alfred',
+  'BetterTouchTool',
+  'Karabiner',
+  'Final Round AI',
+  'Interview Coder',
+  'LockedIn AI',
+];
+
+/**
+ * ADR-0149: which known key apps (MAC_KEY_APPS) are among running process names.
+ *
+ * @param processNames The running processes' names (their file names, without folders).
+ * @returns The apps' names, each once, in MAC_KEY_APPS' order.
+ * Called from: apps/desktop/src/main.ts (keyApps, on a Mac); tests
+ */
+export function keyAppsAmong(processNames: readonly string[]): string[] {
+  const names = processNames.map((name) => name.toLowerCase());
+  const found = MAC_KEY_APPS.filter((app) =>
+    names.some((name) => name.startsWith(app.toLowerCase())),
+  );
+  // "Parakeet" is the start of "ParakeetAI": keep the longer name only.
+  return found.filter(
+    (app) =>
+      !found.some((other) => other !== app && other.toLowerCase().startsWith(app.toLowerCase())),
+  );
 }
 
 /** ADR-0139: what a Settings → Hotkeys group is for; the groups show in HOTKEY_GROUPS' order. */

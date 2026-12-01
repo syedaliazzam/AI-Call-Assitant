@@ -393,6 +393,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
   const [takenUnavailable, setTakenUnavailable] = useState<string[]>([]);
   // ADR-0076 (G4): the Answer shortcut's label when another app holds it (a lasting overlay warning).
   const [answerTaken, setAnswerTaken] = useState<string | null>(null);
+  // ADR-0149 (Mac 1.8.4): the key apps running, which may take the Answer key (an overlay warning).
+  const [keyApps, setKeyApps] = useState<readonly string[]>([]);
   const mac = useSyncExternalStore(subscribeNever, isMac, () => false);
   const entry = answers.index >= 0 ? (answers.entries[answers.index] ?? null) : null;
   // ADR-0112: a silent retry's card is hidden, but an answer is still on its way.
@@ -512,6 +514,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
       headphonesHint,
       ...(props.callNotice ? { callNotice: props.callNotice } : {}),
       ...(answerTaken ? { answerKeyTaken: answerTaken } : {}),
+      ...(keyApps.length > 0 ? { keyApps: [...keyApps] } : {}),
       sessionId: props.session.id,
       micDeviceId: props.micDeviceId ?? '',
       ...(props.themSourceLabel ? { themSourceLabel: props.themSourceLabel } : {}),
@@ -593,6 +596,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     headphonesHint,
     props.callNotice,
     answerTaken,
+    keyApps,
     props.session.id,
     props.session.contactName,
     props.nameOffer,
@@ -962,7 +966,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
             setAskKiteCount((count) => count + 1);
           }
         },
-        (labels, answer, unavailable, takenActions) => {
+        (labels, answer, unavailable, takenActions, apps) => {
+          setKeyApps(apps ?? []);
           // ADR-0145: which of the call's keys another app holds (action codes only).
           callTimings.noteTrace('hotkeys-taken', {
             count: takenActions?.length ?? labels.length,

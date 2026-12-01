@@ -312,6 +312,11 @@ export interface CompactState {
    * whole call); absent otherwise.
    */
   answerKeyTaken?: string;
+  /**
+   * ADR-0149 (Mac 1.8.4): the running apps known to take global keys (ParakeetAI, Raycast…), which may take the Answer
+   * key from Paramount AI; absent or empty otherwise.
+   */
+  keyApps?: string[];
   /** v1.1.0: the session's id, for Edit session. */
   sessionId?: string;
   /** v1.1.0: the microphone in use ('' for the system's default). */

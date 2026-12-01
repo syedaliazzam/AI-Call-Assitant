@@ -14,6 +14,7 @@
  */
 import type {
   DesktopOs,
+  HotkeyStatus,
   KiteDesktopApi,
   OverlayLayout,
   OverlayMode,
@@ -154,6 +155,9 @@ const UNSUPPORTED_PROTECTION: ShareProtectionState = { on: false, supported: fal
 
 /** A hotkey seen twice within this many ms (global shortcut and in-page key) counts once. */
 const DUPLICATE_PRESS_MS = 150;
+
+/** ADR-0149: while a call key is taken, the page asks the shell again this often, ms (the shell retries every 10 s). */
+export const TAKEN_RECHECK_MS = 15_000;
 
 /**
  * Turns an Electron accelerator into the label users know.
@@ -722,29 +726,65 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
       );
       const stopGlobal = bridge.onHotkey?.((action) => once(action, 'global'));
       let active = true;
+      /** ADR-0149: whether a taken key (or a key app) was reported, so a later all-clear is reported too. */
+      let reported = false;
+      /** ADR-0149: the call's own keys (a check also lists Transcript's and Ask AI's, which are not the call's). */
+      let callActions: ReadonlySet<string> = new Set();
+      /** ADR-0149: the re-check while a key is taken. */
+      let recheck: ReturnType<typeof setInterval> | null = null;
+      /**
+       * Tells the page which of the call's keys another app holds (and, on a Mac, which key apps run).
+       *
+       * @param statuses The shell's statuses.
+       * @returns How many of the call's keys are taken.
+       */
+      const report = (statuses: readonly HotkeyStatus[]): number => {
+        const taken = statuses.filter(
+          (status) => callActions.has(status.action) && !status.registered,
+        );
+        const keyApps = statuses.find((status) => status.action === 'answer')?.sharedWith ?? [];
+        if (!active || (taken.length === 0 && keyApps.length === 0 && !reported))
+          return taken.length;
+        reported = taken.length > 0 || keyApps.length > 0;
+        // ADR-0076 (G4): the Answer shortcut is named apart, for the overlay's lasting warning.
+        const answer = taken.find((status) => status.action === 'answer');
+        // ADR-0110 (amended 25 Nov 2026): the page handles some of them itself (they still work with
+        // Paramount AI in front); the rest (show or hide, moves, Click-through, Rec) then do not work.
+        const label = (status: HotkeyStatus) => acceleratorLabel(status.accelerator, bridge.os);
+        onTaken?.(
+          taken.filter((status) => worksInPage(status.action)).map(label),
+          answer ? acceleratorLabel(answer.accelerator, bridge.os) : null,
+          taken.filter((status) => !worksInPage(status.action)).map(label),
+          // ADR-0055 (amended 26 Nov 2026): by action, so the page knows when Click-through's key is taken.
+          taken.map((status) => status.action),
+          // ADR-0149 (Mac 1.8.4): the key apps running, which may take the Answer key.
+          keyApps,
+        );
+        return taken.length;
+      };
       bridge
         .setHotkeysEnabled?.(true)
         .then((statuses) => {
-          const taken = statuses.filter((status) => !status.registered);
-          if (active && taken.length > 0) {
-            // ADR-0076 (G4): the Answer shortcut is named apart, for the overlay's lasting warning.
-            const answer = taken.find((status) => status.action === 'answer');
-            // ADR-0110 (amended 25 Nov 2026): the page handles some of them itself (they still work with
-            // Paramount AI in front); the rest (show or hide, moves, Click-through, Rec) then do not work.
-            const label = (status: (typeof taken)[number]) =>
-              acceleratorLabel(status.accelerator, bridge.os);
-            onTaken?.(
-              taken.filter((status) => worksInPage(status.action)).map(label),
-              answer ? acceleratorLabel(answer.accelerator, bridge.os) : null,
-              taken.filter((status) => !worksInPage(status.action)).map(label),
-              // ADR-0055 (amended 26 Nov 2026): by action, so the page knows when Click-through's key is taken.
-              taken.map((status) => status.action),
-            );
-          }
+          callActions = new Set(statuses.map((status) => status.action));
+          if (report(statuses) === 0 || !bridge.checkHotkeys) return;
+          // ADR-0149: the shell tries a taken key again during the call (desktop 1.8.4 / 1.7.7); a check now and
+          // then shows the page when it came free, so its warning goes away. An older shell answers the same.
+          recheck = setInterval(() => {
+            void bridge
+              .checkHotkeys?.()
+              .then((now) => {
+                if (report(now) === 0 && recheck) {
+                  clearInterval(recheck);
+                  recheck = null;
+                }
+              })
+              .catch(() => undefined);
+          }, TAKEN_RECHECK_MS);
         })
         .catch(() => undefined);
       return () => {
         active = false;
+        if (recheck) clearInterval(recheck);
         stopPage();
         stopGlobal?.();
         void bridge.setHotkeysEnabled?.(false).catch(() => undefined);
