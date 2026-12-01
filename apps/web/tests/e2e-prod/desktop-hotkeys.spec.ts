@@ -20,7 +20,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -386,12 +386,26 @@ test.beforeAll(async () => {
     { windowsHide: true, stdio: 'ignore' },
   );
   // PowerShell compiles the helper first (several seconds): wait until the target takes a harmless Shift press.
+  // Not fatal: while someone uses the computer, Windows may not let the target come to the front; key presses are
+  // then recorded as 'blocked' (never sent elsewhere) and the registration checks still run.
   await expect
-    .poll(() => pressKeys('shift', true), { timeout: 60_000, intervals: [2_000] })
-    .toBe('target');
+    .poll(() => pressKeys('shift', true), { timeout: 30_000, intervals: [2_000] })
+    .toBe('target')
+    .catch(() => results.push({ step: 'target-focus', ok: false }));
 });
 
 test.afterAll(async () => {
+  // ADR-0149: the shell's own log file (desktop 1.7.7 and later): which events it wrote, by name only.
+  const shellLog = await app
+    ?.evaluate(({ app: electronApp }) => electronApp.getPath('logs'))
+    .then((dir) => readFileSync(path.join(dir, 'shell.log'), 'utf8'))
+    .catch(() => '');
+  const events: Record<string, number> = {};
+  for (const line of (shellLog ?? '').split('\n').filter(Boolean)) {
+    const name = line.split(' ')[1] ?? '?';
+    events[name] = (events[name] ?? 0) + 1;
+  }
+  results.push({ step: 'shell-log', events });
   writeFileSync(path.join(OUT_DIR, 'result.json'), JSON.stringify(results, null, 1), 'utf8');
   target?.kill();
   await push([{ op: 'delete', kind: 'session', id: SESSION.id }]).catch(() => undefined);
@@ -450,7 +464,7 @@ test('2. first call: every key, from another app in front', async () => {
   for (const action of ['prev', 'next', 'zoom-in', 'zoom-out', 'zoom-reset']) await one(action);
   for (const action of ['script-bar', 'script-bar', 'click-through', 'click-through'])
     await one(action);
-  await one('record');
+  // Record is checked for registration only: its consent prompt would stay open over End.
   await one('ask-kite');
   await one('overlay-toggle', overlayVisible);
   await one('overlay-toggle', overlayVisible);
@@ -557,7 +571,8 @@ test('3. second call, with Ctrl+Enter held by another app at Connect', async () 
   const got1 = (await received(call, at1)).filter((a) => a === 'answer').length;
   // The other app lets go of the key mid-call.
   rmSync(flag, { force: true });
-  await call.waitForTimeout(2_000);
+  // ADR-0149 (Windows 1.7.7): the shell tries a taken key again every 10 s.
+  await call.waitForTimeout(13_000);
   const at2 = Date.now();
   const sent2 = pressKeys(KEYS.answer!, true);
   await call.waitForTimeout(2_000);

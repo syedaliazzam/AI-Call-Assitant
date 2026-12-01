@@ -17,7 +17,7 @@ Write each result in the table at the end (✓ / ✗ / what you saw). Nothing he
    - **Microphone:** Paramount AI on.
    - **Screen & System Audio Recording:** Paramount AI on.
    - Check also that the system is macOS **14.2 or later**: Apple menu → About This Mac. Older versions cannot capture the other side's sound.
-4. **Turn on the timing trace for the desktop app.** In the app's call window, the trace can only be switched on from the browser's developer tools. Skip this until the diagnostics fix (F1 in the investigation) ships; part 6 explains what to send instead.
+4. **Nothing to turn on for the logs.** Since 1 Dec 2026 every call keeps its own log (ADR-0145), and Mac 1.8.4 writes a small log file of its own (ADR-0149). Part 6 says how to send both.
 
 ## 1. Keys at the start of a call (3 min)
 
@@ -84,11 +84,13 @@ Keep the meeting window in front for each press. Press each key once and write w
 
 ## 6. Afterwards (2 min)
 
-Until the diagnostics fix ships, the desktop app's call log can be read only through the browser's developer tools. So please send:
+Please send:
 
 1. the table below;
 2. the **times** (to the minute) of every press that did nothing;
-3. the meeting app and its version, and the headphones used.
+3. the meeting app and its version, and the headphones used;
+4. the **call log**: during or right after the call, the overlay's **⋮ → Download call log** (a .json file, times and codes only);
+5. the **app's log file**: the Paramount AI icon in the menu bar → **Show log file** (`shell.log`; Mac 1.8.4 and later).
 
 ## Results table
 
