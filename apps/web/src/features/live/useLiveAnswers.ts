@@ -1832,6 +1832,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       hold,
       chunkIndex,
       rules,
+      setNotice,
     ],
   );
 
@@ -1933,7 +1934,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       setNotice(choice.kind === 'gap' ? GAP_NOTICE : nothingNewNotice(isMacComputer()));
       decided(choice.kind === 'gap' ? 'gap' : 'nothing-new');
     },
-    [ask, runner, transcript],
+    [ask, runner, transcript, setNotice],
   );
 
   /**
@@ -1959,7 +1960,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         callTimings.noteTrace('press-decision', { decision: 'released', trigger });
       decideNewest(trigger, keyPressAt, false);
     },
-    [decideNewest, hold],
+    [decideNewest, hold, setNotice],
   );
 
   // Batch C (P1-1): a held speculative answer is cancelled when the other person goes on: new words in the
@@ -2093,7 +2094,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       return;
     }
     setNotice(null);
-  }, [runner]);
+  }, [runner, setNotice]);
 
   const stop = useCallback(() => {
     if (!runner.busy()) return;
@@ -2264,7 +2265,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         }
       })();
     },
-    [ask, session.id],
+    [ask, session.id, setNotice],
   );
   useEffect(() => {
     screenshotRef.current = screenshot;
@@ -2320,7 +2321,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       capturingRef.current = false;
       setCapturing(false);
     }
-  }, [session.id]);
+  }, [session.id, setNotice]);
 
   /**
    * Mac 1.8.1 / Windows 1.7.5: "Wrong screen?" on a screenshot card: takes the next screen after the card's (the
@@ -2373,7 +2374,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         }
       })();
     },
-    [ask, entries, session.id],
+    [ask, entries, session.id, setNotice],
   );
 
   const askAboutScreen = useCallback(
@@ -2572,7 +2573,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         },
       };
     },
-    [ask, transcript],
+    [ask, transcript, setNotice],
   );
 
   const reanswer = useCallback(
