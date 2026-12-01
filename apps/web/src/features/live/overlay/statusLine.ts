@@ -2,7 +2,8 @@
  * File: apps/web/src/features/live/overlay/statusLine.ts
  * Purpose: What the overlay's warning line says (ADR-0082; ADR-0118: a slim line of its own under the
  *          transcript bar, shown only while a message applies; from ADR-0082 to ADR-0118 it replaced the live
- *          words on bar 2): the most important message there is, with its button. In order: listening paused, "Still in a call?", a voice question listening, a
+ *          words on bar 2): the most important message there is, with its button. In order: (ADR-0151) the call
+ *          stopped being transcribed (Reconnect), listening paused, "Still in a call?", a voice question listening, a
  *          channel that hears nothing (with its device list), another app holding the Answer key, a screen
  *          recording with Private off, the other call notices (catching up, cloud transcription), why the
  *          last voice question sent nothing, the answers' notice, Private off during the call, the offer to
@@ -64,7 +65,9 @@ export interface StatusMessage {
     | 'notice'
     // ADR-0148: a fresh press notice, with when it was set (a second press makes a new line).
     | `notice-${number}`
-    | 'headphones';
+    | 'headphones'
+    // ADR-0151: the call stopped being transcribed (with Reconnect).
+    | 'transcription-stopped';
   /** The words (short: one line of the bar). */
   text: string;
   /**
@@ -158,6 +161,16 @@ export function statusMessage(
   now = Date.now(),
 ): StatusMessage | null {
   if (!state || state.ended) return null;
+  // ADR-0151: the call stopped being transcribed and could not recover by itself: first, with Reconnect.
+  if (state.callNotice?.kind === 'transcription-stopped') {
+    return {
+      key: 'transcription-stopped',
+      text: state.callNotice.text,
+      tone: 'alert',
+      ...(state.callNotice.detail ? { detail: state.callNotice.detail } : {}),
+      action: { kind: 'command', command: { type: 'reconnect' }, label: 'Reconnect' },
+    };
+  }
   if (state.hygiene === 'paused') {
     return {
       key: 'paused',

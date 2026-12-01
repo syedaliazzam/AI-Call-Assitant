@@ -4,7 +4,7 @@
  * lines set aside ("filled in after the call"); nothing when all is well.
  */
 import { describe, expect, it } from 'vitest';
-import { callNoticeFor } from '@/core/live/callNotice';
+import { callNoticeFor, TRANSCRIPTION_STOPPED_TEXT } from '@/core/live/callNotice';
 
 describe('callNoticeFor', () => {
   it('says the microphone is silent, with the microphone list', () => {
@@ -41,5 +41,21 @@ describe('callNoticeFor', () => {
       text: 'Your lines will be filled in after the call.',
     });
     expect(callNoticeFor({ silent: null, backlog: 'ok', platform: 'desktop' })).toBeNull();
+  });
+
+  it('ADR-0151: "Transcription stopped — Reconnect" comes before everything else', () => {
+    const notice = callNoticeFor({
+      silent: 'them',
+      backlog: 'dropping',
+      platform: 'desktop',
+      cloudFallback: true,
+      stopped: true,
+    });
+    expect(notice).toMatchObject({
+      kind: 'transcription-stopped',
+      text: TRANSCRIPTION_STOPPED_TEXT,
+    });
+    expect(TRANSCRIPTION_STOPPED_TEXT).toBe('Transcription stopped — Reconnect');
+    expect(notice?.detail).toContain('Reconnect');
   });
 });

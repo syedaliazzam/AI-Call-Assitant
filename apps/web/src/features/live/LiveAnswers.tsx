@@ -119,6 +119,8 @@ export interface LiveAnswersProps {
   ending: boolean;
   /** Ends the call. */
   onEnd: () => void;
+  /** ADR-0151: reconnects the call (the overlay's "Transcription stopped — Reconnect" button). */
+  onReconnect?: () => void;
   /** Where answers, ratings and notes are saved (default: this device; tests may replace it). */
   store?: AnswerStore;
   /** Puts text on the clipboard (tests replace it). */
@@ -634,6 +636,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
   // The hotkeys call the latest actions (a ref, so the listener is added only once).
   const actions = useRef(answers);
   const onEnd = useRef(props.onEnd);
+  // ADR-0151: the latest Reconnect, for the overlay's command.
+  const onReconnect = useRef(props.onReconnect);
   const sessionIdRef = useRef(props.session.id);
   const dictationRef = useRef(props.dictation);
   const chatTargetRef = useRef(chatTarget);
@@ -775,6 +779,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     chatTargetRef.current = chatTarget;
     actions.current = answers;
     onEnd.current = props.onEnd;
+    onReconnect.current = props.onReconnect;
     onClearTranscript.current = props.onClearTranscript;
     renameThem.current = props.onRenameThem;
     dismissName.current = props.onDismissName;
@@ -855,6 +860,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
         setTarget(command.target);
         setChatTarget(props.session.id, command.target);
       } else if (command.type === 'end') onEnd.current();
+      // ADR-0151: the overlay's "Transcription stopped — Reconnect" button.
+      else if (command.type === 'reconnect') onReconnect.current?.();
       else if (command.type.startsWith('record-')) recordCommand(command);
       else if (command.type === 'chat') actions.current.chat(command.question);
       else if (command.type === 'chat-screenshot')

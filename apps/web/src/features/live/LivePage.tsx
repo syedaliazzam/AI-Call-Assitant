@@ -12,6 +12,10 @@
  *             src/platform (kind, for the instructions only),
  *             src/features/live/* (ConnectPanel, TranscriptStrip, AudioMeter, LiveAnswers),
  *             src/core/drive/queue.ts (1.6.0: End queues the call for Google Drive, ADR-0072)
+ * ADR-0151: the call stays alive when the session's data changes (the engine is rebuilt only on Try again), and a
+ * safety net (core/live/callWatch.ts) recovers a call that silently stopped, or says "Transcription stopped —
+ * Reconnect". ADR-0153: the other side's audible timeline uses a threshold over a 250 ms window. ADR-0155: the
+ * running call follows the Timing trace switch.
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect, Live session), §6.1,
  *               §7.4 (save-transcript toggle); day-03-sessions.md Stage 4; ADR-0072; ADR-0098
  *
@@ -108,7 +112,7 @@ import { createYouAudio, rewriteAfterCall, type AfterCallLine } from '@/core/tra
 import { refineLine } from '@/core/transcript/refine';
 import { createRefineQueue, type RefineJob } from '@/core/transcript/refineQueue';
 import type { BacklogInfo } from '@/core/stt/protocol';
-import { callTimings, CHECKPOINT_MS } from '@/core/live/callTimings';
+import { callTimings, CHECKPOINT_MS, followTraceSwitch } from '@/core/live/callTimings';
 import { looksNonEnglish } from '@/core/stt/language';
 import { displayTerms } from '@/core/transcript/display';
 import { isSound } from '@/core/audio/silence';
@@ -118,6 +122,7 @@ import {
   THEM_SPEECH_MIN_MS,
   MIC_SOUND_LEVEL,
   THEM_AUDIBLE_LEVEL,
+  THEM_AUDIBLE_WINDOW_MS,
   type ChannelHearing,
 } from '@/core/audio/audible';
 import {
@@ -126,7 +131,8 @@ import {
   listMicrophones,
   watchDeviceChanges,
 } from '@/core/audio/deviceWatch';
-import { callNoticeFor, type CallNotice } from '@/core/live/callNotice';
+import { callNoticeFor, TRANSCRIPTION_STOPPED_TEXT, type CallNotice } from '@/core/live/callNotice';
+import { CallWatch, callLoss, type CallLoss } from '@/core/live/callWatch';
 import { SilentChannelNotice } from './ThemSilentNotice';
 import { PrivateOffWarning, usePrivateOffWhileRecording } from './PrivateOffWarning';
 import { endCall } from '@/core/transcript/endCall';
@@ -419,7 +425,8 @@ export function LivePage({
   // ADR-0144: when each channel's meter had sound (the last three minutes), for the press rules: the other side's
   // words count only with sound around them, and a press right after the user spoke waits for the words. Kept
   // across reconnects (a reconnect must not make earlier real words look silent); old stretches age out.
-  const themAudible = useRef(new AudibleTimeline(THEM_AUDIBLE_LEVEL));
+  // ADR-0153: the other side's readings averaged over THEM_AUDIBLE_WINDOW_MS against a real threshold.
+  const themAudible = useRef(new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS));
   const micHeard = useRef(new AudibleTimeline(MIC_SOUND_LEVEL));
   const hearing = useMemo<ChannelHearing>(
     () => ({
@@ -570,6 +577,30 @@ export function LivePage({
   );
 
   const engineRef = useRef<SttEngine | null>(null);
+  // ADR-0151 (call stays alive): what the speech engine reads that may change during a call. LiveSession hands
+  // this page a new session object when the documents summary arrives, and new key terms or hotwords when a
+  // document or a key term changes. Before ADR-0151 each of those rebuilt the engine, and the rebuild's
+  // clean-up stopped the call's capture and its Deepgram sockets while the screen still said "connected"
+  // (start-of-session investigation, 1 Dec 2026: 6 of 6 browser calls). The engine now reads them here, so a
+  // change never rebuilds it and never touches the call.
+  const hotwordsRef = useRef(hotwords);
+  const plainTermsRef = useRef(plainTerms);
+  useEffect(() => {
+    hotwordsRef.current = hotwords;
+    plainTermsRef.current = plainTerms;
+  }, [hotwords, plainTerms]);
+  // ADR-0151: the hotwords the current on-device engine was built with (null before the first one). New
+  // hotwords during a call go to the same engine (setHotwords), so the fallback hears the latest key terms.
+  const engineHotwordsRef = useRef<string | null>(null);
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || engineHotwordsRef.current === null || engineHotwordsRef.current === hotwords) {
+      return;
+    }
+    engineHotwordsRef.current = hotwords;
+    // The engine rebuilds its recognizer in its own worker; a failure keeps the earlier hotwords.
+    void engine.setHotwords(hotwords).catch(() => undefined);
+  }, [hotwords]);
   // ADR-0076: the call's cloud transcription (accounts with cloud transcription only), or null.
   const cloudRef = useRef<CloudStt | null>(null);
   // ADR-0138: this call's speaker labels, the splitter of the other side's turns, and the labeller socket's
@@ -645,6 +676,10 @@ export function LivePage({
   const watchdog = useRef(new TranscriptWatchdog());
   const restartingRef = useRef(false);
   const [restartedAt, setRestartedAt] = useState<number | null>(null);
+  // ADR-0151 (safety net): watches that a "connected" call is really transcribed (core/live/callWatch.ts), and
+  // whether it stopped and could not recover by itself ("Transcription stopped — Reconnect").
+  const callWatch = useRef(new CallWatch());
+  const [transcriptionStopped, setTranscriptionStopped] = useState(false);
   // The Connect card's microphone meter (ADR-0053): only while the card is idle, so it never holds
   // the microphone during a call.
   const micPreview = useMicPreview({
@@ -679,8 +714,11 @@ export function LivePage({
         !cloudStt && getTranscriptionMode() !== 'off' ? getPlatform().accurate : null;
       punctuator.warm();
       if (!cloudStt) turnDetector.warm();
+      // ADR-0151: the latest hotwords, read when the engine is made (later changes go through setHotwords).
+      const engineHotwords = hotwordsRef.current;
+      engineHotwordsRef.current = engineHotwords;
       return createSttEngine({
-        hotwords,
+        hotwords: engineHotwords,
         keepAudio: accurate !== null,
         turnAudio: !cloudStt,
         // 1.5.2 (ADR-0070): the other side's voice is removed from the microphone before decoding.
@@ -805,7 +843,8 @@ export function LivePage({
                   line.id,
                   text,
                   audio,
-                  plainTerms,
+                  // ADR-0151: the key terms as they are now (a ref: never a reason to rebuild the engine).
+                  plainTermsRef.current,
                 );
                 transcript.setRefining(line.id, false);
                 callTimings.noteRefine(line.id, done ? 'done' : 'kept');
@@ -833,7 +872,7 @@ export function LivePage({
                   line.id,
                   text,
                   audio,
-                  plainTerms,
+                  plainTermsRef.current,
                 );
                 callTimings.noteRefine(line.id, done ? 'done' : 'kept');
                 if (!done) void punctuateLine(punctuator, transcript, line.id, text);
@@ -858,18 +897,17 @@ export function LivePage({
         },
       });
     },
-    [
-      hotwords,
-      transcript,
-      dictationRoute,
-      plainTerms,
-      punctuator,
-      turnDetector,
-      refineQueue,
-      noteBacklog,
-      cloudStt,
-    ],
+    // ADR-0151: no session data here (hotwords and key terms are read through refs); everything listed is
+    // made once per page, and cloudStt comes from the route.
+    [transcript, dictationRoute, punctuator, turnDetector, refineQueue, noteBacklog, cloudStt],
   );
+  // ADR-0151: the latest makeEngine, for the engine effect and the watchdog's restart. The engine effect reads it
+  // through this ref, so only "Try again" (modelAttempt) and the page closing rebuild the engine and end the
+  // call's capture and sockets; nothing about the session's data can.
+  const makeEngineRef = useRef(makeEngine);
+  useEffect(() => {
+    makeEngineRef.current = makeEngine;
+  }, [makeEngine]);
 
   /**
    * ADR-0076: one transcript event from Deepgram, into the transcript (with its capture times) and the
@@ -1040,14 +1078,17 @@ export function LivePage({
   }, []);
 
   // The engine: created when the page opens (so the model downloads while the user reads the
-  // instructions), re-created on "Try again", stopped when the page closes.
+  // instructions), re-created on "Try again", stopped when the page closes. ADR-0151: ONLY then. Its clean-up
+  // ends the call's capture and sockets, so it must never run because the session's data changed (the documents
+  // summary arriving a few seconds after Connect did exactly that). makeEngine is read through a ref for that
+  // reason, and modelAttempt is the only dependency.
   useEffect(() => {
     monitor.current.reset();
     // False once this engine is replaced or the page closes: React mounts effects twice in
     // development, and a stopped engine's late messages (or its 'aborted' rejection) must not
     // reach the screen.
     let active = true;
-    const engine = makeEngine(() => active);
+    const engine = makeEngineRef.current(() => active);
     engineRef.current = engine;
     engine.ready.then(
       () => {
@@ -1073,7 +1114,7 @@ export function LivePage({
       engine.stop();
       engineRef.current = null;
     };
-  }, [modelAttempt, makeEngine]);
+  }, [modelAttempt]);
 
   // Day 6 Stage 4: restart a stuck engine (audio arriving, no transcript) without ending the call.
   // A fresh engine is created, the call's existing streams are moved to it (capture.reattach), and
@@ -1089,7 +1130,7 @@ export function LivePage({
     });
     const old = engineRef.current;
     // The guard reads `next` only when a callback fires (after this line), so const is safe.
-    const next: SttEngine = makeEngine(() => engineRef.current === next);
+    const next: SttEngine = makeEngineRef.current(() => engineRef.current === next);
     engineRef.current = next;
     setRestartedAt(Date.now());
     try {
@@ -1110,7 +1151,7 @@ export function LivePage({
     } finally {
       restartingRef.current = false;
     }
-  }, [makeEngine, session.id]);
+  }, [session.id]);
 
   // While connected: keep the session's lastActiveAt fresh, so the dashboard shows it as live
   // (and as ended once a crash or a closed window stops the refreshes for 12 hours).
@@ -1147,6 +1188,59 @@ export function LivePage({
     setModel({ status: 'loading', progress: null, error: null });
     setConnection('idle');
     setModelAttempt((attempt) => attempt + 1);
+  };
+
+  /**
+   * ADR-0076: the call's cloud transcription (both channels to Deepgram, the on-device engine as the fallback),
+   * with this call's speaker labels (ADR-0138) when the user has them on. Made at Connect, and (ADR-0151) again by
+   * the safety net when the running one was lost: the capture's streams are then re-attached to it.
+   *
+   * @returns The new object (nothing attached yet).
+   * Called from: connect(), recoverCall()
+   */
+  const createCallCloud = (): CloudStt => {
+    // ADR-0138: speaker labels for this call (the switch in Settings → Transcription; on by default).
+    if (speakerLabelsOn()) {
+      speakerLabelsRef.current = new SpeakerLabels();
+      themSplitterRef.current = new ThemSplitter(speakerLabelsRef.current);
+      labelSocketRef.current = 0;
+    }
+    return createCloudStt({
+      local: () => engineRef.current,
+      // Flux is English only: any other language uses Nova-3 multilingual on both channels.
+      language: liveSessionLanguage(session.preferences.language),
+      keyterms: liveKeyterms,
+      localIdle: (channel) =>
+        !transcript.lines().some((line) => line.speaker === channel && !line.final),
+      handlers: {
+        onEvent: onCloudEvent,
+        // ADR-0138: speaker labels for the other side, unless the user turned them off.
+        ...(themSplitterRef.current && speakerLabelsRef.current
+          ? {
+              onLabels: (
+                event: { words: LabelWord[]; final: boolean; from: number; to: number },
+                socket: number,
+              ) => {
+                const labels = speakerLabelsRef.current;
+                if (!labels) return;
+                if (labelSocketRef.current !== 0 && socket !== labelSocketRef.current)
+                  labels.newSocket();
+                labelSocketRef.current = socket;
+                labels.add(event.words, event.final, event.from, event.to);
+              },
+            }
+          : {}),
+        onEngine: onCloudEngine,
+        onGap: (channel, from, to) => {
+          transcript.noteGap(channel, from, to);
+          callTimings.noteTrace('gap', { channel, ms: to - from });
+        },
+        onEcho: (state) => callTimings.noteEchoCancel(state),
+        onTrace: (kind, fields) => callTimings.noteTrace(kind, fields),
+        // ADR-0101: the microphone's Flux voice stream, for voice questions only.
+        onVoiceEvent: (event) => dictationRoute.voice(event),
+      },
+    });
   };
 
   /**
@@ -1230,50 +1324,7 @@ export function LivePage({
       setMicDeviceId(chosenMic);
       // ADR-0076: a cloud call streams to Deepgram; the on-device engine is its idle fallback. One object
       // per call: a Reconnect re-attaches the same one (its sockets open again).
-      if (cloudStt && !cloudRef.current) {
-        // ADR-0138: speaker labels for this call (the switch in Settings → Transcription; on by default).
-        if (speakerLabelsOn()) {
-          speakerLabelsRef.current = new SpeakerLabels();
-          themSplitterRef.current = new ThemSplitter(speakerLabelsRef.current);
-          labelSocketRef.current = 0;
-        }
-        cloudRef.current = createCloudStt({
-          local: () => engineRef.current,
-          // Flux is English only: any other language uses Nova-3 multilingual on both channels.
-          language: liveSessionLanguage(session.preferences.language),
-          keyterms: liveKeyterms,
-          localIdle: (channel) =>
-            !transcript.lines().some((line) => line.speaker === channel && !line.final),
-          handlers: {
-            onEvent: onCloudEvent,
-            // ADR-0138: speaker labels for the other side, unless the user turned them off.
-            ...(themSplitterRef.current && speakerLabelsRef.current
-              ? {
-                  onLabels: (
-                    event: { words: LabelWord[]; final: boolean; from: number; to: number },
-                    socket: number,
-                  ) => {
-                    const labels = speakerLabelsRef.current;
-                    if (!labels) return;
-                    if (labelSocketRef.current !== 0 && socket !== labelSocketRef.current)
-                      labels.newSocket();
-                    labelSocketRef.current = socket;
-                    labels.add(event.words, event.final, event.from, event.to);
-                  },
-                }
-              : {}),
-            onEngine: onCloudEngine,
-            onGap: (channel, from, to) => {
-              transcript.noteGap(channel, from, to);
-              callTimings.noteTrace('gap', { channel, ms: to - from });
-            },
-            onEcho: (state) => callTimings.noteEchoCancel(state),
-            onTrace: (kind, fields) => callTimings.noteTrace(kind, fields),
-            // ADR-0101: the microphone's Flux voice stream, for voice questions only.
-            onVoiceEvent: (event) => dictationRoute.voice(event),
-          },
-        });
-      }
+      if (cloudStt && !cloudRef.current) cloudRef.current = createCallCloud();
       // ADR-0101: voice questions ask this object whether the voice stream is open.
       cloudVoiceRef.current = cloudRef.current;
       const cloud = cloudRef.current;
@@ -1326,6 +1377,9 @@ export function LivePage({
       setHygiene('ok');
       // Start the stuck-engine watchdog for this connection (Day 6 Stage 4).
       watchdog.current.start(performance.now());
+      // ADR-0151: a call that connects is transcribed again; a new call gets a new safety-net watch.
+      setTranscriptionStopped(false);
+      if (!reconnecting) callWatch.current = new CallWatch();
       setConnection('connected');
       // A reconnect keeps the call's start and record.
       const startedAtNow = callStartRef.current ?? Date.now();
@@ -1597,6 +1651,8 @@ export function LivePage({
     setLevels({ you: 0, them: 0 });
     setOverlayAtStart(null);
     setChannelErrors({});
+    // ADR-0151: the next call starts without the "Transcription stopped" notice.
+    setTranscriptionStopped(false);
     setView('connect');
     setCallStartedAt(null);
     // 1.5.1 (ADR-0069): the call's timing log is kept on this device (Settings → Call timing log).
@@ -1796,6 +1852,10 @@ export function LivePage({
     };
   }, [connection, changeMic, reopenSystemAudio]);
 
+  // ADR-0155: the running call follows the "Timing trace" switch when another window changes it (the desktop app's
+  // overlay ⋮ menu, which shares this window's storage).
+  useEffect(() => followTraceSwitch(), []);
+
   // ADR-0145: while a call runs its log is saved every CHECKPOINT_MS and when the page goes away (a crash, a
   // reload or a force-quit keeps everything up to then), and the page's visibility changes go into its trace.
   useEffect(() => {
@@ -1852,6 +1912,73 @@ export function LivePage({
   useEffect(() => {
     connectRef.current = connect;
   });
+
+  /**
+   * ADR-0151 (safety net): recovers a call that says "connected" but is no longer transcribed, once, by itself.
+   * With the capture still running, a new cloud transcription is made and the same streams are re-attached to it
+   * (no new share or permission is needed, so it also works in a browser, where a new share needs a click).
+   * Without a capture, it reconnects as the Reconnect button does. If the call is still not transcribed after
+   * that, "Transcription stopped — Reconnect" shows. The call log gets 'call-recovered' with the outcome.
+   *
+   * @param loss What was lost (callWatch.ts).
+   * Called from: the safety-net watch below (through recoverRef)
+   */
+  const recoverCall = async (loss: CallLoss) => {
+    const capture = captureRef.current;
+    let ok = false;
+    try {
+      if (capture && cloudStt) {
+        const lost = cloudRef.current;
+        cloudRef.current = null;
+        if (cloudVoiceRef.current === lost) cloudVoiceRef.current = null;
+        lost?.stop();
+        const cloud = createCallCloud();
+        cloudRef.current = cloud;
+        cloudVoiceRef.current = cloud;
+        await capture.reattach(cloud);
+        ok = cloud.alive() && cloud.deadChannel() === null;
+      } else {
+        await connectRef.current(false);
+        ok =
+          captureRef.current !== null &&
+          (!cloudStt || (cloudRef.current !== null && cloudRef.current.alive()));
+      }
+    } catch {
+      ok = false;
+    }
+    callTimings.noteTrace('call-recovered', { loss, ok, way: capture ? 'reattach' : 'reconnect' });
+    // A call ended meanwhile (End, or moved to another device) needs no notice.
+    if (!ok && callIdRef.current !== null) setTranscriptionStopped(true);
+  };
+  // The latest recoverCall(), for the watch's timer (it is a new function on every render).
+  const recoverRef = useRef(recoverCall);
+  useEffect(() => {
+    recoverRef.current = recoverCall;
+  });
+  const hasChannelError = channelErrors.you !== undefined || channelErrors.them !== undefined;
+  // ADR-0151 (safety net): once a second while connected, is the call really transcribed? (core/live/callWatch.ts)
+  useEffect(() => {
+    if (connection !== 'connected' || ending || transcriptionStopped) return;
+    const timer = setInterval(() => {
+      const cloud = cloudRef.current;
+      const loss = callLoss({
+        connected: true,
+        ending: false,
+        paused: hygiene === 'paused',
+        channelError: hasChannelError,
+        hasCapture: captureRef.current !== null,
+        cloudCall: cloudStt,
+        cloudAlive: cloud !== null && cloud.alive(),
+        deadChannel: cloud?.deadChannel() ?? null,
+      });
+      const action = callWatch.current.check(Date.now(), loss);
+      if (!action || !loss) return;
+      callTimings.noteTrace('call-lost', { loss, action });
+      if (action === 'recover') void recoverRef.current(loss);
+      else setTranscriptionStopped(true);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [connection, ending, transcriptionStopped, hygiene, hasChannelError, cloudStt]);
   useEffect(() => {
     if (!startWanted || !launcherCall) return;
     if (model.status === 'error') {
@@ -1970,14 +2097,17 @@ export function LivePage({
     });
   }, []);
 
+  // ADR-0151: "Transcription stopped — Reconnect" shows whatever the connection's state (a failed recovery may
+  // have left it not connected), until a Reconnect works or the call ends.
   const callNotice: CallNotice | null =
-    connection === 'connected'
+    connection === 'connected' || (transcriptionStopped && view === 'live')
       ? callNoticeFor({
           silent: silentChannel && !channelErrors[silentChannel] ? silentChannel : null,
           backlog: backlogState,
           platform,
           // ADR-0076: a channel of a cloud call is on the on-device engine.
           cloudFallback: cloudStt && localChannels.length > 0,
+          stopped: transcriptionStopped,
         })
       : null;
   const silentShown = callNotice?.kind === 'mic-silent' || callNotice?.kind === 'them-silent';
@@ -2080,13 +2210,15 @@ export function LivePage({
 
   // The badge in the top bar: a lost channel first, then the connection.
   const lostChannel = channelErrors.you !== undefined || channelErrors.them !== undefined;
-  const status: LiveCallStatus = lostChannel
-    ? { tone: 'danger', label: 'Channel lost' }
-    : connection === 'connected'
-      ? { tone: 'success', label: 'Connected' }
-      : connection === 'connecting'
-        ? { tone: 'warning', label: 'Connecting' }
-        : { tone: 'neutral', label: 'Not connected' };
+  const status: LiveCallStatus = transcriptionStopped
+    ? { tone: 'danger', label: 'Transcription stopped' }
+    : lostChannel
+      ? { tone: 'danger', label: 'Channel lost' }
+      : connection === 'connected'
+        ? { tone: 'success', label: 'Connected' }
+        : connection === 'connecting'
+          ? { tone: 'warning', label: 'Connecting' }
+          : { tone: 'neutral', label: 'Not connected' };
 
   // The transcript hides lines from before a "Clear" on the control strip; new lines still show.
   const shownLines =
@@ -2139,6 +2271,8 @@ export function LivePage({
         hearing={hearing}
         ending={ending}
         onEnd={() => void end()}
+        // ADR-0151: the overlay's "Transcription stopped — Reconnect" button.
+        onReconnect={() => void connect(false)}
         dictation={dictation}
         onAnswerThis={setAnswerBridge}
         topBarSlot={topBarSlot}
@@ -2220,7 +2354,26 @@ export function LivePage({
               </div>
             ),
         )}
-        {callNotice && <SilentChannelNotice notice={callNotice} alert={silentShown} />}
+        {/* ADR-0151: the call stopped being transcribed and could not recover by itself. */}
+        {transcriptionStopped && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-ui-danger bg-ui-danger-bg px-3 py-2 text-[13px] text-ui-text"
+          >
+            <span>{TRANSCRIPTION_STOPPED_TEXT}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void connect(false)}
+              disabled={ending}
+            >
+              Reconnect
+            </Button>
+          </div>
+        )}
+        {callNotice && callNotice.kind !== 'transcription-stopped' && (
+          <SilentChannelNotice notice={callNotice} alert={silentShown} />
+        )}
         {privateOff.visible && (
           // ADR-0120 §4: on a Mac, the truth about its own recording and no button.
           <PrivateOffWarning

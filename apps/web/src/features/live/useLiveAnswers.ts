@@ -24,7 +24,8 @@
  * Depends on: src/core/answer (context.ts, answerClient.ts, history.ts, warm.ts, keepWarm.ts,
  *             unavailable.ts),
  *             src/core/transcript/transcript.ts, src/core/storage (answers.ts, types.ts)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1, §6.3; day-04-answers.md
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1, §6.3; day-04-answers.md; ADR-0154 (only a shown
+ *               answer marks the question answered)
  *               Stages 6–7
  *
  * Logs only ids, timings and token counts; never the question or answer text.
@@ -779,6 +780,13 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   // ADR-0123 (amended 27 Nov 2026): the capture time up to which the user's own words were answered (the start of
   // the newest stretch sent); words after it are new even when the transcript joined them to an answered line.
   const ownAnsweredUntilRef = useRef<number | null>(null);
+  // ADR-0154: how to give the user's own lines back when the card asked for them shows no answer (card id → the
+  // lines it took and the answered-until time before and after).
+  const ownUndoRef = useRef(
+    new Map<string, { lineIds: readonly string[]; before: number | null; until: number }>(),
+  );
+  // ADR-0154: counts the answers that marked speech as answered, so a failed one never undoes a later one's marks.
+  const markGenRef = useRef(0);
   const ownWaitRef = useRef<{
     /** Answers now with what there is (a second press). */
     force: () => void;
@@ -865,6 +873,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     // ADR-0123: a new call starts with none of the user's own questions answered.
     ownAnsweredRef.current = new Map();
     ownAnsweredUntilRef.current = null;
+    ownUndoRef.current = new Map();
     return () => {
       // ADR-0123: a press still waiting for the user's last words ends with the call (nothing is sent).
       ownWaitRef.current?.cancel();
@@ -1365,6 +1374,20 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       // Batch D (P1-G): restored if Claude finds nothing to answer in an auto-answer's words (below), so a
       // press on those words still answers them.
       const ownEndBefore = ownEndRef.current;
+      // ADR-0154: what this answer marks as answered for the next press, as it was before, so a reply that shows
+      // no answer (an error, no answer text, or "nothing to answer") gives the speech back: the next press asks it
+      // again instead of showing the failed card ("Showing the earlier answer"). Auto-answer's own mark
+      // (answeredEndRef) stays, so auto-answer never asks a failing question again by itself.
+      const marksBefore = {
+        ownEnd: ownEndRef.current,
+        speechCard: speechCardRef.current,
+        last: lastAnsweredRef.current,
+        lines: new Set(answeredLinesRef.current),
+      };
+      // ADR-0154 (ADR-0147 kept): an in-place update of a card that already showed a real answer leaves that
+      // question answered, whatever the update's reply does.
+      const hadAnswer =
+        replaces !== undefined && finishedRef.current.some((answer) => answer.id === replaces);
       if (
         span &&
         (guarded || replaces || options.exact || (mode === 'screenshot' && options.coveredLines))
@@ -1427,6 +1450,43 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
               : {}),
         };
       }
+      // ADR-0154: this answer's place in the order of marks (a later answer's marks are never undone by this one).
+      markGenRef.current += 1;
+      const markGen = markGenRef.current;
+      let pressMarksUndone = false;
+      /**
+       * ADR-0154: no answer was shown for this speech: the next press asks it again. The press's marks go back to
+       * how they were (unless a later answer has marked since), the repeat guard forgets it, and (unless keepOwn:
+       * a silent retry of the same card follows) so do the user's own lines it answered.
+       *
+       * @param why     'error', 'empty' or 'none' (for the call log).
+       * @param keepOwn True when a silent retry on the same card follows (it keeps the user's lines answered).
+       */
+      const unmark = (why: 'error' | 'empty' | 'none', keepOwn = false) => {
+        if (hadAnswer) return;
+        if (!pressMarksUndone) {
+          pressMarksUndone = true;
+          if (markGenRef.current === markGen) {
+            ownEndRef.current = marksBefore.ownEnd;
+            if (speechCardRef.current === entry.id) speechCardRef.current = marksBefore.speechCard;
+            if (lastAnsweredRef.current?.answerId === entry.id) {
+              lastAnsweredRef.current = marksBefore.last;
+            }
+            answeredLinesRef.current = marksBefore.lines;
+          }
+          repeatGuard.forget(entry.id);
+          setAnsweredSpans((current) => current.filter((item) => item.answerId !== entry.id));
+          callTimings.noteTrace('unanswered', { answerId: entry.id, why });
+        }
+        if (keepOwn) return;
+        const own = ownUndoRef.current.get(entry.id);
+        if (!own) return;
+        ownUndoRef.current.delete(entry.id);
+        for (const id of own.lineIds) {
+          if (ownAnsweredRef.current.get(id) === entry.id) ownAnsweredRef.current.delete(id);
+        }
+        if (ownAnsweredUntilRef.current === own.until) ownAnsweredUntilRef.current = own.before;
+      };
       // Kept here as well as in state: the answer's end needs them in the same tick.
       let meta: AnswerMeta | undefined;
       let cleanQuestion: string | undefined;
@@ -1605,17 +1665,24 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           meta = { ...received, type };
           callTimings.noteAnswer({ answerId: timingId, metaAt: Date.now() });
           if (dropped(type)) callTimings.noteAnswer({ answerId: timingId, status: 'none' });
-          // ADR-0076: no card is left for this speech, so a later press has none to show.
-          if (dropped(type) && speechCardRef.current === entry.id) speechCardRef.current = null;
-          // Batch D (P1-G): auto-answer put no card up for these words, so a press must still answer them.
-          if (dropped(type) && auto && lastAnsweredRef.current?.answerId === entry.id) {
-            ownEndRef.current = ownEndBefore;
+          if (dropped(type) && type !== 'garbled') {
+            // ADR-0154: no answer was shown, so the speech is not answered: the next press asks it again
+            // (before ADR-0154 a press after "Nothing to answer" only said "Nothing new to answer").
+            unmark('none');
+          } else if (dropped(type)) {
+            // ADR-0076: no card is left for this speech, so a later press has none to show.
+            if (speechCardRef.current === entry.id) speechCardRef.current = null;
+            // Batch D (P1-G): auto-answer put no card up for these words, so a press must still answer them.
+            if (auto && lastAnsweredRef.current?.answerId === entry.id) {
+              ownEndRef.current = ownEndBefore;
+            }
           }
           // Claude could not make sense of the words either (ADR-0043): no answer to show. The
-          // entry goes, and the user gets the same notice as when the rules catch it first.
+          // entry goes, and the user gets the same notice as when the rules catch it first (those words are
+          // noise from then on).
           // v1.4 (ADR-0065): or the words ask nothing ("can you repeat that?", a remark). The entry goes
-          // the same way; a press of Answer gets a short notice, auto-answer stays silent, and the lines
-          // stay answered (they are not noise, but there is nothing to answer in them).
+          // the same way; a press of Answer gets a short notice, auto-answer stays silent. ADR-0154: a later
+          // press asks those words again (above).
           if (dropped(type)) {
             endRetry();
             // Batch C (P1-1): nothing to show, so nothing to hold either.
@@ -1719,6 +1786,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
               retry: options.emptyRetry === true,
               templated: done.templated === true,
             });
+            // ADR-0154: no answer text was shown: the speech is not answered. A silent retry on the same card
+            // marks it again itself (and keeps the user's own lines answered meanwhile).
+            unmark('empty', action === 'retry');
             const asked =
               action === 'retry' &&
               askAgainRef.current(mode, {
@@ -1728,6 +1798,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
                 emptyRetry: true,
               });
             if (!asked) {
+              // ADR-0154: no retry went out after all: the user's own lines are given back too.
+              unmark('empty');
               setEntries((current) => current.filter((candidate) => candidate.id !== entry.id));
               setAnsweredSpans((current) => current.filter((item) => item.answerId !== entry.id));
               setShownId(null);
@@ -1800,6 +1872,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           idleSinceRef.current = Date.now();
           if (streamingIdRef.current === entry.id) streamingIdRef.current = null;
           callTimings.noteAnswer({ answerId: timingId, status: 'error', doneAt: Date.now() });
+          // ADR-0154: the card shows the error, not an answer: the next press asks the same speech again
+          // (before ADR-0154 it showed this failed card again: "Showing the earlier answer").
+          unmark('error');
           const shown = answerFailureText(failure);
           update(entry.id, {
             // ADR-0112: a silent retry that failed shows its card with the error (never hidden for good).
@@ -2539,6 +2614,12 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         const asked = ask('chat', { typed: choice.text, trigger, pressedAt: performance.now() });
         const card = lastAskedIdRef.current;
         if (asked && card) {
+          // ADR-0154: kept so a card that shows no answer gives these lines back.
+          ownUndoRef.current.set(card, {
+            lineIds: choice.lineIds,
+            before: ownAnsweredUntilRef.current,
+            until: choice.until,
+          });
           for (const id of choice.lineIds) ownAnsweredRef.current.set(id, card);
           ownAnsweredUntilRef.current = choice.until;
         }

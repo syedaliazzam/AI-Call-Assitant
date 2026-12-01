@@ -11,8 +11,10 @@ import {
   AudibleTimeline,
   MIC_SOUND_LEVEL,
   THEM_AUDIBLE_LEVEL,
+  THEM_AUDIBLE_WINDOW_MS,
   THEM_SPEECH_MIN_MS,
 } from '@/core/audio/audible';
+import { LevelSmoother } from '@/core/audio/levels';
 
 /** A clock: second s, as Unix ms. */
 const T = 1_700_000_000_000;
@@ -89,5 +91,61 @@ describe('AudibleTimeline.lastLongSoundAt (ADR-0146)', () => {
     feed(timeline, 0, 0, 5);
     feed(timeline, 0.3, 5, 5.5);
     expect(timeline.lastLongSoundAt(THEM_SPEECH_MIN_MS)).toBeNull();
+  });
+});
+
+describe('the other side goes quiet again (ADR-0153)', () => {
+  /**
+   * Feeds a channel as the live page does: raw levels through the meter's smoother, every 50 ms.
+   *
+   * @param timeline The timeline.
+   * @param smoother The meter's smoother.
+   * @param raw      The raw level of every reading.
+   * @param from     Start, s.
+   * @param to       End, s.
+   */
+  function feedSmoothed(
+    timeline: AudibleTimeline,
+    smoother: LevelSmoother,
+    raw: number,
+    from: number,
+    to: number,
+  ): void {
+    for (let now = at(from); now <= at(to); now += 50) timeline.level(smoother.update(raw), now);
+  }
+
+  it('after their speech ends and the meter falls, they are no longer audible (it used to stay "audible")', () => {
+    const timeline = new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS);
+    const smoother = new LevelSmoother();
+    // Ten seconds of speech, then a minute of digital silence.
+    feedSmoothed(timeline, smoother, 0.6, 0, 10);
+    feedSmoothed(timeline, smoother, 0, 10, 70);
+    // The meter's slow fall ends within about a second and a half of their last word…
+    expect(timeline.lastSoundAt()).toBeLessThan(at(11.5));
+    // …so a line written from silence a minute later has no sound around it, and their last speech is the real one.
+    expect(timeline.during(at(60), at(62))).toBe(false);
+    expect(timeline.lastLongSoundAt(THEM_SPEECH_MIN_MS)).toBeLessThan(at(11.5));
+    // Their real words still count.
+    expect(timeline.during(at(5), at(8))).toBe(true);
+  });
+
+  it('quiet speech (just above the meter’s floor) still counts; one blip or a vanishing tail does not', () => {
+    const quiet = new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS);
+    feed(quiet, 0.05, 0, 3);
+    expect(quiet.during(at(1), at(2))).toBe(true);
+    const blip = new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS);
+    feed(blip, 0, 0, 5);
+    blip.level(0.06, at(5.01));
+    feed(blip, 0, 5.05, 10);
+    expect(blip.lastSoundAt()).toBeNull();
+    const tail = new AudibleTimeline(THEM_AUDIBLE_LEVEL, THEM_AUDIBLE_WINDOW_MS);
+    feed(tail, 1e-300, 0, 5);
+    expect(tail.lastSoundAt()).toBeNull();
+  });
+
+  it('the microphone’s timeline is unchanged: each reading on its own against its own level', () => {
+    const mic = new AudibleTimeline(MIC_SOUND_LEVEL);
+    mic.level(0.11, at(1));
+    expect(mic.lastSoundAt()).toBe(at(1));
   });
 });

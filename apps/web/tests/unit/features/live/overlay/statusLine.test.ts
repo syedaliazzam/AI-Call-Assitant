@@ -41,6 +41,29 @@ describe('statusMessage', () => {
     expect(statusMessage({ ...QUIET, ended: true, notice: 'x' }, true)).toBeNull();
   });
 
+  it('ADR-0151: "Transcription stopped — Reconnect" comes first, and its button reconnects', () => {
+    const message = statusMessage(
+      {
+        ...QUIET,
+        hygiene: 'paused',
+        notice: 'Already answering…',
+        noticeAt: Date.now(),
+        callNotice: {
+          kind: 'transcription-stopped',
+          text: 'Transcription stopped — Reconnect',
+          detail: 'Reconnect to continue.',
+        },
+      },
+      true,
+    );
+    expect(message).toMatchObject({
+      key: 'transcription-stopped',
+      text: 'Transcription stopped — Reconnect',
+      tone: 'alert',
+      action: { kind: 'command', command: { type: 'reconnect' }, label: 'Reconnect' },
+    });
+  });
+
   it('shows "Can\'t hear the other side" with Choose audio source, and the microphone\'s own', () => {
     const them = statusMessage(
       {

@@ -15,18 +15,28 @@
  * Used by: src/features/live/LivePage.tsx (fed from each meter update), src/core/answer/ownQuestion.ts (via the
  *          ChannelHearing it is given), src/features/live/useLiveAnswers.ts, src/features/live/usePressTarget.ts
  * Depends on: nothing (pure)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0144, ADR-0146
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 (Trigger); ADR-0144, ADR-0146, ADR-0153 (a real
+ *               threshold over a short window for the other side)
  */
 
 /**
- * ADR-0144: a meter level above this counts as audible for the other side: anything above the meter's floor
+ * ADR-0144: a meter level above this counts as audible for the other side: just above the meter's floor
  * (levels.ts MIN_DB, -60 dBFS). Deliberately far below the silence warning's level (silence.ts SILENT_LEVEL, 0.1):
  * a teammate's real call had the other side's words under that level (ADR-0082), and real speech is never
  * entirely under -60 dBFS, while a source playing nothing (digital silence, as the desktop app hears a quiet
  * computer) reads 0. Words written for a source that does have sound (music, a chime, a test signal) still count,
  * as ADR-0123 counts any sound from the other side.
+ * ADR-0153: was 0 ("anything above the floor"), but the meter's smoothed level never fell back to exactly 0, so
+ * after the other side's first sound they counted as audible for the rest of the call. Now 0.02 (about 1 dB above
+ * the floor, about -59 dBFS), averaged over THEM_AUDIBLE_WINDOW_MS.
  */
-export const THEM_AUDIBLE_LEVEL = 0;
+export const THEM_AUDIBLE_LEVEL = 0.02;
+
+/**
+ * ADR-0153: the other side's readings are averaged over this long before the threshold is applied, ms (five 50 ms
+ * readings): a single blip, or the last of the meter's slow fall, does not count as sound by itself.
+ */
+export const THEM_AUDIBLE_WINDOW_MS = 250;
 
 /**
  * ADR-0144: a meter level above this counts as the microphone hearing someone speak (the silence warning's level,
@@ -71,10 +81,18 @@ export class AudibleTimeline {
   /** Whether any reading came at all (no meter: nothing is known, so every question answers "yes"). */
   private readings = 0;
 
+  /** ADR-0153: the readings of the last windowMs, oldest first: [Unix ms, level]. */
+  private recent: [number, number][] = [];
+
   /**
    * @param threshold A level above this is sound (THEM_AUDIBLE_LEVEL or MIC_SOUND_LEVEL).
+   * @param windowMs  ADR-0153: the readings of this long are averaged before the threshold is applied (0: each
+   *                  reading on its own, as the microphone's timeline does).
    */
-  constructor(private readonly threshold: number) {}
+  constructor(
+    private readonly threshold: number,
+    private readonly windowMs = 0,
+  ) {}
 
   /**
    * Takes one meter reading.
@@ -85,7 +103,7 @@ export class AudibleTimeline {
    */
   level(level: number, now: number): void {
     this.readings += 1;
-    if (level > this.threshold) {
+    if (this.heard(level, now)) {
       const last = this.stretches.at(-1);
       if (last && now - last.to <= JOIN_GAP_MS) last.to = Math.max(last.to, now);
       else this.stretches.push({ from: now, to: now });
@@ -94,6 +112,22 @@ export class AudibleTimeline {
     while (this.stretches.length > 0 && now - this.stretches[0]!.to > AUDIBLE_KEEP_MS) {
       this.stretches.shift();
     }
+  }
+
+  /**
+   * ADR-0153: whether a reading counts as sound: on its own, or (with a window) the average of the window's
+   * readings above the threshold.
+   *
+   * @param level The meter level, 0…1.
+   * @param now   When it was read (Unix ms).
+   * @returns True when it is sound.
+   */
+  private heard(level: number, now: number): boolean {
+    if (this.windowMs <= 0) return level > this.threshold;
+    this.recent.push([now, level]);
+    while (this.recent.length > 0 && now - this.recent[0]![0] >= this.windowMs) this.recent.shift();
+    const average = this.recent.reduce((sum, [, value]) => sum + value, 0) / this.recent.length;
+    return average > this.threshold;
   }
 
   /**

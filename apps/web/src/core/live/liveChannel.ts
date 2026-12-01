@@ -369,7 +369,9 @@ export interface SimpleCommand {
     // askKiteCount, as it does the global key).
     | 'open-chat'
     // ADR-0123: Ctrl+Shift+Space pressed while the overlay had focus: answer the user's own last spoken question.
-    | 'own-question';
+    | 'own-question'
+    // ADR-0151: Reconnect on the "Transcription stopped" message (the call stopped being transcribed).
+    | 'reconnect';
 }
 
 /** ADR-0095: turns Voice mode (hands-free talking to the assistant) on or off. */

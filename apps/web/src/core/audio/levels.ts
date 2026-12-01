@@ -6,7 +6,8 @@
  *          flickering.
  * Used by: src/core/audio/capture.ts
  * Depends on: nothing (pure)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect: audio test meters)
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect: audio test meters); ADR-0153 (the meter
+ *               falls to exactly 0)
  */
 
 /** Level 0 at this loudness and below (dBFS; about a quiet room). */
@@ -42,6 +43,12 @@ export function rmsToLevel(value: number): number {
   return Math.min(1, Math.max(0, (db - MIN_DB) / (MAX_DB - MIN_DB)));
 }
 
+/**
+ * ADR-0153: once a falling level is this close to its target (a thousandth of the 0…1 scale, about 0.05 dB on the
+ * meter), it lands on it.
+ */
+export const SMOOTHER_FLOOR = 0.001;
+
 /** Settings for LevelSmoother. */
 export interface SmootherOptions {
   /** Share of a rise applied at once, 0…1 (default 0.6: the bar jumps up). */
@@ -75,6 +82,9 @@ export class LevelSmoother {
   update(level: number): number {
     const factor = level > this.value ? this.attack : this.release;
     this.value += (level - this.value) * factor;
+    // ADR-0153: a falling bar ends at exactly 0. The smoothing alone only ever halves the way there (it stuck at
+    // about 1e-323 after a call's first sound, so "above 0" meant "audible" for the rest of the call).
+    if (level < this.value && this.value - level < SMOOTHER_FLOOR) this.value = level;
     return this.value;
   }
 }
