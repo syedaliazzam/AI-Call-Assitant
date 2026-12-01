@@ -15,7 +15,10 @@
  *          listens. On macOS main.ts passes the Mac keys (globalHotkeys(true)): ⌘ for Ctrl from Mac 1.8.3
  *          (ADR-0139; ⌃ in 1.8.1 and 1.8.2). ADR-0139: on a Mac, Ask AI's key is held only during a call too
  *          (askKiteDuringCallOnly), so outside a call the app holds no key at all and every ⌘ key is the other
- *          apps'. Windows keeps Ask AI for as long as the app runs (ADR-0030).
+ *          apps'. Windows keeps Ask AI for as long as the app runs (ADR-0030). ADR-0149 (Mac 1.8.4, Windows 1.7.7): during
+ *          a call a key another app held is tried again every RETRY_TAKEN_MS (on Windows it was never taken back), keys
+ *          on, off, taken and regained go to the shell's log file, and on a Mac the running apps known to take global
+ *          keys are named on the Answer key's status.
  * Used by: src/main.ts (installHotkeys)
  * Depends on: electron (globalShortcut, ipcMain types), @kite/shared (DEFAULT_GLOBAL_HOTKEYS,
  *             HOTKEY_ACTIONS, HotkeyStatus), src/channels.ts
@@ -93,6 +96,13 @@ export interface HotkeyController {
    * @returns Whether each one can be registered.
    */
   check(): HotkeyStatus[];
+  /**
+   * ADR-0149: during a call, tries again each key another app held at the start (or since). On Windows a key
+   * another app held at Connect was never taken back during that call, even after the other app let it go.
+   *
+   * @returns The keys registered now that were not before (none outside a call).
+   */
+  retryTaken(): HotkeyStatus[];
 }
 
 /** Mac 1.8.1: the keys of the two shortcuts outside the call set (ADR-0110 amended 27 Nov 2026; ⌘ from 1.8.3). */
@@ -253,6 +263,28 @@ export function createHotkeys(
       disable();
       return [...found, tryTranscript(), ...(askKiteWithCall ? [] : always)];
     },
+    retryTaken() {
+      if (!on) return [];
+      const gained: HotkeyStatus[] = [];
+      statuses = statuses.map((status) => {
+        if (status.registered) return status;
+        let ok = false;
+        try {
+          ok = globalShortcut.register(status.accelerator, () =>
+            send(status.action as GlobalHotkey),
+          );
+        } catch {
+          // Still not available.
+          ok = false;
+        }
+        if (!ok) return status;
+        registered.push(status.accelerator);
+        const now = { ...status, registered: true };
+        gained.push(now);
+        return now;
+      });
+      return gained;
+    },
   };
 }
 
@@ -312,7 +344,19 @@ export interface HotkeyDeps {
    * (it ended), so the tray offers "Turn click-through off" only during a call. Optional in tests.
    */
   onCallChange?: (on: boolean) => void;
+  /** ADR-0149: the shell's log file (src/shellLog.ts): keys on, off, taken and regained. Optional in tests. */
+  log?: (event: string, fields?: Record<string, number | string | boolean | null>) => void;
+  /**
+   * ADR-0149 (Mac): the running apps known to take global shortcuts (keyAppsAmong()), reported on the Answer key's
+   * status at call start. Absent on Windows and in tests.
+   */
+  keyApps?: () => Promise<string[]>;
+  /** ADR-0149: how often a taken key is tried again during a call, ms (default RETRY_TAKEN_MS). */
+  retryEveryMs?: number;
 }
+
+/** ADR-0149: during a call, keys another app holds are tried again this often, ms. */
+export const RETRY_TAKEN_MS = 10_000;
 
 /**
  * Wires the global shortcuts: the page turns them on and off over IPC, presses are forwarded
@@ -361,19 +405,45 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
     }
     controller.setVoiceCancel(on === true);
   });
+  // ADR-0149: during a call, keys another app held are tried again; the page sees the change on its next check.
+  const retry = setInterval(() => {
+    const gained = controller.retryTaken();
+    if (gained.length > 0) {
+      deps.log?.('hotkeys-regained', { actions: gained.map((status) => status.action).join(',') });
+    }
+  }, deps.retryEveryMs ?? RETRY_TAKEN_MS);
+  // Never keeps the app running by itself.
+  (retry as { unref?: () => void }).unref?.();
   deps.ipcMain.handle(SET_HOTKEYS_CHANNEL, (event, on: unknown) => {
+    // Checked before anything else, and synchronously (a refused page gets its error at once).
     if (!isKiteSender(event, deps.allowedOrigin)) {
       throw new Error('Hotkeys can only be changed by the Kite page');
     }
     if (on === true) {
       const statuses = controller.enable();
       // Which shortcuts are taken (accelerators only; nothing about the call).
-      const taken = statuses.filter((status) => !status.registered).map((s) => s.accelerator);
-      console.info('desktop: hotkeys on', { taken });
+      const taken = statuses.filter((status) => !status.registered);
+      console.info('desktop: hotkeys on', { taken: taken.map((s) => s.accelerator) });
+      deps.log?.('hotkeys-on', {
+        held: statuses.length - taken.length,
+        taken: taken.map((status) => status.action).join(','),
+      });
       deps.onCallChange?.(true);
-      return statuses;
+      if (!deps.keyApps) return statuses;
+      // ADR-0149 (Mac): other apps that may take the same keys, named on the Answer key's status.
+      return deps
+        .keyApps()
+        .catch(() => [])
+        .then((apps) => {
+          if (apps.length === 0) return statuses;
+          deps.log?.('key-apps', { apps: apps.join(',') });
+          return statuses.map((status) =>
+            status.action === 'answer' ? { ...status, sharedWith: apps } : status,
+          );
+        });
     }
     controller.disable();
+    deps.log?.('hotkeys-off', {});
     deps.onCallChange?.(false);
     return [];
   });

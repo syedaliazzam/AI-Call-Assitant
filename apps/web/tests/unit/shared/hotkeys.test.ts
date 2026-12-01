@@ -539,3 +539,15 @@ describe('the key table, Windows and Mac (ADR-0139, ADR-0127)', () => {
     expect(PAGE_HANDLED_HOTKEYS.has('transcript')).toBe(true);
   });
 });
+
+describe('keyAppsAmong (ADR-0149)', () => {
+  it('names the known key apps among running processes, once each, the longer name when two match', async () => {
+    const { keyAppsAmong } = await import('@kite/shared');
+    expect(keyAppsAmong(['Finder', 'ParakeetAI', 'Raycast', 'Raycast', 'Safari'])).toEqual([
+      'ParakeetAI',
+      'Raycast',
+    ]);
+    expect(keyAppsAmong(['parakeet'])).toEqual(['Parakeet']);
+    expect(keyAppsAmong(['Finder', 'Dock'])).toEqual([]);
+  });
+});

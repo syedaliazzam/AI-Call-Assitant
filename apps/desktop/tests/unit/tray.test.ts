@@ -17,6 +17,7 @@ import {
   trayIconFile,
   trayItems,
   trayTooltip,
+  SHOW_LOG_LABEL,
 } from '../../src/tray';
 
 describe('trayItems and trayTooltip', () => {
@@ -182,5 +183,22 @@ describe('menuBarImage (ADR-0111)', () => {
     expect(added.map((rep) => rep.scaleFactor)).toEqual([1, 2]);
     expect(added.map((rep) => rep.buffer?.toString())).toEqual(['png-18', 'png-36']);
     expect(source.resize).toHaveBeenCalledWith({ width: 36, height: 36, quality: 'best' });
+  });
+});
+
+describe('Show log file (ADR-0149)', () => {
+  it('is offered after Open when the app has a log, never while it only finishes its uploads', () => {
+    expect(trayItems({ background: false, status: null }, false, false, true)).toContainEqual({
+      label: SHOW_LOG_LABEL,
+      action: 'show-log',
+    });
+    expect(
+      trayItems({ background: true, status: 'Uploading' }, false, false, true).some(
+        (item) => item.action === 'show-log',
+      ),
+    ).toBe(false);
+    expect(
+      trayItems({ background: false, status: null }).some((item) => item.action === 'show-log'),
+    ).toBe(false);
   });
 });

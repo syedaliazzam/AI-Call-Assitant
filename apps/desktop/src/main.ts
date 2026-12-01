@@ -12,7 +12,8 @@
  *             src/drive/host.ts (Google Drive uploads and the saved notification, 1.6.0, ADR-0072),
  *             src/priority.ts (background priority and the call state on a closed window, 1.6.3, ADR-0077),
  *             src/drive/background.ts and src/tray.ts (uploads finish after the user exits, with the
- *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111)
+ *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
+ *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
@@ -23,9 +24,14 @@
  * 1.7.2 (ADR-0106): exiting with Drive uploads left closes every window but keeps the app running, with
  * its tray icon, until they are done; the home panel's page stays open, hidden, to run them.
  *
+ * ADR-0149 (Mac 1.8.4, Windows 1.7.7): a small log file (codes and times only) records the start, the call's keys,
+ * the call window navigating, pages crashing or hanging, sleep, wake, lock, unlock and quitting; the tray's "Show
+ * log file" opens it. On a Mac the running apps known to take global keys are reported at call start.
+ *
  * Kite never hides from the taskbar, Dock or process lists, and does not try to evade
  * monitoring or proctoring software (CLAUDE.md).
  */
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +42,7 @@ import {
   globalHotkeys,
   hotkeyAccelerator,
   isSessionId,
+  keyAppsAmong,
   PAGES_WINDOW_PATH,
   parseDesktopLink,
   type DesktopLink,
@@ -85,6 +92,7 @@ import {
   type Updater,
 } from './updater';
 import { installHotkeys, isKiteSender, type HotkeyController } from './hotkeys';
+import { createShellLog, type ShellLog } from './shellLog';
 import { installMacPermissions, logMacPermissions, type MacPermissionDeps } from './macPermissions';
 import { appIconPath } from './icon';
 import { endCallOnClose, runBelowNormal } from './priority';
@@ -138,6 +146,47 @@ let compact: CompactWindows | null = null;
 
 /** The global shortcuts (created when the app is ready). */
 let hotkeys: HotkeyController | null = null;
+
+/** ADR-0149: the shell's own log file (src/shellLog.ts), once the app is ready. */
+let shellLog: ShellLog | null = null;
+
+/**
+ * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'…), for the
+ * log: never an id or a full address.
+ *
+ * @param url The window's address.
+ * @returns The page's kind, or 'other'.
+ * Called from: the crash and hang events in start()
+ */
+function pageKind(url: string): string {
+  try {
+    return new URL(url).pathname.split('/')[1] || 'root';
+  } catch {
+    return 'other';
+  }
+}
+
+/**
+ * ADR-0149 (Mac): the running apps known to take global shortcuts, by their process names (`ps`; names only).
+ *
+ * @returns Their names (keyAppsAmong()), or none when the list cannot be read.
+ * Called from: installHotkeys (keyApps, on a Mac)
+ */
+function macKeyApps(): Promise<string[]> {
+  return new Promise((resolve) => {
+    execFile('ps', ['-A', '-o', 'comm='], { timeout: 2_000 }, (error, stdout) => {
+      if (error) {
+        resolve([]);
+        return;
+      }
+      const names = stdout
+        .split('\n')
+        .map((line) => path.basename(line.trim()))
+        .filter(Boolean);
+      resolve(keyAppsAmong(names));
+    });
+  });
+}
 
 /** Screen-share protection of every window (created when the app is ready). */
 let protection: Protection | null = null;
@@ -453,7 +502,11 @@ function createMainWindow(config: DesktopConfig, page = '/', minimized = false):
     if (!quitting && !runningOn) home?.open();
   });
   // A reload or navigation ends the page's call; the live page turns them on again if needed.
-  window.webContents.on('did-navigate', () => hotkeys?.disable());
+  window.webContents.on('did-navigate', () => {
+    // ADR-0149: a reload or navigation of the call window ends its call's keys: worth a line in the log.
+    shellLog?.log('call-window-navigated', { callActive });
+    hotkeys?.disable();
+  });
   return window;
 }
 
@@ -628,9 +681,29 @@ function start(): void {
       return;
     }
     quitting = true;
+    shellLog?.log('quit', { callActive });
   });
 
   void app.whenReady().then(() => {
+    // ADR-0149: the shell's own log file (codes and times only), first, so every later event can be written.
+    shellLog = createShellLog(app.getPath('logs'));
+    shellLog.log('start', {
+      version: app.getVersion(),
+      platform: process.platform,
+      os: os.release(),
+    });
+    // ADR-0149: a window's page crashing or hanging, and the computer sleeping, waking, locking and unlocking.
+    app.on('render-process-gone', (_event, contents, details) => {
+      shellLog?.log('page-gone', {
+        page: pageKind(contents.getURL()),
+        reason: details.reason,
+        exitCode: details.exitCode,
+      });
+    });
+    powerMonitor.on('suspend', () => shellLog?.log('suspend', { callActive }));
+    powerMonitor.on('resume', () => shellLog?.log('resume', { callActive }));
+    powerMonitor.on('lock-screen', () => shellLog?.log('lock-screen', { callActive }));
+    powerMonitor.on('unlock-screen', () => shellLog?.log('unlock-screen', { callActive }));
     allowOnlyOurPermissions(session.defaultSession, config.allowedOrigin);
     // 1.8.0 (ADR-0111): on a Mac the app menu's shortcuts reach every window, the overlay too; this menu has
     // no reload, close, minimise or developer tools. Windows keeps Electron's default.
@@ -702,6 +775,9 @@ function start(): void {
       askKiteDuringCallOnly: !askKiteHeldOutsideCalls(process.platform === 'darwin'),
       // ADR-0055 (amended 26 Nov 2026): the tray offers "Turn click-through off" during a call.
       onCallChange: (on) => appTray?.setCall(on),
+      // ADR-0149: keys on, off, taken and regained go to the shell's log; on a Mac, the key apps running.
+      log: (event, fields) => shellLog?.log(event, fields),
+      ...(process.platform === 'darwin' ? { keyApps: macKeyApps } : {}),
     });
     // The compact live window and screen-share protection (Day 5); the shell remembers the
     // window's position and size and the protection setting in its own small file.
@@ -713,6 +789,13 @@ function start(): void {
     // attaching twice changes nothing. Never hidden from the taskbar or process lists (CLAUDE.md).
     app.on('browser-window-created', (_event, window) => {
       shield.attach(window);
+      // ADR-0149: a page that stops answering (and comes back) is worth a line in the log.
+      window.on('unresponsive', () =>
+        shellLog?.log('page-unresponsive', { page: pageKind(window.webContents.getURL()) }),
+      );
+      window.on('responsive', () =>
+        shellLog?.log('page-responsive', { page: pageKind(window.webContents.getURL()) }),
+      );
       // 1.7.2 (ADR-0106): Windows is shutting down or signing out: nothing holds the app open. (Not
       // query-session-end: another app may still cancel the shutdown after it.)
       window.on('session-end', () => {
@@ -944,6 +1027,10 @@ function start(): void {
         ...(process.platform === 'win32' && !process.windowsStore
           ? { onCheckForUpdates: () => void checkForUpdatesNow() }
           : {}),
+        // ADR-0149: "Show log file" opens the log's folder with the file selected (the user sends it to us).
+        onShowLog: () => {
+          if (shellLog) shell.showItemInFolder(shellLog.file);
+        },
       },
       control.view(),
     );

@@ -326,3 +326,27 @@ describe('statusMessage: a fresh press notice comes first (ADR-0148)', () => {
     expect(paused?.key).toBe('paused');
   });
 });
+
+describe('statusMessage: key apps on a Mac (ADR-0149)', () => {
+  it('names the apps that may take the Answer key, after a key another app holds', () => {
+    const one = statusMessage({ ...QUIET, keyApps: ['ParakeetAI'] }, false, false, true, 0);
+    expect(one?.key).toBe('key-apps');
+    expect(one?.text).toMatch(/^ParakeetAI is open and may take /);
+    const two = statusMessage(
+      { ...QUIET, keyApps: ['ParakeetAI', 'Raycast'] },
+      false,
+      false,
+      true,
+      0,
+    );
+    expect(two?.text).toMatch(/^ParakeetAI and Raycast are open and may take /);
+    const taken = statusMessage(
+      { ...QUIET, keyApps: ['Raycast'], answerKeyTaken: '⌘ ↵' },
+      false,
+      false,
+      true,
+      0,
+    );
+    expect(taken?.key).toBe('answer-key');
+  });
+});

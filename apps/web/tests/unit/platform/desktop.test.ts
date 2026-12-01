@@ -22,6 +22,7 @@ import {
   desktopMacPermissions,
   DESKTOP_DISPLAY_OPTIONS,
   screenOf,
+  TAKEN_RECHECK_MS,
 } from '@/platform/desktop';
 import { CaptureError } from '@/platform/errors';
 import { domError, fakeStream, fakeTrack, stubDisplayMedia } from './fakeMedia';
@@ -227,6 +228,8 @@ describe('desktop onHotkey with the Day 4 shell', () => {
         null,
         ['Ctrl+Alt+←'],
         ['overlay-left', 'next'],
+        // ADR-0149: no key apps reported (a Windows shell never reports them).
+        [],
       ),
     );
     forward!('answer');
@@ -524,5 +527,57 @@ describe('desktopMacPermissions (ADR-0111)', () => {
     expect(desktopMacPermissions({ version: '1.8.0', os: 'windows', ...methods })).toBeNull();
     expect(desktopMacPermissions({ version: '1.7.3', os: 'mac' })).toBeNull();
     expect(createDesktopPlatform({ version: '1.7.3', os: 'mac' }).macPermissions).toBeNull();
+  });
+});
+
+describe('desktop onHotkey: a taken key that comes free, and the Mac key apps (ADR-0149)', () => {
+  it('asks the shell again while a key is taken, and clears the warning once it is held', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
+    let held = false;
+    const statuses = () => [
+      { action: 'answer' as const, accelerator: 'CommandOrControl+Enter', registered: held },
+    ];
+    const platform = createDesktopPlatform({
+      version: '1.7.7',
+      os: 'windows',
+      setHotkeysEnabled: vi.fn(async (on: boolean) => (on ? statuses() : [])),
+      checkHotkeys: vi.fn(async () => statuses()),
+      onHotkey: () => () => undefined,
+    });
+    const onTaken = vi.fn();
+    const stop = platform.onHotkey(vi.fn(), onTaken);
+    await vi.waitFor(() => expect(onTaken).toHaveBeenCalledTimes(1));
+    expect(onTaken.mock.calls[0]![1]).toBe('Ctrl+Enter');
+    // The shell took the key back (its own retry): the next check clears the warning.
+    held = true;
+    await vi.advanceTimersByTimeAsync(TAKEN_RECHECK_MS);
+    expect(onTaken).toHaveBeenLastCalledWith([], null, [], [], []);
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('passes the key apps a Mac shell names on the Answer key', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const platform = createDesktopPlatform({
+      version: '1.8.4',
+      os: 'mac',
+      setHotkeysEnabled: vi.fn(async (on: boolean) =>
+        on
+          ? [
+              {
+                action: 'answer' as const,
+                accelerator: 'Command+Enter',
+                registered: true,
+                sharedWith: ['ParakeetAI'],
+              },
+            ]
+          : [],
+      ),
+      onHotkey: () => () => undefined,
+    });
+    const onTaken = vi.fn();
+    platform.onHotkey(vi.fn(), onTaken);
+    await vi.waitFor(() => expect(onTaken).toHaveBeenCalledWith([], null, [], [], ['ParakeetAI']));
   });
 });

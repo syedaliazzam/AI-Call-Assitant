@@ -18,13 +18,23 @@ import { APP_NAME } from './config';
 import type { BackgroundView } from './drive/background';
 
 /** What a tray menu item does. */
-export type TrayAction = 'open' | 'quit' | 'quit-now' | 'click-through-off' | 'check-updates';
+export type TrayAction =
+  | 'open'
+  | 'quit'
+  | 'quit-now'
+  | 'click-through-off'
+  | 'check-updates'
+  // ADR-0149: opens the shell log's folder.
+  | 'show-log';
 
 /** ADR-0055 (amended 26 Nov 2026): the tray's way to turn the overlay's Click-through off during a call. */
 export const CLICK_THROUGH_OFF_LABEL = 'Turn click-through off';
 
 /** Windows 1.7.5: the tray's way to check for a new version now (the Mac has it in the app menu). */
 export const CHECK_UPDATES_LABEL = 'Check for Updates…';
+
+/** ADR-0149: the tray's way to the shell's log file (src/shellLog.ts), to send to us after a call that went wrong. */
+export const SHOW_LOG_LABEL = 'Show log file';
 
 /** One line of the tray menu, before it becomes an Electron menu item. */
 export interface TrayItem {
@@ -44,10 +54,16 @@ export interface TrayItem {
  *             starts with "Turn click-through off".
  * @param updates Windows 1.7.5: true when this app updates itself: the menu offers "Check for Updates…" (not
  *                after an exit, when the app only finishes its uploads).
+ * @param log     ADR-0149: true to offer "Show log file" (not after an exit).
  * @returns The menu's lines, top first.
  * Called from: installTray() update(); tests
  */
-export function trayItems(view: BackgroundView, call = false, updates = false): TrayItem[] {
+export function trayItems(
+  view: BackgroundView,
+  call = false,
+  updates = false,
+  log = false,
+): TrayItem[] {
   const items: TrayItem[] = [];
   if (call)
     items.push(
@@ -58,6 +74,7 @@ export function trayItems(view: BackgroundView, call = false, updates = false): 
   items.push({ label: `Open ${APP_NAME}`, action: 'open' });
   if (updates && !view.background)
     items.push({ label: CHECK_UPDATES_LABEL, action: 'check-updates' });
+  if (log && !view.background) items.push({ label: SHOW_LOG_LABEL, action: 'show-log' });
   items.push(
     view.background
       ? { label: 'Quit now', action: 'quit-now' }
@@ -158,6 +175,8 @@ export interface TrayDeps {
    * Windows 1.7.5: "Check for Updates…". Absent: the menu has no such item (the Mac has it in the app menu).
    */
   onCheckForUpdates?: (() => void) | undefined;
+  /** ADR-0149: "Show log file". Absent: the menu has no such item. */
+  onShowLog?: (() => void) | undefined;
 }
 
 /** The installed tray. */
@@ -190,6 +209,7 @@ export function installTray(deps: TrayDeps, view: BackgroundView): AppTray {
     'quit-now': deps.onQuitNow,
     'click-through-off': deps.onClickThroughOff,
     'check-updates': () => deps.onCheckForUpdates?.(),
+    'show-log': () => deps.onShowLog?.(),
   };
   // Windows: a click on the icon opens the app (the menu is on a right-click). macOS shows the menu.
   tray.on('click', () => deps.onOpen());
@@ -205,15 +225,18 @@ export function installTray(deps: TrayDeps, view: BackgroundView): AppTray {
     tray.setToolTip(trayTooltip(next));
     tray.setContextMenu(
       deps.buildMenu(
-        trayItems(next, call, deps.onCheckForUpdates !== undefined).map(
-          (item): MenuItemConstructorOptions => {
-            if (item.separator) return { type: 'separator' };
-            const action = item.action;
-            return action
-              ? { label: item.label!, click: () => run[action]() }
-              : { label: item.label!, enabled: false };
-          },
-        ),
+        trayItems(
+          next,
+          call,
+          deps.onCheckForUpdates !== undefined,
+          deps.onShowLog !== undefined,
+        ).map((item): MenuItemConstructorOptions => {
+          if (item.separator) return { type: 'separator' };
+          const action = item.action;
+          return action
+            ? { label: item.label!, click: () => run[action]() }
+            : { label: item.label!, enabled: false };
+        }),
       ),
     );
   };

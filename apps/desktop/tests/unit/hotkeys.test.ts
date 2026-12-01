@@ -649,3 +649,75 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
   });
 });
+
+describe('taken keys tried again, the log and the Mac key apps (ADR-0149)', () => {
+  it('takes back a key another app held at call start once it comes free, and only during a call', () => {
+    const held = ['CommandOrControl+Enter'];
+    const { globalShortcut, press } = fakeGlobalShortcut(held);
+    const send = vi.fn();
+    const hotkeys = createHotkeys(globalShortcut, send);
+    expect(hotkeys.retryTaken()).toEqual([]);
+    const statuses = hotkeys.enable();
+    expect(statuses.find((status) => status.action === 'answer')?.registered).toBe(false);
+    // Still held by the other app: nothing changes.
+    expect(hotkeys.retryTaken()).toEqual([]);
+    // The other app lets go: the next try takes it, and a press now answers.
+    held.length = 0;
+    expect(hotkeys.retryTaken().map((status) => status.action)).toEqual(['answer']);
+    press('CommandOrControl+Enter');
+    expect(send).toHaveBeenCalledWith('answer');
+    // The check during the call reports it held, and End releases it with the rest.
+    expect(hotkeys.check().find((status) => status.action === 'answer')?.registered).toBe(true);
+    hotkeys.disable();
+    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Enter');
+  });
+
+  it('retries on a timer during a call, and logs keys on, regained and off', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const held = ['CommandOrControl+Enter'];
+    const { globalShortcut } = fakeGlobalShortcut(held);
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
+    const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };
+    const log = vi.fn();
+    installHotkeys({
+      globalShortcut,
+      ipcMain,
+      sendToPage: vi.fn(),
+      allowedOrigin: ORIGIN,
+      log,
+      retryEveryMs: 1_000,
+    });
+    const setHotkeys = handlers.get(SET_HOTKEYS_CHANNEL)!;
+    await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), true);
+    expect(log).toHaveBeenCalledWith('hotkeys-on', expect.objectContaining({ taken: 'answer' }));
+    held.length = 0;
+    vi.advanceTimersByTime(1_000);
+    expect(log).toHaveBeenCalledWith('hotkeys-regained', { actions: 'answer' });
+    await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), false);
+    expect(log).toHaveBeenCalledWith('hotkeys-off', {});
+    vi.useRealTimers();
+  });
+
+  it('names the key apps running on the Answer key at call start (Mac)', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { globalShortcut } = fakeGlobalShortcut();
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
+    const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };
+    installHotkeys({
+      globalShortcut,
+      ipcMain,
+      sendToPage: vi.fn(),
+      allowedOrigin: ORIGIN,
+      keyApps: async () => ['ParakeetAI'],
+    });
+    const statuses = (await handlers.get(SET_HOTKEYS_CHANNEL)!(
+      eventFrom(`${ORIGIN}/live/s1`),
+      true,
+    )) as { action: string; sharedWith?: string[] }[];
+    expect(statuses.find((status) => status.action === 'answer')?.sharedWith).toEqual([
+      'ParakeetAI',
+    ]);
+    expect(statuses.filter((status) => status.sharedWith)).toHaveLength(1);
+  });
+});
