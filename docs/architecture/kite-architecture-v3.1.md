@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.80.0"
+version: "4.81.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-01"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.80.0, **Current**: the only document to build from |
+| Version | 4.81.0, **Current**: the only document to build from |
+| Changes in 4.81.0 | **The installed Windows app shows as Paramount AI again, not Electron** (ADR-0150; desktop Windows 1.7.8, Mac unchanged). §7.3: a development or test run (plain electron.exe) uses its own AppUserModelID, co.paramountintelligence.kite.dev (appUserModel.ts), so the Start-menu shortcut Electron writes for notifications can never stand in for the installed app; the installed app gives that ID to any Start-menu shortcut that has its own ID but opens electron.exe, at each start, before any window. |
 | Changes in 4.80.0 | **Taken keys tried again, Mac key apps named, a log file for the desktop app** (ADR-0149; desktop Mac 1.8.4 and Windows 1.7.7, with a web part that works with every shell). §7.3: during a call `hotkeys.ts` tries again every 10 s any key another app held (`retryTaken()`), and the page asks again every 15 s while one is taken, so its warning goes once the key is held; a Mac shell names running apps known to take global keys on the Answer key's status (`HotkeyStatus.sharedWith`, `keyAppsAmong()`), and the overlay says "ParakeetAI is open and may take ⌘ ↵". §11: `shellLog.ts` writes the shell's events (start, keys on / off / taken / regained, the call window navigating, a page crashing or hanging, sleep, wake, lock, unlock, quit; codes and times only) to `shell.log` in the app's logs folder (1 MB, then `shell.1.log`); the tray's **Show log file** opens it. |
 | Changes in 4.79.0 | **Every press says what it did; earlier and fewer audio warnings; the microphone re-opened only when it changed** (ADR-0148; web only, no prompt or server change). §6.1: a press's notice (stamped with its time, `CompactState.noticeAt`) comes first on the overlay's warning line for 5 s, before the lasting messages, as a new line per press; "Already answered" when the card auto-answer just made is the answer. §5: "can't hear the other side" 20 s after the call or a new source started when that side was never heard while the user spoke (`THEM_EARLY_SILENT_MS`; the 60-second rule stays); "can't hear your microphone" after 30 s (was 15 s) and only when the other side talked for 10 s of it; a device change re-opens the microphone only when the system default microphone changed (`defaultMicKey()`) or the chosen one is gone. |
 | Changes in 4.78.0 | **A press is updated only when the other person really went on** (ADR-0147; web only, no prompt or server change; amends ADR-0132). §6.1: the one in-place update of a press now needs their newest words to end at least 600 ms after the press (`PRESS_WENT_ON_MS`, checked once their turn is over). Words that only finished the question already pressed on (said before the press, transcribed about a second after it) no longer give the card a second answer about 3 s later. |

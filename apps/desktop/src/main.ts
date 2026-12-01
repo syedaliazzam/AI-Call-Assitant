@@ -13,7 +13,8 @@
  *             src/priority.ts (background priority and the call state on a closed window, 1.6.3, ADR-0077),
  *             src/drive/background.ts and src/tray.ts (uploads finish after the user exits, with the
  *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
- *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149)
+ *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
+ *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
@@ -28,11 +29,14 @@
  * the call window navigating, pages crashing or hanging, sleep, wake, lock, unlock and quitting; the tray's "Show
  * log file" opens it. On a Mac the running apps known to take global keys are reported at call start.
  *
+ * ADR-0150 (Windows 1.7.8): a development run uses its own AppUserModelID, and the installed app relabels a
+ * Start-menu shortcut a development run left with its ID, so Windows shows "Paramount AI", not "Electron".
+ *
  * Kite never hides from the taskbar, Dock or process lists, and does not try to evade
  * monitoring or proctoring software (CLAUDE.md).
  */
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -79,9 +83,7 @@ import {
   WINDOW_CONTROL_CHANNEL,
 } from './channels';
 import { APP_NAME, loadConfig, pinnedDataFolder, type DesktopConfig } from './config';
-
-/** 1.5.1 (ADR-0069): electron-builder.yml's appId, which the installer gives the Start Menu shortcut. */
-const APP_USER_MODEL_ID = 'co.paramountintelligence.kite';
+import { appUserModelId, relabelDevShortcuts, type ShortcutRepairDeps } from './appUserModel';
 import { linkFromArgv, routeDesktopLink, shouldRegisterProtocol } from './links';
 import { createHomeWindow, isPanelSize, type HomeWindow } from './home';
 import {
@@ -186,6 +188,36 @@ function macKeyApps(): Promise<string[]> {
       resolve(keyAppsAmong(names));
     });
   });
+}
+
+/**
+ * Windows 1.7.8 (ADR-0150): the real file system and Electron's shortcut functions, for relabelDevShortcuts().
+ *
+ * @returns The dependencies: list a folder's file names, read a shortcut, change only its AppUserModelID.
+ * Called from: start() (packaged Windows app)
+ */
+function electronShortcutDeps(): ShortcutRepairDeps {
+  return {
+    list: (dir) => {
+      try {
+        return readdirSync(dir);
+      } catch {
+        return [];
+      }
+    },
+    // readShortcutLink throws for a file that is not a readable shortcut.
+    read: (file) => {
+      try {
+        const details = shell.readShortcutLink(file);
+        return { target: details.target, appUserModelId: details.appUserModelId };
+      } catch {
+        return null;
+      }
+    },
+    // 'update' changes only the properties given; the target is passed back unchanged.
+    setId: (file, info, id) =>
+      shell.writeShortcutLink(file, 'update', { target: info.target, appUserModelId: id }),
+  };
 }
 
 /** Screen-share protection of every window (created when the app is ready). */
@@ -411,7 +443,9 @@ async function confirmQuitNow(): Promise<boolean> {
 function ensureSingleInstance(): boolean {
   // 1.5.1 (ADR-0069): the same AppUserModelID as the installer's Start Menu shortcut (electron-builder's
   // appId), so Windows treats the running app and the shortcut as one app (Start, search, taskbar pins).
-  if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
+  // Windows 1.7.8 (ADR-0150): a development or test run (plain electron.exe) uses its own ID, so a shortcut
+  // Electron makes for it can never stand in for the installed app (which then showed as "Electron").
+  if (process.platform === 'win32') app.setAppUserModelId(appUserModelId(app.isPackaged));
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return false;
@@ -692,6 +726,17 @@ function start(): void {
       platform: process.platform,
       os: os.release(),
     });
+    // Windows 1.7.8 (ADR-0150): before any window (Windows names its taskbar button when the window appears), a
+    // Start-menu shortcut that a development run left with this app's ID gets the development ID, so Windows names
+    // the app from its own shortcut again ("Paramount AI" with our icon, not "Electron"). Installed app only.
+    if (process.platform === 'win32' && app.isPackaged && !process.windowsStore) {
+      const relabelled = relabelDevShortcuts(
+        path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+        electronShortcutDeps(),
+      );
+      if (relabelled > 0)
+        shellLog.log('start-menu-dev-shortcuts-relabelled', { count: relabelled });
+    }
     // ADR-0149: a window's page crashing or hanging, and the computer sleeping, waking, locking and unlocking.
     app.on('render-process-gone', (_event, contents, details) => {
       shellLog?.log('page-gone', {
