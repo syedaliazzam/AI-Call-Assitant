@@ -412,9 +412,7 @@ function checks(
   const parts = format.splitAnswer(text, true) as ReturnType<typeof format.splitAnswer> & {
     alsoAsked?: string;
   };
-  const spoken = [parts.headline, ...parts.bullets, parts.tip, parts.say]
-    .filter(Boolean)
-    .join('\n');
+  const spoken = [parts.headline, ...parts.bullets, parts.say].filter(Boolean).join('\n');
   const rawNormal = normal(text);
   const formatOk = [parts.headline, ...parts.bullets].every((shown) =>
     rawNormal.includes(normal(shown)),

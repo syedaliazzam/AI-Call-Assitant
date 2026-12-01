@@ -101,6 +101,8 @@ export interface CompactAnswer {
   claims: string[];
   /** ADR-0121: the reply reached its output limit, so its end is missing (the card says so). Absent otherwise. */
   cutOff?: boolean;
+  /** ADR-0156: the session's answer format when it was asked ("Read it out" shows spoken paragraphs). */
+  format?: AnswerStyle['format'];
   /** When it was asked (Unix ms). */
   askedAt: number;
   /** The user's rating. */

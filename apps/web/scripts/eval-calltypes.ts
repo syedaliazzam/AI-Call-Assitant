@@ -724,9 +724,7 @@ async function runPress(
 
   const text = shown.text;
   const parts = format.splitAnswer(text, true);
-  const spoken = [parts.headline, ...parts.bullets, parts.tip, parts.say]
-    .filter(Boolean)
-    .join('\n');
+  const spoken = [parts.headline, ...parts.bullets, parts.say].filter(Boolean).join('\n');
   const rawNormal = normal(text);
   const hiddenFirst = /^\s*\[\[[a-z]+\|(?:call|kite)\|[a-z]+\]\]/.test(first.raw);
   const formatOk =

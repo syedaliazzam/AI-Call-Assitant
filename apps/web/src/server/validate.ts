@@ -34,6 +34,7 @@ import {
   MAX_IMAGE_CHARS,
   MAX_LESSON_CHARS,
   MAX_LINE_CHARS,
+  MAX_PRESS_WINDOW_ITEMS,
   MAX_NOTES_ANSWERS,
   MAX_NOTES_CHARS,
   MAX_NOTES_LINES,
@@ -241,6 +242,8 @@ export const answerRequestSchema = z
       .object({
         speaking: z.boolean(),
         alsoAsked: z.string().min(1).max(MAX_LINE_CHARS).optional(),
+        // ADR-0157: what both sides said since the last answer (the model chooses what to answer).
+        recent: z.array(callLineSchema).max(MAX_PRESS_WINDOW_ITEMS).optional(),
       })
       .strict()
       .optional(),

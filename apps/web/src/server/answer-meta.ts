@@ -80,10 +80,13 @@ const LEADING_QUESTION_TAG = /^\[\[\s*question\s*\|([^[\]\n]*)\]\][ \t]*\n?/i;
  * line. Let me produce:", "Hmm, I need to write the hidden type line exactly: …", "Hidden line: the app shows
  * the answer…", "— mapping: type=sales, for=call", "line: type sales, for call, source docs.", "Actually, this is a
  * question for the call…", "Per the app reminder…"). Only the format's own words count, so an answer's first line
- * is never taken for one.
+ * is never taken for one. ADR-0157: also the reasoning the "since the last answer" window can bring before the
+ * answer (a visible "Question: …" line, "They're really asking about…", an echo of the window's tag or of
+ * "since your last answer", "They asked several things, so I'll cover…"). An answer is written in the first person
+ * ("I", "we"), so these never open one.
  */
 const FORMAT_TALK =
-  /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\|/i;
+  /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\||^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:|<\/?since_last_answer>|\bsince (?:my|your|the) last answer\b|^\s*answer for the call\b|\b(?:the other person|they)(?:'re|’re| are| is)? (?:really |mainly |actually )?asking\b|\bseveral (?:things|questions)\b[^\n]*\b(?:cover|answer|address)/i;
 
 /**
  * ADR-0143: how a line of reasoning about the format opens (measured: "— mapping: …", "line: type sales…",
@@ -103,6 +106,18 @@ const REASONING_OPENERS: readonly string[] = [
   'ok,',
   'so the',
   'note to self',
+  // ADR-0157: a press now sends everything said since the last answer, and the model works out what to answer.
+  // Reasoning about that ("They're asking about…", "The other person is…", a visible "Question:" label, an echo
+  // of the window) is held to its line's end, so FORMAT_TALK can drop it.
+  "they're ",
+  'they’re ',
+  'they are ',
+  'they asked',
+  'the other person',
+  'question:',
+  '**question',
+  '<since',
+  'answer for the call',
 ];
 
 /**

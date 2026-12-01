@@ -14,7 +14,6 @@ Question: How did you scale the routing service?
 Answer: We split routing into a queue and stateless workers.
 - Queue absorbs the peaks
 - Workers scale on queue depth
-Tip: Mention the 3x traffic month.
 
 Sam Rivera  00:17
 Good question.

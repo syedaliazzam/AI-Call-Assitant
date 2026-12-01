@@ -148,14 +148,14 @@ describe('transcriptText', () => {
     ],
   );
 
-  it('has the speakers, the answer and the tip, in order', () => {
+  it('has the speakers and the answer in order, with no Tip (ADR-0156)', () => {
     const out = transcriptText(SESSION, items, [], 'Sam Rivera');
     expect(out).toContain('Paramount AI transcript: Lantern Freight (invented) (Data Analyst)');
     expect(out).toContain('Them  00:00\nWhat is the price');
     expect(out).toContain('Sam Rivera  00:00\nLet me check');
     expect(out).toContain('Paramount AI answered  00:00\nQuestion: What is the price?');
     expect(out).toContain('Answer: Fifty two dollars a seat.\n- Billed yearly');
-    expect(out).toContain('Offer the sheet.');
+    expect(out).not.toContain('Offer the sheet.');
     expect(out.indexOf('Them  ')).toBeLessThan(out.indexOf('Paramount AI answered'));
     expect(out.indexOf('Paramount AI answered')).toBeLessThan(out.indexOf('Sam Rivera  '));
   });

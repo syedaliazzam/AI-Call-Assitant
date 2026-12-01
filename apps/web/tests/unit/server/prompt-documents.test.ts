@@ -39,7 +39,7 @@ const EXPECTED = [
   'Renewal call.',
   'Key terms: Bluefin Route',
   PREFERENCES_HEADING,
-  'Answer format: headline+bullets (a headline of one sentence of at most 12 words (usually 5 to 10) that the user can say as it is and that answers the question directly, the gist only; then 2 to 4 short bullet points with the supporting details)',
+  'Answer format: headline+bullets (a headline of one sentence of at most 12 words (usually 5 to 10) that the user can say as it is and that answers the question directly, the gist only; then 2 to 4 short bullet points, each on its own line starting "- ", with the supporting details)',
   'Answer length: short (the whole answer, every line together, takes about 10 to 20 seconds to say)',
   'Answer tone: simple',
   'Coding language: Python.',

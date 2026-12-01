@@ -124,14 +124,14 @@ async function main(): Promise<void> {
       ...(parts.bullets.length < 2 || parts.bullets.length > 4
         ? [`${parts.bullets.length} bullets`]
         : []),
-      ...([parts.headline, ...parts.bullets, parts.tip].some((line) => SOURCE_MENTION.test(line))
+      ...([parts.headline, ...parts.bullets].some((line) => SOURCE_MENTION.test(line))
         ? ['mentions the CV or documents']
         : []),
     ];
     failed ||= problems.length > 0;
     // Counts and checks only: never the answer's words.
     console.info(
-      `${check.name}: answer line ${words} words, ${parts.bullets.length} bullets, tip ${parts.tip ? 'yes' : 'no'}, ` +
+      `${check.name}: answer line ${words} words, ${parts.bullets.length} bullets, ` +
         `first word ${firstWordMs ?? '-'} ms, $${cost.toFixed(4)}: ${problems.length ? problems.join('; ') : 'OK'}`,
     );
     report.push(`## ${check.name}`, '', `Question: ${check.request.question}`, '', text.trim(), '');

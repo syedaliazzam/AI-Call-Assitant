@@ -133,7 +133,8 @@ function AnswerCard(props: AnswerCardProps) {
   }, [props.selected]);
 
   // A private answer is read as written; for the call, Copy leaves out the private note.
-  const copyText = entry.meta?.target === 'kite' ? entry.text : answerText(entry.text);
+  const copyText =
+    entry.meta?.target === 'kite' ? entry.text : answerText(entry.text, entry.format);
   const fallback = entry.mode === 'screenshot' ? 'What is on screen' : 'The latest from Them';
   const rawQuestion = entry.question ? sentenceCase(entry.question, props.terms) : '';
   // Claude's cleaned question once it arrives; the raw words stay on hover (ADR-0037).
@@ -222,6 +223,7 @@ function AnswerCard(props: AnswerCardProps) {
           headlineLabel="Answer line"
           claims={entry.claims ?? []}
           cutOff={entry.cutOff === true}
+          {...(entry.format ? { format: entry.format } : {})}
           hideEmptyHeadline={Boolean(entry.unavailable || entry.problem || stoppedEmpty(entry))}
           {...(entry.meta?.target ? { target: entry.meta.target } : {})}
           {...(props.copy ? { copy: props.copy } : {})}

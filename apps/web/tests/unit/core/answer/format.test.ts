@@ -2,7 +2,8 @@
  * Tests for apps/web/src/core/answer/format.ts: splitAnswer() takes the first line as the
  * headline and the rest as bullets, removing bullet and Markdown marks, and works on text that
  * is still streaming, and drops a "Headline:" label (Day 5); answerText() gives clean "- " bullets
- * for Copy. All text is invented.
+ * for Copy. ADR-0156: a "Tip:" line is never shown, and the "Read it out" format (paragraph) lays the answer
+ * out as spoken paragraphs with no bullets. All text is invented.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -24,7 +25,7 @@ describe('splitAnswer', () => {
       code: [],
       complexity: '',
       say: '',
-      tip: '',
+      layout: 'bullets',
       note: '',
       alsoAsked: '',
       labelled: false,
@@ -39,7 +40,7 @@ describe('splitAnswer', () => {
       code: [],
       complexity: '',
       say: '',
-      tip: '',
+      layout: 'bullets',
       note: '',
       alsoAsked: '',
       labelled: false,
@@ -51,7 +52,7 @@ describe('splitAnswer', () => {
       code: [],
       complexity: '',
       say: '',
-      tip: '',
+      layout: 'bullets',
       note: '',
       alsoAsked: '',
       labelled: false,
@@ -63,32 +64,86 @@ describe('splitAnswer', () => {
       code: [],
       complexity: '',
       say: '',
-      tip: '',
+      layout: 'bullets',
       note: '',
       alsoAsked: '',
       labelled: false,
     });
   });
 
-  it('takes out the closing tip and the private note (ADR-0029)', () => {
+  it('drops a Tip line (ADR-0156) and takes out the private note (ADR-0029)', () => {
     const text =
       'I can start next week.\n- We finished the pilot\nTip: mention the Lahore rollout.\nNote: check the date with finance.';
     expect(splitAnswer(text)).toEqual({
       headline: 'I can start next week.',
       bullets: ['We finished the pilot'],
+      layout: 'bullets',
       keySteps: false,
       code: [],
       complexity: '',
       say: '',
-      tip: 'mention the Lahore rollout.',
       note: 'check the date with finance.',
       alsoAsked: '',
       labelled: false,
     });
-    // Copy is what the user says: the tip is in, the private note is not.
-    expect(answerText(text)).toBe(
-      'I can start next week.\n- We finished the pilot\nmention the Lahore rollout.',
+    // Copy is what the user says: no Tip, and not the private note.
+    expect(answerText(text)).toBe('I can start next week.\n- We finished the pilot');
+  });
+
+  it('drops every form of Tip line, the first line included, never a line that only starts with the word (ADR-0156)', () => {
+    const parts = splitAnswer(
+      'Tip: open with the result.\nWe cut costs by a third.\n- **Pro tip:** say the number.\n- Tips - keep it short.\n- Tipping points matter.\n- Tips for scaling: shard early.',
+      true,
     );
+    expect(parts.headline).toBe('We cut costs by a third.');
+    expect(parts.bullets).toEqual(['Tipping points matter.', 'Tips for scaling: shard early.']);
+  });
+});
+
+describe('the answer format decides the layout (ADR-0156)', () => {
+  /** A "Read it out" answer: two spoken paragraphs, the first longer than a headline. */
+  const SPOKEN =
+    'Yes, I can hear you fine. I have spent six years building payment systems, most recently leading a team of four on a ledger service.\n\nBefore that I worked on card fraud checks, which is where I got into stream processing.';
+
+  it('shows spoken paragraphs with no bullets in the paragraph format, and never cuts the first one', () => {
+    const parts = splitAnswer(SPOKEN, true, 'paragraph');
+    expect(parts.layout).toBe('paragraphs');
+    expect(parts.headline).toBe(
+      'Yes, I can hear you fine. I have spent six years building payment systems, most recently leading a team of four on a ledger service.',
+    );
+    expect(parts.bullets).toEqual([
+      'Before that I worked on card fraud checks, which is where I got into stream processing.',
+    ]);
+  });
+
+  it('drops bullet marks the model wrote anyway in the paragraph format', () => {
+    const parts = splitAnswer('We ship weekly.\n- Releases go out on Tuesdays.', true, 'paragraph');
+    expect(parts.layout).toBe('paragraphs');
+    expect(parts.bullets).toEqual(['Releases go out on Tuesdays.']);
+    expect(answerText('We ship weekly.\n- Releases go out on Tuesdays.', 'paragraph')).toBe(
+      'We ship weekly.\nReleases go out on Tuesdays.',
+    );
+  });
+
+  it('keeps bullets for the bullet formats and when the format is not known', () => {
+    for (const format of ['headline+bullets', 'bullets', undefined] as const) {
+      const parts = splitAnswer('Yes.\n- Releases go out on Tuesdays.', true, format);
+      expect(parts.layout).toBe('bullets');
+      expect(parts.bullets).toEqual(['Releases go out on Tuesdays.']);
+    }
+    expect(answerText('Yes.\n- Releases go out on Tuesdays.', 'bullets')).toBe(
+      'Yes.\n- Releases go out on Tuesdays.',
+    );
+  });
+
+  it('keeps a coding answer in its own shape in the paragraph format', () => {
+    const parts = splitAnswer(
+      'Use a set.\nKey steps:\n- Add each item.\n```python\nx = set()\n```',
+      true,
+      'paragraph',
+    );
+    expect(parts.layout).toBe('bullets');
+    expect(parts.keySteps).toBe(true);
   });
 });
 
@@ -136,7 +191,7 @@ describe('the coding shape (ADR-0030)', () => {
       code: [{ language: 'python', text: '- not a bullet\n\nx = 1' }],
       complexity: 'O(n) time',
       say: 'I count, then scan.',
-      tip: '',
+      layout: 'bullets',
       note: 'check the version.',
       alsoAsked: '',
       labelled: false,
@@ -166,12 +221,14 @@ describe('v1.0.2 fail-safes and the card question (ADR-0037)', () => {
     expect(parts.bullets).toEqual(['DNS.']);
   });
 
-  it('shows a line about the other person as the Tip, never as a bullet', () => {
+  it('drops a line about the other person, never shown as a bullet (ADR-0156: it was the Tip)', () => {
     const parts = splitAnswer(
       'I use Postgres.\n- Row-level locks.\nIf they want more depth, mention MVCC.\nYou could mention the WAL.',
     );
     expect(parts.bullets).toEqual(['Row-level locks.']);
-    expect(parts.tip).toBe('If they want more depth, mention MVCC.');
+    expect(answerText('I use Postgres.\nIf they want more depth, mention MVCC.')).toBe(
+      'I use Postgres.',
+    );
   });
 
   it('cardQuestion: the clean question, else the raw words in sentence case, else the fallback', () => {
@@ -357,7 +414,8 @@ describe('a sentence is never split across lines (ADR-0135, streamed edge cases)
     const done = splitAnswer(ANSWER, true);
     expect(done.headline).toBe('Let me confirm the delivery details with you before we move on.');
     expect(done.bullets).toEqual(['We can start the pilot next week.']);
-    expect(done.tip).toBe('Ask which team joins first.');
+    // ADR-0156: the Tip line is dropped.
+    expect(JSON.stringify(done)).not.toContain('Ask which team');
   });
 
   it('joins a lower-case bullet to a bullet that did not end its sentence', () => {

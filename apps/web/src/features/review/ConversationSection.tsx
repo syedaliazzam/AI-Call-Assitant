@@ -20,7 +20,7 @@
  */
 'use client';
 
-import { hasSeveralVoices, voiceName } from '@/core/transcript/voices';
+import { fillVoices, hasSeveralVoices, voiceName } from '@/core/transcript/voices';
 import { InlineRename } from '@/ui/InlineRename';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { cardQuestion } from '@/core/answer/format';
@@ -407,6 +407,10 @@ export function ConversationSection({
   const severalVoices = hasSeveralVoices(
     lines.filter((line) => line.speaker === 'them').map((line) => line.voice),
   );
+  // ADR-0159: a turn whose voice was not known takes the nearest voice (never a separate person).
+  const turnEntries = shown.flatMap((entry) => (entry.kind === 'turn' ? [entry.turn] : []));
+  const filledVoices = fillVoices(turnEntries);
+  const turnVoice = new Map(turnEntries.map((turn, index) => [turn.id, filledVoices[index]]));
   // ADR-0138: the downloads name the voices too (for the shown call).
   const downloadSession =
     callId && voiceNames ? { ...session, voiceNames: { [callId]: voiceNames } } : session;
@@ -538,6 +542,8 @@ export function ConversationSection({
             }
             // One turn: a speaker's consecutive lines, under "<name>  <mm:ss>".
             const you = entry.turn.speaker === 'you';
+            // ADR-0159: the turn's voice, or the nearest one when it has none.
+            const voice = turnVoice.get(entry.turn.id);
             return (
               <li
                 key={entry.turn.id}
@@ -547,16 +553,16 @@ export function ConversationSection({
                 <span className="flex items-center gap-2 text-[13px] leading-5">
                   {you ? (
                     <span className="font-semibold text-ui-you">{names.you}</span>
-                  ) : severalVoices && entry.turn.voice !== undefined ? (
+                  ) : severalVoices && voice !== undefined ? (
                     onRenameVoice ? (
                       <InlineRename
-                        name={voiceName(entry.turn.voice, voiceNames)}
-                        onRename={(next) => onRenameVoice(entry.turn.voice!, next)}
+                        name={voiceName(voice, voiceNames)}
+                        onRename={(next) => onRenameVoice(voice, next)}
                         className="font-semibold text-ui-them"
                       />
                     ) : (
                       <span className="font-semibold text-ui-them">
-                        {voiceName(entry.turn.voice, voiceNames)}
+                        {voiceName(voice, voiceNames)}
                       </span>
                     )
                   ) : (

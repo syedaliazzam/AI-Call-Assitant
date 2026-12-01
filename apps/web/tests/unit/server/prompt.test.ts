@@ -350,7 +350,7 @@ describe('sessionBlock, options used by few sessions', () => {
     const on = sessionBlock({ ...base, style: { ...style, star: true } });
     expect(on).toContain('Situation, Task, Action and Result');
     // It must not push the model to invent a result the CV does not state (ADR-0032).
-    expect(on).toContain('leave that bullet out rather than invent it');
+    expect(on).toContain('leave it out rather than invent it');
   });
 
   it('adds the format and language lines only when they are used', () => {
@@ -413,14 +413,40 @@ describe('sessionBlock', () => {
 
 describe('the rules block with the default prompt (ADR-0089)', () => {
   it('includes the answer, imperfect-transcript and consistency rules', () => {
-    // v1.0.1: question types are defined, and the CV rule names what a real call added.
+    // v1.0.1: question types are defined.
     expect(SYSTEM_RULES).toContain('concept (how something works or behaves');
     expect(SYSTEM_RULES).toContain('never a question about the work');
-    expect(SYSTEM_RULES).toContain('state only facts written in the CV');
-    expect(SYSTEM_RULES).toContain('employer, client or platform name, data source');
-    expect(SYSTEM_RULES).toContain('Use only the session details, documents and conversation');
+    // ADR-0158: the one strict rule: personal and company facts only from the session, never invented.
+    expect(SYSTEM_RULES).toContain('Two kinds of facts:');
+    expect(SYSTEM_RULES).toContain(
+      "These come only from the session details, documents, the user's instructions and the conversation. Never invent, guess, round or add to them.",
+    );
+    expect(SYSTEM_RULES).toContain('A real project in the CV stays exactly as the CV states it.');
+    // ADR-0158: everything else from general knowledge, confidently, with a light hedge only when unsure.
+    expect(SYSTEM_RULES).toContain(
+      'Answer these naturally and confidently from your own knowledge',
+    );
+    expect(SYSTEM_RULES).toContain('Never refuse, never say "I\'m not sure what that refers to"');
+    expect(SYSTEM_RULES).toContain(
+      "The user's instructions never stop you from using general knowledge when the documents do not cover a subject",
+    );
+    // ADR-0158: no invented promises or follow-ups; a missing fact is one plain sentence.
+    expect(SYSTEM_RULES).toContain('Never commit the user to anything');
+    expect(SYSTEM_RULES).toContain('"I don\'t know that one off the top of my head."');
+    expect(SYSTEM_RULES).not.toContain('promise to confirm');
+    // ADR-0158: no asking back when the meaning is clear; misheard words read as their likely meaning.
+    expect(SYSTEM_RULES).toContain('Never ask "do you mean…?"');
+    expect(SYSTEM_RULES).toContain('"most compliant system" means the most complex system');
+    expect(SYSTEM_RULES).toContain('answer their original question properly and in full');
+    expect(SYSTEM_RULES).toContain('never use one in place of an answer');
+    // ADR-0156: no Tip line, and the format alone decides the layout.
+    expect(DEFAULT_LIVE_PROMPT).not.toContain('Tip:');
+    expect(SYSTEM_RULES).toContain('The answer format alone decides the layout');
+    // ADR-0157: one answer for what the other person is really asking now; follow-ups read from the newest topic.
+    expect(SYSTEM_RULES).toContain('work out what the other person is really asking now');
+    expect(SYSTEM_RULES).toContain('refers to the newest topic');
     // The rule on missing information (ADR-0030): never a comment on what Kite was given.
-    expect(SYSTEM_RULES).toContain('no "not in your notes"');
+    expect(SYSTEM_RULES).toContain('no "not in my notes"');
     expect(SYSTEM_RULES).toContain('[[type|for|source]]');
     expect(SYSTEM_RULES).toContain('often misheard');
     expect(SYSTEM_RULES).toContain('key terms, the company, the role or topic, and the documents');
@@ -437,30 +463,11 @@ describe('the rules block with the default prompt (ADR-0089)', () => {
     // ADR-0103 (version 5): the editable prompt never mentions the hidden line (measured: lines that did
     // made replies copy the contract's placeholder); the contract alone defines it.
     expect(DEFAULT_LIVE_PROMPT.toLowerCase()).not.toContain('hidden');
-    // Numbers are said as given, never worked out into a new figure.
     expect(SYSTEM_RULES).toContain(
       'Say a number exactly as the session details, documents or conversation give it.',
     );
-    // ADR-0103: general knowledge is answered fully, but not where the answer turns on a company's facts.
-    expect(SYSTEM_RULES).toContain(
-      'General knowledge is answered fully and directly from what you know',
-    );
-    expect(SYSTEM_RULES).toContain(
-      'The moment it does, the next two sections decide the answer, however familiar the subject is.',
-    );
     expect(SYSTEM_RULES).toContain(
       "If the same or a similar question comes again, reuse the earlier answer's facts and, as closely as you can, its wording",
-    );
-    // Day 4 Stage 10 (round 2, kept): short answer lines, supporting lines only from session facts.
-    expect(SYSTEM_RULES).toContain('numbers, names, conditions and steps go in the lines after it');
-    expect(SYSTEM_RULES).toContain(
-      'Each supporting line must state a fact from the session details',
-    );
-    expect(SYSTEM_RULES).toContain('Never offer or hint at a price, discount, exception');
-    // Round 3 (kept): a short answer line even when the session cannot answer. ADR-0103 version 3:
-    // the promise is 10 words or fewer and does not repeat the question.
-    expect(SYSTEM_RULES).toContain(
-      'in 10 words or fewer, that does not repeat the question and gives no explanation of why',
     );
     // ADR-0089: the learned preferences moved to the user's preferences in the session block.
     expect(SYSTEM_RULES).not.toContain('Learned preferences');
@@ -594,7 +601,7 @@ describe('screenshot tail text (Day 5, ADR-0089)', () => {
 describe('the v1.1.0 answer rules (ADR-0043)', () => {
   it('gives the coding shape of item 7, in its order', () => {
     const shape = SYSTEM_RULES.slice(
-      SYSTEM_RULES.indexOf('- coding: the answer line is the approach'),
+      SYSTEM_RULES.indexOf('- coding: the approach in one short line'),
     );
     const order = ['Key steps:', 'fenced code block', 'Complexity:', 'Say:'].map((label) =>
       shape.indexOf(label),
