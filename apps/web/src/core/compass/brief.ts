@@ -9,8 +9,12 @@
  * Reads the session record; never the answers' request code. Text is never logged.
  */
 import {
+  capGoals,
   COMPASS_LIMITS,
+  normaliseSetup,
   type CompassBrief,
+  type CompassPastQuestion,
+  type CompassSetup,
   type CompassState,
   type CompassStateBrief,
 } from '@kite/shared';
@@ -21,6 +25,10 @@ import type { Session } from '../storage/types';
 export interface CompassBriefOptions {
   /** The other person's name in this call ('' when not known). */
   themName: string;
+  /** The plan in force in the call (default: the session's setup). */
+  setup?: CompassSetup;
+  /** What is known from earlier calls ('' for nothing). Never logged. */
+  known?: string;
 }
 
 /**
@@ -35,7 +43,8 @@ export async function compassBrief(
   session: Session,
   options: CompassBriefOptions,
 ): Promise<CompassBrief> {
-  const setup = session.compass;
+  const stored = options.setup ?? session.compass;
+  const setup = stored ? normaliseSetup(stored) : undefined;
   const templateId = setup?.templateId;
   // A personal template's playbook lives on this device; company and built-in ones are the server's.
   const personal = templateId?.startsWith('personal:')
@@ -47,26 +56,11 @@ export async function compassBrief(
     ...(templateId ? { templateId } : {}),
     ...(setup?.templateVersion ? { templateVersion: setup.templateVersion } : {}),
     ...(personal ? { playbook: personal.playbook.slice(0, COMPASS_LIMITS.playbook) } : {}),
+    mode: setup?.playbook?.mode ?? 'lead',
     goal: (setup?.goal ?? '').slice(0, COMPASS_LIMITS.goal),
-    goals: (setup?.goals ?? [])
-      .filter((goal) => goal.label.trim() !== '')
-      .slice(0, COMPASS_LIMITS.goals)
-      .map((goal) => ({
-        id: goal.id,
-        label: goal.label.slice(0, COMPASS_LIMITS.label),
-        kind: goal.kind,
-        ...(goal.description
-          ? { description: goal.description.slice(0, COMPASS_LIMITS.description) }
-          : {}),
-        ...(goal.signals?.length
-          ? {
-              signals: goal.signals
-                .slice(0, COMPASS_LIMITS.signals)
-                .map((signal) => signal.slice(0, COMPASS_LIMITS.signal)),
-            }
-          : {}),
-        priority: goal.priority,
-      })),
+    ask: (setup?.ask ?? '').slice(0, COMPASS_LIMITS.ask),
+    goals: capGoals(setup?.goals ?? []),
+    talkingPoints: (setup?.plan?.talkingPoints ?? []).slice(0, COMPASS_LIMITS.talkingPoints),
     instructions: (setup?.instructions ?? '').slice(0, COMPASS_LIMITS.instructions),
     ...(planned && planned >= COMPASS_LIMITS.minMinutes && planned <= COMPASS_LIMITS.maxMinutes
       ? { plannedMinutes: planned }
@@ -75,7 +69,10 @@ export async function compassBrief(
     role: session.role.slice(0, 200),
     description: session.description.slice(0, 1_000),
     themName: options.themName.slice(0, 60),
-    digest: (session.compassDigest?.text ?? '').slice(0, COMPASS_LIMITS.digest),
+    digest: [options.known ?? '', session.compassDigest?.text ?? '']
+      .filter((part) => part !== '')
+      .join('\n')
+      .slice(0, COMPASS_LIMITS.digest),
     sessionSummary: (session.documentsSummary?.text ?? '').slice(0, COMPASS_LIMITS.sessionSummary),
   };
 }
@@ -88,25 +85,41 @@ export async function compassBrief(
  * Called from: features/live/useCompass.ts, core/compass/afterCall.ts; tests
  */
 export function stateBrief(state: CompassState): CompassStateBrief {
-  const texts = (status: 'used' | 'shown' | 'skipped') =>
-    state.log.filter((entry) => entry.status === status).map((entry) => entry.text);
+  const past = (status: 'used' | 'shown' | 'skipped', most: number): CompassPastQuestion[] =>
+    state.log
+      .filter((entry) => entry.status === status && entry.text !== state.askNext?.text)
+      .slice(-most)
+      .map((entry) => ({
+        text: entry.text.slice(0, COMPASS_LIMITS.question),
+        goalId: entry.goalId.slice(0, 200),
+      }));
   return {
-    goals: state.goals.slice(0, COMPASS_LIMITS.goals).map((goal) => ({
+    goals: state.goals.slice(0, COMPASS_LIMITS.goals + COMPASS_LIMITS.discovered).map((goal) => ({
       id: goal.id,
       status: goal.status,
       ...(goal.note ? { note: goal.note.slice(0, COMPASS_LIMITS.note) } : {}),
+      ...(goal.answer ? { answer: goal.answer.slice(0, COMPASS_LIMITS.answer) } : {}),
     })),
+    added: (state.added ?? []).map(({ id, title, doneWhen }) => ({ id, title, doneWhen })),
+    demoted: state.demoted ?? [],
     facts: state.facts.slice(-COMPASS_LIMITS.facts).map((fact) => ({
       key: fact.key.slice(0, COMPASS_LIMITS.factKey),
       value: fact.value.slice(0, COMPASS_LIMITS.factValue),
     })),
     askNext: (state.askNext?.text ?? '').slice(0, COMPASS_LIMITS.question),
-    asked: [...new Set([...texts('used'), ...texts('shown')])]
-      .slice(-12)
-      .map((text) => text.slice(0, COMPASS_LIMITS.question)),
-    skipped: texts('skipped')
-      .slice(-20)
-      .map((text) => text.slice(0, COMPASS_LIMITS.question)),
+    shown: past('shown', 12),
+    asked: past('used', 12),
+    skipped: past('skipped', 20),
+    people: (state.people ?? []).slice(0, COMPASS_LIMITS.people).map((person) => ({
+      name: person.name,
+      update: person.update,
+      blocker: person.blocker.slice(0, COMPASS_LIMITS.note),
+      actions: person.actions
+        .slice(0, COMPASS_LIMITS.actions)
+        .map((action) =>
+          [action.text, action.owner || 'no owner', action.due || 'no date'].join(', '),
+        ),
+    })),
     summary: state.summary.slice(0, COMPASS_LIMITS.summary),
   };
 }

@@ -3,7 +3,7 @@
  * Purpose: The Create / Edit session wizard (spec S4, S5): a modal, about 760 × 600 and full screen on a
  *          phone, with a left rail (title, stepper, View tutorial and Mock presets) and the two steps:
  *          Details, then Preferences; ADR-0167: an account that may use Compass gets an optional third step,
- *          Meeting goals, which can be skipped (the session is then exactly as without Compass). It keeps what was typed when moving between steps, checks the
+ *          Call plan, which can be skipped (the session is then exactly as without Compass). It keeps what was typed when moving between steps, checks the
  *          required fields, asks before throwing typed work away, and saves the session with its own
  *          copy of its documents in one go.
  * Used by: app/(app)/sessions/new/page.tsx, app/(app)/sessions/[id]/edit/page.tsx
@@ -42,7 +42,7 @@ import {
   emptyCompassDraft,
   type CompassDraft,
 } from '@/features/compass/setup/draft';
-import { MeetingGoalsStep } from '@/features/compass/setup/MeetingGoalsStep';
+import { PlanStep } from '@/features/compass/setup/PlanStep';
 import { Button } from '@/ui/Button';
 import { SOON_TOOLTIP } from '@/ui/Chip';
 import { Dialog } from '@/ui/Dialog';
@@ -81,11 +81,8 @@ type LoadState = 'loading' | 'ready' | 'not-found' | 'failed';
 /** The steps' names, in order. */
 const STEPS = ['Details', 'Preferences'] as const;
 
-/** ADR-0167: how much of the company, role and description goes with "Draft goals for me", characters. */
-const COMPASS_ABOUT_CHARS = 2_000;
-
-/** ADR-0167: the steps for an account that may use Compass. */
-const COMPASS_STEPS = [...STEPS, 'Meeting goals'] as const;
+/** ADR-0167, ADR-0170: the steps for an account that may use Compass. */
+const COMPASS_STEPS = [...STEPS, 'Call plan'] as const;
 
 /**
  * ADR-0167: the Compass draft a wizard starts with: the session's own setup, or an untouched one for its type
@@ -126,7 +123,7 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
   // What the draft started as, to tell whether anything was typed.
   const startRef = useRef('');
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  // ADR-0167: the Meeting goals step's draft; null until the server says this account may use Compass.
+  // ADR-0167: the Call plan step's draft; null until the server says this account may use Compass.
   const [compass, setCompass] = useState<CompassDraft | null>(null);
   const compassRef = useRef<CompassDraft | null>(null);
   const compassStart = useRef('');
@@ -188,7 +185,7 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
   }, [loadedType, mode, sessionId]);
 
   /**
-   * ADR-0167: replaces the Meeting goals step's draft.
+   * ADR-0167: replaces the Call plan step's draft.
    *
    * @param next The draft.
    */
@@ -207,7 +204,7 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
     const next = { ...draftRef.current, ...changes };
     draftRef.current = next;
     setDraft(next);
-    // ADR-0167: an untouched Meeting goals step follows the type chosen on Details.
+    // ADR-0167: an untouched Call plan step follows the type chosen on Details.
     const current = compassRef.current;
     if (
       changes.type &&
@@ -283,7 +280,7 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
   /**
    * Saves the session (and its documents), then returns to the sessions page.
    *
-   * @param withCompass ADR-0167: false for Skip: the Meeting goals step is left out.
+   * @param withCompass ADR-0167: false for Skip: the Call plan step is left out.
    */
   async function save(withCompass = true) {
     const current = draftRef.current;
@@ -453,14 +450,21 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
             onBusy={(delta) => setReadingCount((n) => n + delta)}
           />
         ) : step === 3 && compass ? (
-          <MeetingGoalsStep
+          <PlanStep
             draft={compass}
             onChange={changeCompass}
-            about={[draft.company, draft.role, draft.description]
-              .map((part) => part.trim())
-              .filter(Boolean)
-              .join('\n')
-              .slice(0, COMPASS_ABOUT_CHARS)}
+            about={{
+              sessionId: mode === 'edit' ? (sessionId ?? '') : '',
+              company: draft.company.trim(),
+              role: draft.role.trim(),
+              description: draft.description.trim(),
+              instructions: draft.instructions.trim(),
+              documents: draft.documents.map(({ name, text, kind }) => ({
+                name,
+                text,
+                ...(kind === 'resume' ? { kind: 'resume' as const } : {}),
+              })),
+            }}
             editing={mode === 'edit'}
           />
         ) : (

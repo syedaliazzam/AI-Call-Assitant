@@ -1,7 +1,8 @@
 /**
  * File: apps/web/src/features/admin/compass/CompanyTemplates.tsx
- * Purpose: Admin → Compass's company templates (ADR-0167): the list (with the built-in ones for reference), an
- *          editor for a new one or the next version of one, and Remove (off the lists; nothing is deleted).
+ * Purpose: Admin → Compass's playbooks and templates (ADR-0167, ADR-0169): one playbook per meeting type (the built-in
+ *          one, or the company's version of it), extra templates, an editor for a new one or the next version of one,
+ *          and Remove / Reset to built-in (off the lists; nothing is deleted).
  * Used by: ./CompassAdminPage.tsx
  * Depends on: src/features/compass/templates/TemplateEditor.tsx, ./types.ts, src/ui/Button.tsx, @kite/shared
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
@@ -66,13 +67,14 @@ export function CompanyTemplates({
 
   return (
     <section
-      aria-label="Company templates"
+      aria-label="Playbooks and templates"
       className="flex flex-col gap-4 rounded-card border border-ui-border bg-ui-surface p-6"
     >
-      <h2 className="text-[18px] font-semibold text-ui-heading">Company templates</h2>
+      <h2 className="text-[18px] font-semibold text-ui-heading">Playbooks and templates</h2>
       <p className="text-helper text-ui-muted">
-        Everyone who may use Compass can start from these. A saved change is a new version; sessions
-        already set up keep theirs.
+        One playbook per meeting type; edit it, or reset it to the built-in one. Extra templates can
+        be chosen in a session. A saved change is a new version; sessions already set up keep
+        theirs.
       </p>
       {error && (
         <p role="alert" className="text-helper text-ui-danger">
@@ -94,8 +96,17 @@ export function CompanyTemplates({
       ) : (
         <>
           <ul className="flex flex-col gap-2">
-            {[...templates, ...BUILT_IN_COMPASS_TEMPLATES].map((template) => {
+            {[
+              ...BUILT_IN_COMPASS_TEMPLATES.map(
+                (one) =>
+                  templates.find(
+                    (other) => other.forType && other.meetingType === one.meetingType,
+                  ) ?? one,
+              ),
+              ...templates.filter((one) => !one.forType),
+            ].map((template) => {
               const company = template.scope === 'company';
+              const playbook = !company || template.forType === true;
               return (
                 <li
                   key={template.id}
@@ -104,7 +115,8 @@ export function CompanyTemplates({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-label text-ui-heading">{template.name}</p>
                     <p className="text-helper text-ui-muted">
-                      {MEETING_TYPE_LABELS[template.meetingType]}, {template.goals.length} goals,{' '}
+                      {MEETING_TYPE_LABELS[template.meetingType]}, {template.mode},{' '}
+                      {template.goals.length} goals,{' '}
                       {company ? `version ${template.version}` : 'built-in'}
                     </p>
                   </div>
@@ -113,10 +125,14 @@ export function CompanyTemplates({
                     size="sm"
                     disabled={readOnly}
                     onClick={() =>
-                      setEditing({ from: template, ...(company ? { id: template.id } : {}) })
+                      setEditing({
+                        // An edited built-in playbook is saved as the company's for that meeting type.
+                        from: playbook ? { ...template, forType: true } : template,
+                        ...(company ? { id: template.id } : {}),
+                      })
                     }
                   >
-                    {company ? 'Edit' : 'Copy'}
+                    Edit
                   </Button>
                   {company && (
                     <Button
@@ -125,7 +141,7 @@ export function CompanyTemplates({
                       disabled={readOnly}
                       onClick={() => void archive(template.id)}
                     >
-                      Remove
+                      {playbook ? 'Reset to built-in' : 'Remove'}
                     </Button>
                   )}
                 </li>

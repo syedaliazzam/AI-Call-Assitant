@@ -5,7 +5,7 @@
  *          UI. Never passes the key or the allowed list's values.
  * Used by: Next.js App Router (admins only, see ../layout.tsx)
  * Depends on: src/server/guard.ts, src/server/compass/{access,company,env,usage}.ts,
- *             src/features/admin/compass/CompassAdminPage.tsx, ./actions.ts, src/ui/PageShell.tsx
+ *             src/server/compass/{prices,signals}.ts, src/features/admin/compass/CompassAdminPage.tsx, ./actions.ts, src/ui/PageShell.tsx
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
  */
 import { CompassAdminPage } from '@/features/admin/compass/CompassAdminPage';
@@ -16,7 +16,9 @@ import {
   listInstructionVersions,
 } from '@/server/compass/company';
 import { getCompassEnv } from '@/server/compass/env';
-import { compassUsageReport, isPriced } from '@/server/compass/usage';
+import { isPriced } from '@/server/compass/prices';
+import { signalReport } from '@/server/compass/signals';
+import { compassUsageReport } from '@/server/compass/usage';
 import { requireAdmin } from '@/server/guard';
 import { PageShell } from '@/ui/PageShell';
 import { archiveTemplateAction, saveInstructionsAction, saveTemplateAction } from './actions';
@@ -32,11 +34,12 @@ export const dynamic = 'force-dynamic';
 export default async function AdminCompassPage() {
   // The layout already checked; cached per request.
   await requireAdmin();
-  const [tablesReady, versions, templates, usage] = await Promise.all([
+  const [tablesReady, versions, templates, usage, signals] = await Promise.all([
     compassTablesReady(),
     listInstructionVersions(),
     listCompanyTemplates(),
     compassUsageReport(7),
+    signalReport(),
   ]);
   const { modelLive, modelResults } = getCompassEnv();
   return (
@@ -53,6 +56,7 @@ export default async function AdminCompassPage() {
           versions,
           templates,
           usage,
+          signals,
         }}
         actions={{
           saveInstructions: saveInstructionsAction,

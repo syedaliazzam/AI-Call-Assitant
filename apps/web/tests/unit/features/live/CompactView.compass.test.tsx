@@ -1,8 +1,9 @@
 /**
  * Tests the Compass panel in the overlay (ADR-0166): src/features/live/CompactView.tsx, overlay/CompassSide.tsx,
- * src/features/compass/CompassCard.tsx and the Compass message of src/core/live/liveChannel.ts. The left side's tabs,
- * the hotkey's switch, the strip, what the shell is told, calm mode, the buttons, and that without Compass (or with it
- * off) the overlay is exactly as before. All content is invented.
+ * src/features/compass/CompassCard.tsx and the Compass message of src/core/live/liveChannel.ts. The left side's tabs, the
+ * hotkey and the green button that show or hide all of it (ADR-0173), the strip, what the shell is told, calm mode,
+ * tracker mode, the buttons, Say this and the heads-up (ADR-0171), and that without Compass (or with it off) the overlay
+ * is exactly as before. All content is invented.
  *
  * @vitest-environment happy-dom
  */
@@ -47,38 +48,58 @@ const STATE: CompactState = {
 /** A Compass card. */
 const PANEL: CompassPanel = {
   status: 'listening',
+  mode: 'lead',
   goal: 'Agree on a pilot',
   goals: [
     {
       id: 'budget',
-      label: 'Budget range',
+      title: 'Budget range',
       kind: 'learn',
       status: 'achieved',
+      answer: '~40k',
       quote: 'about forty',
       note: '',
+      isNew: false,
     },
-    { id: 'when', label: 'Start date', kind: 'learn', status: 'missing', quote: '', note: '' },
+    {
+      id: 'when',
+      title: 'Start date',
+      kind: 'learn',
+      status: 'missing',
+      answer: '',
+      quote: '',
+      note: '',
+      isNew: true,
+    },
     {
       id: 'support',
-      label: 'Support hours',
+      title: 'Support hours',
       kind: 'say',
       status: 'partial',
+      answer: '',
       quote: 'nine to five',
-      note: '',
+      note: 'not the weekend',
+      isNew: false,
     },
   ],
+  nice: [],
   done: 1,
   total: 3,
+  missing: ['Start date', 'Support hours'],
+  stage: 'Pitch',
   minutesUsed: 12,
   plannedMinutes: 30,
   askNext: {
     text: 'When would you like to start?',
     goalId: 'when',
     why: 'not known yet',
-    alternatives: ['Which month suits you?'],
+    alternatives: [{ text: 'Which month suits you?', goalId: 'when', why: '' }],
     shownAt: 1,
   },
   askGoal: 'Start date',
+  say: null,
+  people: [],
+  plan: null,
   points: ['Support hours'],
   facts: [{ key: 'Budget', value: 'about 40 thousand', quote: 'about forty' }],
   warning: null,
@@ -102,6 +123,7 @@ const store = {
 let host: HTMLDivElement;
 let root: Root;
 let panels: OverlayPanels;
+let state: CompactState;
 let commands: CompactCommand[];
 let layouts: { transcript: boolean; answer: boolean }[];
 
@@ -114,7 +136,7 @@ function draw(withCompass = true) {
   act(() => {
     root.render(
       <CompactView
-        state={STATE}
+        state={state}
         protection={null}
         onCommand={(command) => commands.push(command)}
         panels={panels}
@@ -159,6 +181,7 @@ beforeEach(() => {
   current = null;
   listeners = new Set();
   panels = { transcript: false, answer: false };
+  state = STATE;
   commands = [];
   layouts = [];
   host = document.createElement('div');
@@ -196,11 +219,20 @@ describe('the left side', () => {
     draw();
     show(PANEL);
     const text = host.querySelector('[data-compass-panel]')!.textContent!;
-    expect(text).toContain('Agree on a pilot');
-    expect(text).toContain('1 of 3');
+    expect(text).toContain('1 of 3 done · still missing: start date +1 · stage: pitch');
     expect(text).toContain('12 of 30 min');
+    // The why line is over the question.
+    expect(text.indexOf('not known yet')).toBeLessThan(
+      text.indexOf('When would you like to start?'),
+    );
     expect(text).toContain('When would you like to start?');
-    expect(text).toContain('about 40 thousand');
+    // Compact by default: the goals open with one click.
+    expect(text).not.toContain('about 40 thousand');
+    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    const open = host.querySelector('[data-compass-panel]')!.textContent!;
+    expect(open).toContain('Budget range ~40k');
+    expect(open).toContain('Still: not the weekend');
+    expect(open).toContain('about 40 thousand');
     expect(layouts.at(-1)).toMatchObject({ transcript: true, answer: false });
     expect(
       host.querySelector('[data-compass-panel] [title], [data-compass-panel] input'),
@@ -221,14 +253,51 @@ describe('the left side', () => {
     expect(panels.transcript).toBe(false);
   });
 
-  it('the held hotkey switches the tab', () => {
+  it('the held hotkey hides the whole left side, and brings back what was there', () => {
     draw();
     show(PANEL);
     show({ ...PANEL, switchCount: 1 });
-    expect(panels.transcript).toBe(true);
-    draw();
+    expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
+    expect(layouts.at(-1)).toMatchObject({ transcript: false });
     show({ ...PANEL, switchCount: 2 });
+    expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
+    // With the transcript's tab open, it comes back with the transcript.
+    press('Transcript');
+    draw();
+    show({ ...PANEL, switchCount: 3 });
     expect(panels.transcript).toBe(false);
+    draw();
+    expect(host.querySelector('[data-transcript-panel], [data-compass-panel]')).toBeNull();
+    show({ ...PANEL, switchCount: 4 });
+    expect(panels.transcript).toBe(true);
+  });
+
+  it('works with click-through on: the held key arrives as a message, not as a press on the overlay', () => {
+    state = { ...STATE, clickThrough: true };
+    draw();
+    show(PANEL);
+    expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
+    show({ ...PANEL, switchCount: 1 });
+    expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
+    show({ ...PANEL, switchCount: 2 });
+    expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
+  });
+
+  it('the green transcript button does the same, and says so', () => {
+    draw();
+    show(PANEL);
+    press('Hide Compass and the transcript');
+    expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
+    press('Show Compass and the transcript');
+    expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
+  });
+
+  it('a collapsed Compass opens with the same press', () => {
+    draw();
+    show(PANEL);
+    press('Collapse Compass');
+    show({ ...PANEL, switchCount: 1 });
+    expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
   });
 
   it('collapses to the strip, which is remembered and opens again', () => {
@@ -244,31 +313,76 @@ describe('the left side', () => {
 });
 
 describe('the card', () => {
-  it('sends Used, Skip, another wording, Undo and Refresh', () => {
+  it('has Skip and Other, no Used and no Refresh; a tick and an untick are always there', () => {
     draw();
     show(PANEL);
-    press('Used');
+    const names = [...host.querySelectorAll('[data-compass-panel] button')].map(
+      (one) => one.textContent,
+    );
+    expect(names).not.toContain('Used');
+    expect(names).not.toContain('↻');
     press('Skip');
-    press('More');
-    press('Used: Which month suits you?');
-    press('Budget range: achieved');
-    press('Undo');
-    press('Look again');
+    press('Other');
+    press('Which month suits you?');
+    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    press('Untick Budget range');
+    press('Tick Start date');
+    press('Edit plan');
     expect(commands).toEqual([
-      { type: 'compass', action: 'used' },
       { type: 'compass', action: 'skip' },
-      { type: 'compass', action: 'used', text: 'Which month suits you?' },
-      { type: 'compass', action: 'undo', id: 'budget' },
-      { type: 'compass', action: 'refresh' },
+      { type: 'compass', action: 'choose', text: 'Which month suits you?' },
+      { type: 'compass', action: 'untick', id: 'budget' },
+      { type: 'compass', action: 'tick', id: 'when' },
+      { type: 'compass', action: 'edit-plan' },
     ]);
   });
 
-  it('shows the quote on a tap', () => {
+  it('shows a goal found in the call as New, and the quote on a tap', () => {
     draw();
     show(PANEL);
+    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    expect(host.textContent).toContain('Start dateNew');
     expect(host.textContent).not.toContain('nine to five');
     press('Support hours: partly');
     expect(host.textContent).toContain('“nine to five”');
+  });
+
+  it('shows Say this with its document, the heads-up, and "Plan ready"', () => {
+    draw();
+    show({
+      ...PANEL,
+      plan: 'ready',
+      say: { kind: 'objection', text: 'Support is included.', file: 'offer.txt' },
+      warning: { kind: 'wrap-up', text: '4 min left: time to wrap up. Still open: Start date' },
+    });
+    const text = host.querySelector('[data-compass-panel]')!.textContent!;
+    expect(text).toContain('Say this');
+    expect(text).toContain('Support is included.');
+    expect(text).toContain('offer.txt');
+    expect(text).toContain('4 min left: time to wrap up');
+    expect(text).toContain('Plan ready, edit any time');
+    press('Close the plan notice');
+    expect(commands.at(-1)).toEqual({ type: 'compass', action: 'plan-seen' });
+  });
+
+  it('keeps a list per person in tracker mode, and flags what an action lacks', () => {
+    draw();
+    show({
+      ...PANEL,
+      mode: 'tracker',
+      people: [
+        {
+          name: 'Sam',
+          update: true,
+          blocker: 'Waiting for access',
+          actions: [{ text: 'Fix the login test', owner: '', due: '' }],
+        },
+      ],
+    });
+    const people = host.querySelector('[aria-label="People"]')!.textContent!;
+    expect(people).toContain('Sam');
+    expect(people).toContain('Blocked: Waiting for access');
+    expect(people).toContain('Fix the login test · no owner · no date');
   });
 
   it('in calm mode the points replace the question', () => {
@@ -279,19 +393,13 @@ describe('the card', () => {
     expect(card).not.toContain('When would you like to start?');
   });
 
-  it('says it listens at the start, the time warning, and when it is off for the call', () => {
+  it('says when every goal is covered, when it pauses, and when it is off for the call', () => {
     draw();
-    const empty: CompassPanel = {
-      ...PANEL,
-      goals: PANEL.goals.map((goal) => ({ ...goal, status: 'missing' as const })),
-      done: 0,
-      facts: [],
-      askNext: null,
-    };
-    show(empty);
-    expect(host.textContent).toContain('Listening… goals will update as you talk');
-    show({ ...empty, warning: { kind: 'time', text: '10 minutes left, 3 goals still open' } });
-    expect(host.textContent).toContain('10 minutes left, 3 goals still open');
+    show({ ...PANEL, askNext: null, done: 3, missing: [] });
+    expect(host.textContent).toContain('Every goal is covered.');
+    show({ ...PANEL, status: 'paused' });
+    expect(host.textContent).toContain('Compass is paused for a moment.');
+    expect(host.textContent).toContain('When would you like to start?');
     show({ ...PANEL, status: 'disabled' });
     expect(host.textContent).toContain('Compass is off for this call.');
   });

@@ -41,6 +41,23 @@ export interface SettledLine extends CompassLine {
 }
 
 /**
+ * An assistant answer as a line of the conversation: on one line, without the marks that only lay it out, so a quote of
+ * its words is found in it (practice).
+ *
+ * @param text The answer.
+ * @returns The line.
+ * Called from: settledLines(), core/compass/afterCall.ts; tests
+ */
+export function answerLine(text: string): string {
+  return text
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, COMPASS_LIMITS.lineChars);
+}
+
+/**
  * The number of words in a text.
  *
  * @param text The text.
@@ -109,7 +126,7 @@ export function settledLines(
       id: `a:${answer.id}`,
       speaker: 'them',
       who: 'Assistant',
-      text: answer.text.replace(/\s+/g, ' ').trim().slice(0, COMPASS_LIMITS.lineChars),
+      text: answerLine(answer.text),
       at: at(answer.at),
       tStart: answer.at,
       tEnd: answer.at,

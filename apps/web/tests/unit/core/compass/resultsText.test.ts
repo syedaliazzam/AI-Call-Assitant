@@ -10,14 +10,15 @@ import {
   compassSetupText,
 } from '@/core/compass/resultsText';
 import type { StoredCompassResults } from '@/core/storage/types';
+import { goal, setup } from './helpers';
 
 /** Invented results. */
 const ROW: StoredCompassResults = {
   callId: 'c1',
   sessionId: 's1',
   goals: [
-    { id: 'budget', label: 'Budget range', kind: 'learn', priority: 0 },
-    { id: 'pilot', label: 'Offer a pilot', kind: 'say', priority: 0 },
+    goal('budget', 'Budget range', { priority: 0 }),
+    goal('pilot', 'Offer a pilot', { kind: 'say', priority: 1 }),
   ],
   results: {
     scorecard: [
@@ -26,6 +27,7 @@ const ROW: StoredCompassResults = {
         status: 'achieved',
         evidence: [{ lineId: 'l1', quote: 'about forty thousand' }],
         note: 'This year',
+        answer: '~40k',
       },
       { goalId: 'pilot', status: 'missing', evidence: [], note: '' },
     ],
@@ -35,6 +37,15 @@ const ROW: StoredCompassResults = {
     nextSteps: ['Send the proposal'],
     summary: 'A good first call.',
     practice: false,
+    actions: [
+      {
+        text: 'Send the proposal',
+        owner: 'Sam',
+        due: '',
+        evidence: { lineId: 'l3', quote: 'send it' },
+      },
+    ],
+    followUp: { kind: 'email', subject: 'Our call', body: 'Thank you.' },
   },
   log: [
     { text: 'Who signs?', goalId: 'budget', status: 'skipped', at: 1 },
@@ -52,7 +63,10 @@ describe('compassParagraphs', () => {
     expect(text[1]).toBe('Compass results');
     expect(lines[1]?.bold).toBe(true);
     expect(text).toContain('32 min (planned 30 min)');
-    expect(text).toContain('- Achieved: Budget range (This year)');
+    expect(text).toContain('- Achieved: Budget range: ~40k (This year)');
+    expect(text).toContain('- Send the proposal, Sam, no date');
+    expect(text).toContain('Follow-up email (draft)');
+    expect(text).toContain('Subject: Our call');
     expect(text).toContain('“about forty thousand”');
     expect(text).toContain('- Missing: Offer a pilot');
     expect(text).toContain('- Team: 12 people');
@@ -97,27 +111,31 @@ describe('the text for a chat', () => {
   });
 
   it('holds the setup, both kinds of goals in order', () => {
-    const text = compassSetupText({
-      enabled: true,
-      meetingType: 'sales',
-      goal: 'Agree a pilot',
-      goals: [
-        { id: 'b', label: 'Second', kind: 'learn', priority: 1 },
-        { id: 'a', label: 'First', kind: 'learn', priority: 0, description: 'Why' },
-        { id: 'c', label: 'Our price', kind: 'say', priority: 0 },
-      ],
-      instructions: 'Be brief',
-      docIds: ['secret-doc'],
-      plannedMinutes: 30,
-    });
+    const text = compassSetupText(
+      setup(
+        [
+          goal('b', 'Second', { priority: 1 }),
+          goal('a', 'First', { priority: 0 }),
+          goal('c', 'Our price', { kind: 'say', priority: 2 }),
+        ],
+        {
+          goal: 'Agree a pilot',
+          ask: 'A paid pilot',
+          instructions: 'Be brief',
+          docIds: ['secret-doc'],
+          plannedMinutes: 30,
+        },
+      ),
+    );
     expect(text).toEqual([
       'Meeting goals (Sales):',
       'Meeting goal: Agree a pilot',
+      'Wanted from the call: A paid pilot',
       'Information needed from them:',
-      '- First: Why',
-      '- Second',
+      '- First: Somebody clearly says this: First.',
+      '- Second: Somebody clearly says this: Second.',
       'Points to make:',
-      '- Our price',
+      '- Our price: Somebody clearly says this: Our price.',
       'How Compass should help: Be brief',
       'Planned length: 30 min',
     ]);

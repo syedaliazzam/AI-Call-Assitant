@@ -1,12 +1,14 @@
 /**
  * File: packages/shared/src/compass.ts
  * Purpose: The types, limits and strict JSON schemas of Compass (the Brain): the optional second AI that reads a
- *          live conversation and keeps the user on course (goals, facts, the next question, warnings, results).
- *          Shared by the server routes (/api/compass/*) and the browser, so both agree on the wire format.
+ *          live conversation and keeps the user on course (the plan, goals, facts, the next question, talking points,
+ *          results). Shared by the server routes (/api/compass/*) and the browser, so both agree on the wire format.
+ *          Version 2 (ADR-0169 to ADR-0172): the goal format, playbooks, the plan, live automation, follow-ups.
  * Used by: apps/web/src/server/compass/*, apps/web/app/api/compass/*, apps/web/src/core/compass/*,
- *          apps/web/src/features/compass/*, apps/web/src/core/storage/*, ./compassTemplates.ts
+ *          apps/web/src/features/compass/*, apps/web/src/core/storage/*, ./compassGoals.ts, ./compassTemplates.ts
  * Depends on: ./api.ts (AnswerUsage; types only)
- * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md; docs/architecture/kite-architecture-v3.1.md §6.4
+ * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md, ADR-0169 to ADR-0172;
+ *               docs/architecture/kite-architecture-v3.1.md §6.4
  *
  * Every text field here is the user's own content and is never logged.
  */
@@ -15,10 +17,11 @@ import type { AnswerUsage } from './api';
 /** What kind of meeting Compass steers. */
 export const MEETING_TYPES = [
   'sales',
-  'technical',
-  'finance',
   'interview-candidate',
   'interview-interviewer',
+  'daily-sync',
+  'project',
+  'finance',
   'general',
 ] as const;
 
@@ -28,12 +31,40 @@ export type MeetingType = (typeof MEETING_TYPES)[number];
 /** The kinds of meeting as a person reads them. */
 export const MEETING_TYPE_LABELS: Readonly<Record<MeetingType, string>> = {
   sales: 'Sales',
-  technical: 'Technical',
-  finance: 'Finance',
   'interview-candidate': 'Interview (candidate)',
   'interview-interviewer': 'Interview (interviewer)',
+  'daily-sync': 'Daily tech sync',
+  project: 'Project / steering',
+  finance: 'Finance review',
   general: 'General',
 };
+
+/**
+ * How Compass behaves in a kind of meeting (ADR-0169).
+ * - `lead`: it always suggests the next question;
+ * - `calm`: the user is being interviewed, so it stays out of the way while they answer;
+ * - `tracker`: it keeps a list per person (update, blocker, actions) and flags actions without owner or date.
+ */
+export const COMPASS_MODES = ['lead', 'calm', 'tracker'] as const;
+
+/** One way Compass behaves. */
+export type CompassMode = (typeof COMPASS_MODES)[number];
+
+/** The stages a meeting goes through. */
+export const COMPASS_STAGE_IDS = ['opening', 'discovery', 'pitch', 'closing'] as const;
+
+/** One stage's id. */
+export type CompassStageId = (typeof COMPASS_STAGE_IDS)[number];
+
+/** A stage of a playbook. */
+export interface CompassStage {
+  /** Which one. */
+  id: CompassStageId;
+  /** Its name in this kind of meeting, for example 'Pitch' or 'Answers'. */
+  title: string;
+  /** The share of the planned time until which it lasts (the last stage: 1). */
+  until: number;
+}
 
 /**
  * What a goal is about.
@@ -45,20 +76,105 @@ export type CompassGoalKind = 'learn' | 'say';
 /** Where a goal stands. */
 export type CompassGoalStatus = 'missing' | 'partial' | 'achieved';
 
-/** One goal of a meeting. */
+/** Who must say it for a goal to count: the other side, the user, or either. */
+export type CompassCompletedBy = 'them' | 'you' | 'either';
+
+/**
+ * Where a goal or a talking point comes from.
+ * - `playbook`: the meeting type's playbook;
+ * - `document`: a session document, with its name and exact words (checked by code);
+ * - `last-call`: an open goal or action of an earlier call's checked results;
+ * - `suggested`: the model's own judgment;
+ * - `user`: the user wrote or changed it.
+ */
+export type CompassSourceKind = 'playbook' | 'document' | 'last-call' | 'suggested' | 'user';
+
+/** Where something in a plan comes from. */
+export interface CompassSource {
+  /** See CompassSourceKind. */
+  kind: CompassSourceKind;
+  /** The document's name ('document'). Never logged. */
+  file?: string;
+  /** The exact words in it ('document'). Never logged. */
+  quote?: string;
+}
+
+/** One goal of a meeting (ADR-0169; ./compassGoals.ts checks it and reads the first version's goals). */
 export interface CompassGoal {
-  /** Stable id inside its session or template, for example 'budget'. */
+  /** Stable id inside its session or playbook, for example 'budget'. */
   id: string;
-  /** The goal in a few words, for example 'Budget range'. Never logged. */
-  label: string;
+  /** The goal as the call shows it, at most 50 characters, for example 'Budget range'. Never logged. */
+  title: string;
   /** Something to learn from them, or a point to make. */
   kind: CompassGoalKind;
-  /** What counts as done, in one line. Never logged. */
-  description?: string;
-  /** Words or facts that confirm it. Never logged. */
-  signals?: string[];
-  /** Its place in its list (0 is first, the most important). */
+  /** What must be heard for it to count (20 to 200 characters). Never logged. */
+  doneWhen: string;
+  /** Who must say it. */
+  completedBy: CompassCompletedBy;
+  /** Examples that must not tick it. Never logged. */
+  notCount?: string[];
+  /** 1 to 3 ready questions ('learn' goals only). Never logged. */
+  questions?: string[];
+  /** Where it comes from. */
+  source: CompassSource;
+  /** Its place in the plan (0 is first, the most important). */
   priority: number;
+  /** In the collapsed "Nice to have" list: not one of the 10 active goals. */
+  nice?: boolean;
+  /** Found in the call, not in the plan. */
+  isNew?: boolean;
+}
+
+/** A line the user can say when they raise something, from the documents. */
+export interface CompassTalkingPoint {
+  /** Stable id inside the plan. */
+  id: string;
+  /** A point worth making, or the answer to an objection. */
+  kind: 'point' | 'objection';
+  /** The line to say. Never logged. */
+  text: string;
+  /** What they say that calls for it. Never logged. */
+  when: string;
+  /** The document's name. Never logged. */
+  file: string;
+  /** The exact words in it (checked by code). Never logged. */
+  quote: string;
+}
+
+/** What the user changed in a plan, for the learning signals and the template offer (ids only, no text). */
+export interface CompassPlanEdits {
+  /** How many goals they added. */
+  added: number;
+  /** The ids of the plan's goals they removed. */
+  removed: string[];
+  /** The ids of the plan's goals they changed. */
+  changed: string[];
+}
+
+/** The automatic plan of a session (ADR-0170). */
+export interface CompassPlan {
+  /** Talking points and objection answers from the documents. */
+  talkingPoints: CompassTalkingPoint[];
+  /** Names and terms from the documents, for the speech recognition. Never logged. */
+  keyTerms: string[];
+  /** The user pressed "Looks good" (an unconfirmed plan is drafted again at Connect). */
+  confirmed: boolean;
+  /** What the user changed. */
+  edits: CompassPlanEdits;
+  /** When it was drafted (Unix ms); absent: made from the playbook without the model. */
+  draftedAt?: number;
+}
+
+/** The parts of a playbook the live loop needs. */
+export interface CompassPlaybookPart {
+  /** How Compass behaves. */
+  mode: CompassMode;
+  /** The stages, in order. */
+  stages: CompassStage[];
+  /** What people say when the meeting is ending, for example 'any questions for us'. */
+  wrapUpCues: string[];
+  /** The goals that come first near the end, by id. */
+  closingGoalIds: string[];
 }
 
 /** A session's Compass setup (Session.compass). Absent or `enabled: false`: Compass is off for the session. */
@@ -67,14 +183,20 @@ export interface CompassSetup {
   enabled: boolean;
   /** The kind of meeting. */
   meetingType: MeetingType;
-  /** The template it started from ('built-in:sales', 'company:<id>', 'personal:<id>'). */
+  /** The playbook or template it started from ('built-in:sales', 'company:<id>', 'personal:<id>'). */
   templateId?: string;
   /** That template's version. */
   templateVersion?: number;
-  /** The meeting's goal in one line. Never logged. */
+  /** The meeting's goal in one sentence. Never logged. */
   goal: string;
-  /** The goals, both kinds. */
+  /** The goals, both kinds, in order of importance. */
   goals: CompassGoal[];
+  /** "What do you want from this call?" (one optional line). Never logged. */
+  ask?: string;
+  /** The plan (absent in a setup from before version 2). */
+  plan?: CompassPlan;
+  /** The playbook's live parts (absent: the built-in playbook's). */
+  playbook?: CompassPlaybookPart;
   /** "How should Compass help?" Never logged. */
   instructions?: string;
   /** The session's Compass documents (the compassDocuments store), which never reach the answers. */
@@ -99,9 +221,13 @@ export interface CompassGoalState {
   status: CompassGoalStatus;
   /** What showed it. */
   evidence: Evidence[];
-  /** A short note ("They said about 40k"). Never logged. */
+  /** A short note; for a partial goal what is still unclear. Never logged. */
   note?: string;
-  /** After Undo: the goal keeps its status until this time (Unix ms). */
+  /** The captured answer in a few words ("~$20k max"). Never logged. */
+  answer?: string;
+  /** The user ticked or unticked it by hand. */
+  manual?: boolean;
+  /** After a manual tick or untick: nothing automatic changes it until this time (Unix ms). */
   lockedUntil?: number;
 }
 
@@ -117,24 +243,62 @@ export interface CompassFact {
   updatedAt: number;
 }
 
-/** The suggested next question. */
-export interface CompassAskNext {
+/** A question that could be asked next. */
+export interface CompassAskOption {
   /** The question. Never logged. */
   text: string;
   /** The goal it fills. */
   goalId: string;
-  /** Why now, in a few words. Never logged. */
+  /** Why now: the situation and what is missing. Never logged. */
   why: string;
-  /** Other ways to ask it (at most 2). */
-  alternatives: string[];
+}
+
+/** The suggested next question. */
+export interface CompassAskNext extends CompassAskOption {
+  /** Other questions that could be asked instead (at most 3). */
+  alternatives: CompassAskOption[];
   /** When it was shown (Unix ms). */
   shownAt: number;
 }
 
-/** A warning line. */
+/** A talking point on screen ("Say this"). */
+export interface CompassSay {
+  /** The talking point. */
+  pointId: string;
+  /** What they said that called for it. */
+  evidence: Evidence;
+  /** When it was shown (Unix ms). */
+  shownAt: number;
+}
+
+/** An agreed action. */
+export interface CompassAction {
+  /** What is to be done. Never logged. */
+  text: string;
+  /** Who does it ('' when nobody was named). Never logged. */
+  owner: string;
+  /** By when ('' when no date was said). Never logged. */
+  due: string;
+  /** Where it was said. */
+  evidence: Evidence;
+}
+
+/** One person in tracker mode. */
+export interface CompassPerson {
+  /** Their name. Never logged. */
+  name: string;
+  /** They gave their update. */
+  update: boolean;
+  /** What blocks them ('' for nothing). Never logged. */
+  blocker: string;
+  /** Their actions. */
+  actions: CompassAction[];
+}
+
+/** A heads-up line. */
 export interface CompassWarning {
-  /** Time is running out, or the talk is off the goal. */
-  kind: 'time' | 'off-track';
+  /** Time is running out, the talk is off the goals, or the meeting is wrapping up. */
+  kind: 'time' | 'off-track' | 'wrap-up';
   /** The line. Never logged. */
   text: string;
 }
@@ -178,6 +342,14 @@ export interface CompassState {
   summary: string;
   /** The suggestions shown, used and skipped. */
   log: CompassLogEntry[];
+  /** Goals found in the call (they are in no plan). */
+  added: CompassGoal[];
+  /** Goals moved to "Nice to have" during the call, by id. */
+  demoted: string[];
+  /** The talking point on screen, or null. */
+  say: CompassSay | null;
+  /** The people and their actions (tracker mode). */
+  people: CompassPerson[];
 }
 
 /** One goal in the after-call scorecard. */
@@ -190,6 +362,18 @@ export interface CompassScore {
   evidence: Evidence[];
   /** One line. Never logged. */
   note: string;
+  /** The captured answer in a few words (absent in older results). Never logged. */
+  answer?: string;
+}
+
+/** A follow-up the user can send after the call. */
+export interface CompassFollowUp {
+  /** An email, or a message to the team. */
+  kind: 'email' | 'message';
+  /** The email's subject ('' for a message). Never logged. */
+  subject: string;
+  /** The text. Never logged. */
+  body: string;
 }
 
 /** A fact in the after-call results. */
@@ -218,10 +402,25 @@ export interface CompassResults {
   summary: string;
   /** True for a conversation with the assistant on one's own (no other person was heard). */
   practice: boolean;
+  /** Agreed actions with their quotes (absent in older results). */
+  actions?: CompassAction[];
+  /** The follow-up draft (absent in older results). */
+  followUp?: CompassFollowUp;
 }
 
-/** A template: the starting point of a setup. */
-export interface CompassTemplate {
+/** Which follow-up a kind of meeting gets. */
+export const FOLLOW_UP_KINDS: Readonly<Record<MeetingType, CompassFollowUp['kind']>> = {
+  sales: 'email',
+  'interview-candidate': 'email',
+  'interview-interviewer': 'email',
+  'daily-sync': 'message',
+  project: 'message',
+  finance: 'email',
+  general: 'email',
+};
+
+/** A playbook, or a person's own template: the starting point of a plan. */
+export interface CompassTemplate extends CompassPlaybookPart {
   /** 'built-in:<type>', 'company:<id>' or 'personal:<id>'. */
   id: string;
   /** Where it comes from. */
@@ -234,26 +433,80 @@ export interface CompassTemplate {
   meetingType: MeetingType;
   /** The suggested meeting goal. */
   goal: string;
-  /** Its goals. */
+  /** Its standard goals. */
   goals: CompassGoal[];
-  /** How to steer this kind of meeting (at most MAX_COMPASS_PLAYBOOK_CHARS). */
+  /** How to steer this kind of meeting (at most COMPASS_LIMITS.playbook characters). */
   playbook: string;
+  /** How questions should sound. */
+  questionStyle: string;
+  /** When a talking point helps. */
+  triggers: string;
+  /** True for the playbook an admin saved for its whole meeting type (it replaces the built-in one). */
+  forType?: boolean;
   /** Suggested length, minutes. */
   plannedMinutes?: number;
 }
 
 /** Limits. Text is cut to them by the browser and refused above them by the server. */
 export const COMPASS_LIMITS = {
-  /** Goals in a setup (both kinds). */
-  goals: 16,
-  /** Characters of a goal's label. */
-  label: 160,
-  /** Characters of a goal's description. */
-  description: 300,
-  /** Signals of a goal. */
-  signals: 6,
-  /** Characters of one signal. */
-  signal: 120,
+  /** Active goals in a call. */
+  activeGoals: 10,
+  /** Goals in a plan, the "Nice to have" ones included. */
+  goals: 20,
+  /** Characters of a goal's title. */
+  title: 50,
+  /** Fewest characters of "done when". */
+  doneWhenMin: 20,
+  /** Most characters of "done when". */
+  doneWhen: 200,
+  /** Examples that must not tick a goal. */
+  notCount: 3,
+  /** Characters of one such example. */
+  notCountText: 120,
+  /** Ready questions of a goal. */
+  questions: 3,
+  /** Characters of a ready question. */
+  readyQuestion: 200,
+  /** Characters of "What do you want from this call?". */
+  ask: 300,
+  /** Talking points in a plan. */
+  talkingPoints: 10,
+  /** Characters of a talking point's line. */
+  pointText: 200,
+  /** Characters of what calls for it. */
+  pointWhen: 160,
+  /** Key terms in a plan. */
+  keyTerms: 30,
+  /** Characters of a key term. */
+  keyTerm: 60,
+  /** Characters of a captured answer. */
+  answer: 60,
+  /** Goals found in one call. */
+  discovered: 4,
+  /** People in tracker mode. */
+  people: 12,
+  /** Characters of a person's name. */
+  person: 40,
+  /** Actions of one person. */
+  actions: 6,
+  /** Characters of an action. */
+  action: 160,
+  /** Wrap-up cues of a playbook. */
+  cues: 12,
+  /** Characters of a wrap-up cue. */
+  cue: 60,
+  /** Characters of a playbook's question style, and of its talking-point triggers. */
+  style: 600,
+  /** Characters of one document sent to the planner. */
+  planDocumentChars: 60_000,
+  /** Characters of all documents sent to the planner. */
+  planChars: 160_000,
+  /** Documents sent to the planner. */
+  planDocuments: 10,
+  /** Open items carried over from earlier calls. */
+  carryOver: 6,
+  /** Characters of the follow-up's text. */
+  followUp: 4_000,
   /** Characters of the meeting goal. */
   goal: 500,
   /** Characters of "How should Compass help?". */
@@ -342,16 +595,22 @@ export type CompassTrigger = (typeof COMPASS_TRIGGERS)[number];
 export interface CompassBrief {
   /** The kind of meeting. */
   meetingType: MeetingType;
-  /** The template. */
+  /** The playbook or template. */
   templateId?: string;
   /** Its version. */
   templateVersion?: number;
   /** A personal template's playbook (company and built-in ones are the server's). Never logged. */
   playbook?: string;
+  /** How Compass behaves. */
+  mode: CompassMode;
   /** The meeting's goal. Never logged. */
   goal: string;
+  /** "What do you want from this call?" ('' for none). Never logged. */
+  ask: string;
   /** The goals. */
   goals: CompassGoal[];
+  /** Talking points and objection answers. Never logged. */
+  talkingPoints: CompassTalkingPoint[];
   /** How Compass should help. Never logged. */
   instructions: string;
   /** Planned length, minutes. */
@@ -372,18 +631,34 @@ export interface CompassBrief {
 
 /** The running state as a live run carries it (at most about 1,200 tokens). */
 export interface CompassStateBrief {
-  /** Goals and their status, with the note. */
-  goals: { id: string; status: CompassGoalStatus; note?: string }[];
+  /** Goals and their status, with the note and the captured answer. */
+  goals: { id: string; status: CompassGoalStatus; note?: string; answer?: string }[];
+  /** Goals found in the call. */
+  added: Pick<CompassGoal, 'id' | 'title' | 'doneWhen'>[];
+  /** Goals moved to "Nice to have" during the call, by id. */
+  demoted: string[];
   /** Facts. */
   facts: { key: string; value: string }[];
   /** The question on screen, or ''. */
   askNext: string;
-  /** Questions shown or used lately. */
-  asked: string[];
+  /** Questions shown but not asked. */
+  shown: CompassPastQuestion[];
+  /** Questions the user asked. */
+  asked: CompassPastQuestion[];
   /** Questions the user skipped (never to be repeated). */
-  skipped: string[];
+  skipped: CompassPastQuestion[];
+  /** The people and their actions (tracker mode). */
+  people: { name: string; update: boolean; blocker: string; actions: string[] }[];
   /** The summary so far. */
   summary: string;
+}
+
+/** A question of the suggestion log, as a live run carries it. */
+export interface CompassPastQuestion {
+  /** The question. */
+  text: string;
+  /** Its goal. */
+  goalId: string;
 }
 
 /** Body of POST /api/compass/live. */
@@ -408,8 +683,10 @@ export interface CompassLiveRequest {
   minutesUsed: number;
   /** Calm mode (an interview the user is being asked in): hold new suggestions. */
   hold: boolean;
-  /** Calm mode: near the end, so "questions to ask them" may be suggested. */
+  /** Near the end, or the other side is wrapping up: closing moves (and in calm mode questions to ask them). */
   closing: boolean;
+  /** The stage of the meeting. */
+  stage: CompassStageId;
   /** True while the on-device speech engine writes the transcript (be more careful). */
   onDevice: boolean;
   /** True in practice (the assistant plays the other side). */
@@ -426,8 +703,44 @@ export interface CompassGoalChange {
   correction: boolean;
   /** What showed it. */
   evidence: Evidence[];
-  /** A short note. */
+  /** A short note (partial: what is still unclear). */
   note: string;
+  /** The captured answer in a few words. */
+  answer: string;
+}
+
+/** A goal found in the call, in a live reply. */
+export interface CompassDiscovery {
+  /** Its title. */
+  title: string;
+  /** What must be heard for it to count. */
+  doneWhen: string;
+  /** A question that asks about it. */
+  question: string;
+  /** Where the other side raised it. */
+  evidence: Evidence;
+}
+
+/** A talking point that fits what they just said, in a live reply. */
+export interface CompassSayReply {
+  /** The talking point. */
+  pointId: string;
+  /** What they said. */
+  evidence: Evidence;
+}
+
+/** A person's news in a live reply (tracker mode). */
+export interface CompassPersonChange {
+  /** Their name. */
+  name: string;
+  /** They gave their update. */
+  update: boolean;
+  /** What blocks them ('' for nothing). */
+  blocker: string;
+  /** Where it was said. */
+  evidence: Evidence;
+  /** New or changed actions. */
+  actions: CompassAction[];
 }
 
 /** A fact in a live reply. */
@@ -441,17 +754,11 @@ export interface CompassFactChange {
 }
 
 /** A suggested question in a live reply. */
-export interface CompassAskNextReply {
-  /** The question. */
-  text: string;
-  /** The goal it fills. */
-  goalId: string;
-  /** Why now. */
-  why: string;
+export interface CompassAskNextReply extends CompassAskOption {
   /** How sure the model is, 0 to 1. */
   confidence: number;
-  /** Other ways to ask it. */
-  alternatives: string[];
+  /** Other questions, for other goals where possible, the best first. */
+  alternatives: CompassAskOption[];
 }
 
 /** The whole live reply, in the order it streams. */
@@ -460,10 +767,18 @@ export interface CompassLiveReply {
   goals: CompassGoalChange[];
   /** New or replacing facts. */
   facts: CompassFactChange[];
+  /** Goals the other side brought up that are in no list (at most one). */
+  discovered: CompassDiscovery[];
+  /** Where the user asked the question on screen, in any words, or null. */
+  askUsed: Evidence | null;
   /** Ids of points not made yet. */
   pointsNotMade: string[];
   /** The next question, or null. */
   askNext: CompassAskNextReply | null;
+  /** A talking point for what they just said, or null. */
+  say: CompassSayReply | null;
+  /** The people's news (tracker mode; otherwise empty). */
+  people: CompassPersonChange[];
   /** A warning, or null. */
   warning: CompassWarning | null;
   /** The summary so far. */
@@ -555,26 +870,106 @@ export interface CompassDigestResponse {
   ms: number;
 }
 
-/** Body of POST /api/compass/draft: "Draft goals for me". */
-export interface CompassDraftRequest {
-  /** The kind of meeting. */
-  meetingType: MeetingType;
-  /** The meeting's goal, as typed ('' allowed). Never logged. */
-  goal: string;
-  /** The template's goals, as a starting point. */
-  templateGoals: CompassGoal[];
-  /** Company, role and description of the session. Never logged. */
-  about: string;
-  /** Summaries of the documents. Never logged. */
-  documents: string;
+/** An open goal or action of an earlier call (checked results only). */
+export interface CompassOpenItem {
+  /** 'last:<n>': the planner names it by this. */
+  id: string;
+  /** An open goal, or an agreed action. */
+  kind: 'goal' | 'action';
+  /** Its title, or the action. Never logged. */
+  text: string;
+  /** What counts as done (a goal), or owner and date (an action). Never logged. */
+  detail: string;
+  /** A goal's kind ('learn' for an action). */
+  goalKind: CompassGoalKind;
 }
 
-/** Response of POST /api/compass/draft. */
-export interface CompassDraftResponse {
-  /** The suggested meeting goal. */
-  goal: string;
-  /** The suggested goals, both kinds. */
+/** What earlier calls with the same company or in the same series left behind. */
+export interface CompassMemory {
+  /** Open goals and actions, the newest call's. */
+  open: CompassOpenItem[];
+  /** Known facts. Never logged. */
+  facts: { key: string; value: string }[];
+}
+
+/** What the user tends to change in plans of a meeting type (counts of their own edits and skips). */
+export interface CompassHabits {
+  /** Playbook goals they remove, by id. */
+  removed: Record<string, number>;
+  /** Titles of goals they add. Never logged. */
+  added: Record<string, number>;
+  /** Goals whose questions they skip, by id. */
+  skipped: Record<string, number>;
+}
+
+/** Body of POST /api/compass/plan: the planner (ADR-0170). */
+export interface CompassPlanRequest {
+  /** The kind of meeting. */
+  meetingType: MeetingType;
+  /** The playbook or template. */
+  templateId?: string;
+  /** Its version. */
+  templateVersion?: number;
+  /** A personal template's playbook. Never logged. */
+  playbook?: string;
+  /** The playbook's goals. */
   goals: CompassGoal[];
+  /** "What do you want from this call?". Never logged. */
+  ask: string;
+  /** Company. Never logged. */
+  company: string;
+  /** Role or topic. Never logged. */
+  role: string;
+  /** The session's description and AI instructions. Never logged. */
+  about: string;
+  /** The session's documents (and the extra Compass ones). Never logged. */
+  documents: CompassDocumentText[];
+  /** Earlier calls. */
+  memory: CompassMemory;
+  /** The user's habits, in words (goals they remove, add, skip). Never logged. */
+  habits: string;
+}
+
+/** A goal as the planner writes it (not checked yet). */
+export interface CompassPlanGoalReply {
+  /** The playbook goal or open item it is, or '' for a new one. */
+  fromId: string;
+  /** Its title. */
+  title: string;
+  /** Learn or say. */
+  kind: CompassGoalKind;
+  /** What must be heard for it to count. */
+  doneWhen: string;
+  /** Who must say it. */
+  completedBy: CompassCompletedBy;
+  /** Examples that must not tick it. */
+  notCount: string[];
+  /** Ready questions. */
+  questions: string[];
+  /** 'document' or 'suggested' for a new one. */
+  source: CompassSourceKind;
+  /** The document's name. */
+  file: string;
+  /** The exact words in it. */
+  quote: string;
+}
+
+/** The planner's reply (the device checks every line of it before it is used). */
+export interface CompassPlanReply {
+  /** The meeting's goal in one sentence. */
+  goal: string;
+  /** The goals, the most important first. */
+  goals: CompassPlanGoalReply[];
+  /** Talking points and objection answers. */
+  talkingPoints: Omit<CompassTalkingPoint, 'id'>[];
+  /** Names and terms for the speech recognition. */
+  keyTerms: string[];
+}
+
+/** Response of POST /api/compass/plan. */
+export interface CompassPlanResponse {
+  /** The plan as written. */
+  plan: CompassPlanReply;
   /** Token usage. */
   usage: AnswerUsage;
   /** Server time, ms. */
@@ -597,6 +992,46 @@ export interface CompassResultsRequest {
   minutesUsed: number;
   /** True for practice. */
   practice: boolean;
+}
+
+/**
+ * What happened to a goal or a plan, for Admin → Compass (counts only, never text).
+ * - `plan-added` / `plan-removed` / `plan-changed`: edits of the plan;
+ * - `tick` / `untick`: by hand;
+ * - `skip`, `used`, `ignored`: its suggestions.
+ */
+export const COMPASS_SIGNAL_KINDS = [
+  'plan-added',
+  'plan-removed',
+  'plan-changed',
+  'tick',
+  'untick',
+  'skip',
+  'used',
+  'ignored',
+] as const;
+
+/** One kind of signal. */
+export type CompassSignalKind = (typeof COMPASS_SIGNAL_KINDS)[number];
+
+/** Counts of one kind for one goal. */
+export interface CompassSignal {
+  /** A playbook goal's id, or '(document)', '(last-call)', '(suggested)', '(user)' or '(new)' for any other goal. */
+  goal: string;
+  /** What happened. */
+  kind: CompassSignalKind;
+  /** How often. */
+  count: number;
+}
+
+/** Body of POST /api/compass/signals, once per call. */
+export interface CompassSignalsRequest {
+  /** The playbook: 'built-in:<type>', 'company:<id>' or 'personal'. */
+  playbook: string;
+  /** The kind of meeting. */
+  meetingType: MeetingType;
+  /** The counts. */
+  signals: CompassSignal[];
 }
 
 /** Response of POST /api/compass/results. */
@@ -648,7 +1083,13 @@ const STATUS: StrictJsonSchema = { type: 'string', enum: ['missing', 'partial', 
 /** A quote and its line. */
 const EVIDENCE = objectOf({ lineId: STRING, quote: STRING });
 
-/** The live reply, in the order it streams: goals, facts, then the question. */
+/** A question that could be asked. */
+const ASK_OPTION = objectOf({ text: STRING, goalId: STRING, why: STRING });
+
+/** An agreed action. */
+const ACTION = objectOf({ text: STRING, owner: STRING, due: STRING, evidence: EVIDENCE });
+
+/** The live reply, in the order it streams: goals, facts, discoveries, then the question and the rest. */
 export const COMPASS_LIVE_SCHEMA: StrictJsonSchema = objectOf({
   goals: listOf(
     objectOf({
@@ -657,9 +1098,14 @@ export const COMPASS_LIVE_SCHEMA: StrictJsonSchema = objectOf({
       correction: { type: 'boolean' },
       evidence: listOf(EVIDENCE),
       note: STRING,
+      answer: STRING,
     }),
   ),
   facts: listOf(objectOf({ key: STRING, value: STRING, evidence: EVIDENCE })),
+  discovered: listOf(
+    objectOf({ title: STRING, doneWhen: STRING, question: STRING, evidence: EVIDENCE }),
+  ),
+  askUsed: { anyOf: [EVIDENCE, { type: 'null' }] },
   pointsNotMade: listOf(STRING),
   askNext: {
     anyOf: [
@@ -668,11 +1114,21 @@ export const COMPASS_LIVE_SCHEMA: StrictJsonSchema = objectOf({
         goalId: STRING,
         why: STRING,
         confidence: { type: 'number' },
-        alternatives: listOf(STRING),
+        alternatives: listOf(ASK_OPTION),
       }),
       { type: 'null' },
     ],
   },
+  say: { anyOf: [objectOf({ pointId: STRING, evidence: EVIDENCE }), { type: 'null' }] },
+  people: listOf(
+    objectOf({
+      name: STRING,
+      update: { type: 'boolean' },
+      blocker: STRING,
+      evidence: EVIDENCE,
+      actions: listOf(ACTION),
+    }),
+  ),
   warning: {
     anyOf: [
       objectOf({ kind: { type: 'string', enum: ['time', 'off-track'] }, text: STRING }),
@@ -683,17 +1139,33 @@ export const COMPASS_LIVE_SCHEMA: StrictJsonSchema = objectOf({
   silent: { type: 'boolean' },
 });
 
-/** "Draft goals for me". */
-export const COMPASS_DRAFT_SCHEMA: StrictJsonSchema = objectOf({
+/** The planner's reply. */
+export const COMPASS_PLAN_SCHEMA: StrictJsonSchema = objectOf({
   goal: STRING,
   goals: listOf(
     objectOf({
-      label: STRING,
+      fromId: STRING,
+      title: STRING,
       kind: { type: 'string', enum: ['learn', 'say'] },
-      description: STRING,
-      signals: listOf(STRING),
+      doneWhen: STRING,
+      completedBy: { type: 'string', enum: ['them', 'you', 'either'] },
+      notCount: listOf(STRING),
+      questions: listOf(STRING),
+      source: { type: 'string', enum: ['playbook', 'document', 'last-call', 'suggested'] },
+      file: STRING,
+      quote: STRING,
     }),
   ),
+  talkingPoints: listOf(
+    objectOf({
+      kind: { type: 'string', enum: ['point', 'objection'] },
+      text: STRING,
+      when: STRING,
+      file: STRING,
+      quote: STRING,
+    }),
+  ),
+  keyTerms: listOf(STRING),
 });
 
 /** The documents' digest. */
@@ -702,11 +1174,19 @@ export const COMPASS_DIGEST_SCHEMA: StrictJsonSchema = objectOf({ digest: STRING
 /** The after-call results. */
 export const COMPASS_RESULTS_SCHEMA: StrictJsonSchema = objectOf({
   scorecard: listOf(
-    objectOf({ goalId: STRING, status: STATUS, evidence: listOf(EVIDENCE), note: STRING }),
+    objectOf({
+      goalId: STRING,
+      status: STATUS,
+      evidence: listOf(EVIDENCE),
+      note: STRING,
+      answer: STRING,
+    }),
   ),
   facts: listOf(objectOf({ key: STRING, value: STRING, evidence: EVIDENCE })),
   missing: listOf(STRING),
   followUps: listOf(STRING),
   nextSteps: listOf(STRING),
+  actions: listOf(ACTION),
+  followUp: objectOf({ subject: STRING, body: STRING }),
   summary: STRING,
 });

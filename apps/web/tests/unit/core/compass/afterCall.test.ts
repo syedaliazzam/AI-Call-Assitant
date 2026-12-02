@@ -9,11 +9,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompassResultsRequest, CompassResultsResponse, CompassState } from '@kite/shared';
 import {
   compassResultLines,
+  templateOffer,
   withoutQuotes,
   writeCompassResults,
   type CompassResultsDeps,
 } from '@/core/compass/afterCall';
 import type { NotesLine } from '@/core/notes/generate';
+import { goal } from './helpers';
 import type { Session, StoredAnswer, StoredCall, StoredCompassResults } from '@/core/storage/types';
 
 /** When the call connected. */
@@ -37,7 +39,7 @@ const SESSION = {
     enabled: true,
     meetingType: 'sales',
     goal: 'Agree a pilot',
-    goals: [{ id: 'budget', label: 'Budget', kind: 'learn', priority: 0 }],
+    goals: [goal('budget', 'Budget')],
     docIds: [],
     plannedMinutes: 30,
   },
@@ -62,6 +64,10 @@ const STATE = {
   warning: null,
   summary: 'Talked about money.',
   log: [{ text: 'What is the budget?', goalId: 'budget', status: 'used', at: 3 }],
+  added: [],
+  demoted: [],
+  say: null,
+  people: [],
 } as CompassState;
 
 /** The invented reply: one good quote and one that is not in its line. */
@@ -82,6 +88,15 @@ const REPLY: CompassResultsResponse = {
     missing: ['Decision date'],
     followUps: ['Ask for the date'],
     nextSteps: ['Send a proposal'],
+    actions: [
+      {
+        text: 'Send a proposal',
+        owner: 'You',
+        due: '',
+        evidence: { lineId: 'l2', quote: 'forty thousand' },
+      },
+    ],
+    followUp: { kind: 'email', subject: 'Our call', body: 'Thank you.' },
     summary: 'They have a budget.',
     practice: false,
   },
@@ -127,6 +142,11 @@ function world(extra: Partial<CompassResultsDeps> = {}) {
 
 beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  });
 });
 
 describe('writeCompassResults', () => {
@@ -232,6 +252,58 @@ describe('writeCompassResults', () => {
   });
 });
 
+describe('the plan of the call', () => {
+  const plan = {
+    talkingPoints: [],
+    keyTerms: [],
+    confirmed: true,
+    edits: { added: 0, removed: [], changed: [] },
+  };
+
+  it('is the one it ran with, with the goals found in it, and is offered as a template when it was hardly edited', async () => {
+    const found = goal('new-1', 'Security review', { isNew: true, priority: 0.5 });
+    const ran = {
+      ...SESSION.compass!,
+      goals: [goal('budget', 'Budget'), goal('when', 'Start date', { priority: 1 })],
+      plan,
+    };
+    const { deps, asked, saved } = world({
+      state: async () => ({
+        callId: 'c1',
+        sessionId: 's1',
+        state: {
+          ...STATE,
+          added: [found],
+          goals: [...STATE.goals, { id: 'new-1', status: 'missing', evidence: [] }],
+        },
+        setup: ran,
+        practice: false,
+        updatedAt: 1,
+      }),
+    });
+    await writeCompassResults(CALL, SESSION, { lines: LINES, answers: [] }, deps);
+    expect(asked[0]!.brief.goals.map((one) => one.id)).toEqual(['budget', 'new-1', 'when']);
+    expect(saved[0]!.results.scorecard.map((row) => row.goalId)).toEqual([
+      'budget',
+      'new-1',
+      'when',
+    ]);
+    expect(saved[0]!.results.actions?.map((action) => action.text)).toEqual(['Send a proposal']);
+    expect(saved[0]).toMatchObject({ offer: 'few-edits', setup: { meetingType: 'sales' } });
+  });
+
+  it('is not offered after many edits, or without "Looks good", but when the same edit was made before', () => {
+    const edits = { added: 2, removed: ['a', 'b'], changed: [] };
+    const setup = { ...SESSION.compass!, plan: { ...plan, edits } };
+    expect(templateOffer(setup, [], 's1')).toBeUndefined();
+    // The same plan again is not the same edit made again; another session's is.
+    expect(templateOffer(setup, [], 's1')).toBeUndefined();
+    expect(templateOffer(setup, [], 's2')).toBe('same-edit');
+    const open = { ...plan, confirmed: false };
+    expect(templateOffer({ ...setup, plan: open }, [], 's3')).toBeUndefined();
+  });
+});
+
 describe('compassResultLines', () => {
   it('names the voices when there are several, and leaves empty lines out', () => {
     const lines = compassResultLines(
@@ -262,5 +334,6 @@ describe('withoutQuotes', () => {
       evidence: { lineId: 'l2', quote: '' },
     });
     expect(bare.scorecard[0]?.evidence.every((one) => one.quote === '')).toBe(true);
+    expect(bare.actions?.[0]).toMatchObject({ text: 'Send a proposal', evidence: { quote: '' } });
   });
 });

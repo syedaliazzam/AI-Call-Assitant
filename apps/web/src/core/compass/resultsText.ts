@@ -1,7 +1,8 @@
 /**
  * File: apps/web/src/core/compass/resultsText.ts
  * Purpose: Compass results and setup as plain text (ADR-0168): the paragraphs of the notes PDF (and so of the
- *          Google Drive document), and the lines an Ask AI chat reads when a session is attached. Pure.
+ *          Google Drive document), the lines an Ask AI chat reads when a session is attached, and (ADR-0172) the
+ *          actions and the follow-up draft. Pure.
  * Used by: src/core/drive/callFiles.ts, src/core/askKite/chat.ts, src/features/review/CompassResultsSection.tsx
  * Depends on: @kite/shared (types), src/core/storage/types.ts
  * Architecture: docs/decisions/ADR-0168-compass-after-call-results.md
@@ -9,7 +10,11 @@
  * All of it is the user's own content; nothing here is logged or sent.
  */
 import {
+  cleanGoals,
   MEETING_TYPE_LABELS,
+  normaliseSetup,
+  type CompassAction,
+  type CompassFollowUp,
   type CompassGoal,
   type CompassGoalStatus,
   type CompassLogStatus,
@@ -52,7 +57,40 @@ export function compassHeading(row: Pick<StoredCompassResults, 'results'>): stri
  * Called from: compassParagraphs(), compassResultsText(), CompassResultsSection.tsx
  */
 export function goalLabel(goals: readonly CompassGoal[], goalId: string): string {
-  return goals.find((goal) => goal.id === goalId)?.label ?? goalId;
+  return cleanGoals(goals).find((goal) => goal.id === goalId)?.title ?? goalId;
+}
+
+/**
+ * An action in words, with what it lacks.
+ *
+ * @param action The action.
+ * @returns For example "Send the offer, Sam, Friday" or "Check the logs, no owner, no date".
+ * Called from: compassParagraphs(), compassResultsText(), CompassResultsSection.tsx; tests
+ */
+export function actionText(action: Pick<CompassAction, 'text' | 'owner' | 'due'>): string {
+  return [action.text, action.owner || 'no owner', action.due || 'no date'].join(', ');
+}
+
+/**
+ * The follow-up's heading.
+ *
+ * @param followUp The follow-up, if any.
+ * @returns The heading.
+ * Called from: compassParagraphs(), CompassResultsSection.tsx
+ */
+export function followUpHeading(followUp: CompassFollowUp | undefined): string {
+  return followUp?.kind === 'message' ? 'Team message (draft)' : 'Follow-up email (draft)';
+}
+
+/**
+ * The follow-up as text to copy.
+ *
+ * @param followUp The follow-up.
+ * @returns The text, with its subject first.
+ * Called from: compassParagraphs(), CompassResultsSection.tsx; tests
+ */
+export function followUpText(followUp: CompassFollowUp): string {
+  return followUp.subject ? `Subject: ${followUp.subject}\n\n${followUp.body}` : followUp.body;
 }
 
 /**
@@ -95,7 +133,7 @@ export function compassParagraphs(row: StoredCompassResults): PdfLine[] {
     'Goals',
     results.scorecard.flatMap((score) => [
       {
-        text: `- ${GOAL_STATUS_LABELS[score.status]}: ${goalLabel(goals, score.goalId)}${score.note ? ` (${score.note})` : ''}`,
+        text: `- ${GOAL_STATUS_LABELS[score.status]}: ${goalLabel(goals, score.goalId)}${score.answer ? `: ${score.answer}` : ''}${score.note ? ` (${score.note})` : ''}`,
       },
       ...score.evidence.flatMap((evidence) => quote(evidence.quote)),
     ]),
@@ -112,6 +150,21 @@ export function compassParagraphs(row: StoredCompassResults): PdfLine[] {
   section('Still missing', bullets(results.missing));
   section('Follow up on', bullets(results.followUps));
   section('Next steps', bullets(results.nextSteps));
+  section(
+    'Actions',
+    (results.actions ?? []).flatMap((action) => [
+      { text: `- ${actionText(action)}` },
+      ...quote(action.evidence.quote),
+    ]),
+  );
+  section(
+    followUpHeading(results.followUp),
+    results.followUp
+      ? followUpText(results.followUp)
+          .split('\n')
+          .map((text) => ({ text }))
+      : [],
+  );
   section(
     'Questions Compass suggested',
     row.log.map((entry) => ({ text: `- ${entry.text} (${LOG_STATUS_LABELS[entry.status]})` })),
@@ -138,7 +191,7 @@ export function compassResultsText(row: StoredCompassResults): string[] {
       'Goals',
       results.scorecard.map(
         (score) =>
-          `${GOAL_STATUS_LABELS[score.status]}: ${goalLabel(goals, score.goalId)}${score.note ? ` (${score.note})` : ''}`,
+          `${GOAL_STATUS_LABELS[score.status]}: ${goalLabel(goals, score.goalId)}${score.answer ? `: ${score.answer}` : ''}${score.note ? ` (${score.note})` : ''}`,
       ),
     ),
     ...list(
@@ -148,33 +201,29 @@ export function compassResultsText(row: StoredCompassResults): string[] {
     ...list('Still missing', results.missing),
     ...list('Follow up on', results.followUps),
     ...list('Next steps', results.nextSteps),
+    ...list('Actions', (results.actions ?? []).map(actionText)),
   ];
 }
 
 /**
  * A session's Compass setup as plain text for an Ask AI chat.
  *
- * @param setup The setup.
+ * @param stored The setup (any version).
  * @returns The lines.
  * Called from: core/askKite/chat.ts (sessionAttachment); tests
  */
-export function compassSetupText(setup: CompassSetup): string[] {
+export function compassSetupText(stored: CompassSetup): string[] {
+  const setup = normaliseSetup(stored);
   const list = (heading: string, kind: CompassGoal['kind']) => {
-    const goals = setup.goals
-      .filter((goal) => goal.kind === kind)
-      .sort((a, b) => a.priority - b.priority);
+    const goals = setup.goals.filter((goal) => goal.kind === kind);
     return goals.length > 0
-      ? [
-          `${heading}:`,
-          ...goals.map(
-            (goal) => `- ${goal.label}${goal.description ? `: ${goal.description}` : ''}`,
-          ),
-        ]
+      ? [`${heading}:`, ...goals.map((goal) => `- ${goal.title}: ${goal.doneWhen}`)]
       : [];
   };
   return [
     `Meeting goals (${MEETING_TYPE_LABELS[setup.meetingType]}):`,
     ...(setup.goal ? [`Meeting goal: ${setup.goal}`] : []),
+    ...(setup.ask ? [`Wanted from the call: ${setup.ask}`] : []),
     ...list('Information needed from them', 'learn'),
     ...list('Points to make', 'say'),
     ...(setup.instructions ? [`How Compass should help: ${setup.instructions}`] : []),

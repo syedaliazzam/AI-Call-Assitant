@@ -10,7 +10,12 @@
  * The answers never read any of this: Compass documents are not in the documents store (a unit test checks
  * that no answer code imports this file). Text is never logged.
  */
-import { COMPASS_LIMITS, type CompassSetup, type CompassTemplate } from '@kite/shared';
+import {
+  COMPASS_LIMITS,
+  normaliseTemplate,
+  type CompassSetup,
+  type CompassTemplate,
+} from '@kite/shared';
 import { getDb } from './db';
 import type {
   StoredCompassDocument,
@@ -85,6 +90,16 @@ export async function getCompassResults(callId: string): Promise<StoredCompassRe
 export async function listCompassResults(sessionId: string): Promise<StoredCompassResults[]> {
   const rows = await getDb().compassResults.where('sessionId').equals(sessionId).toArray();
   return rows.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/**
+ * Every call's results on this device (for what earlier calls leave for the next one).
+ *
+ * @returns The results.
+ * Called from: core/compass/memory.ts; tests
+ */
+export async function listAllCompassResults(): Promise<StoredCompassResults[]> {
+  return getDb().compassResults.toArray();
 }
 
 /**
@@ -167,7 +182,8 @@ export async function saveCompassSetup(
  */
 export async function listCompassTemplates(): Promise<StoredCompassTemplate[]> {
   const rows = await getDb().compassTemplates.toArray();
-  return rows.sort((a, b) => a.name.localeCompare(b.name));
+  // Templates of the first version are read in today's format.
+  return rows.map(normaliseTemplate).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

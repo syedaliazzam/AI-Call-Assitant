@@ -541,6 +541,41 @@ export function buildKeyterms(
 }
 
 /**
+ * ADR-0170: adds the names and terms of a call plan (from the session's documents) after the session's own keyterms,
+ * within the same limits: a term that is already there, too long, or over the limit is left out.
+ *
+ * @param terms The session's keyterms (buildKeyterms()).
+ * @param extra The plan's terms, the most useful first.
+ * @returns The keyterms (the same array when nothing is added).
+ * Called from: LiveSession.tsx; tests
+ */
+export function withExtraKeyterms(
+  terms: readonly string[],
+  extra: readonly string[],
+): readonly string[] {
+  const result = [...terms];
+  const seen = new Set(terms.map((term) => term.toLowerCase()));
+  let chars = terms.reduce((total, term) => total + term.length, 0);
+  for (const raw of extra) {
+    const term = raw.replace(/\s+/g, ' ').trim();
+    if (
+      result.length >= MAX_KEYTERMS ||
+      seen.has(term.toLowerCase()) ||
+      term.length > MAX_PHRASE_CHARS ||
+      term.split(' ').length > MAX_PHRASE_WORDS ||
+      (term.match(/\p{L}/gu) ?? []).length < 2 ||
+      chars + term.length > MAX_KEYTERM_CHARS
+    ) {
+      continue;
+    }
+    seen.add(term.toLowerCase());
+    chars += term.length;
+    result.push(term);
+  }
+  return result.length === terms.length ? terms : result;
+}
+
+/**
  * ADR-0093: adds the other person's name, accepted during the call ("Rename Them to Sarah?"), to the
  * call's keyterms, so Deepgram spells it the same way from then on. It goes first (a name heard on the
  * call matters more than a document term); the list keeps MAX_KEYTERMS and MAX_KEYTERM_CHARS by dropping

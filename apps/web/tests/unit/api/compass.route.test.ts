@@ -22,6 +22,7 @@ vi.mock('@/server/compass/usage', () => ({
   countCompassRun: vi.fn(async () => ({ allowed: counter.allowed })),
   recordCompassUsage: vi.fn(async () => undefined),
 }));
+vi.mock('@/server/compass/signals', () => ({ recordSignals: vi.fn(async () => true) }));
 vi.mock('@/server/compass/company', () => ({
   getCompanyInstructions: async () => 'Company rule',
   companyTemplate: async () => null,
@@ -29,17 +30,32 @@ vi.mock('@/server/compass/company', () => ({
 }));
 
 import { GET as access } from '../../../app/api/compass/access/route';
-import { POST as draft } from '../../../app/api/compass/draft/route';
 import { POST as live } from '../../../app/api/compass/live/route';
+import { POST as plan } from '../../../app/api/compass/plan/route';
 import { POST as results } from '../../../app/api/compass/results/route';
+import { POST as signals } from '../../../app/api/compass/signals/route';
+import { recordSignals } from '@/server/compass/signals';
 import { countCompassRun, recordCompassUsage } from '@/server/compass/usage';
 
 const ADMIN = { id: 'a1', email: 'a@x.test', role: 'admin', mustChangePassword: false };
 
 const BRIEF = {
   meetingType: 'sales',
+  mode: 'lead',
   goal: 'Agree on a pilot',
-  goals: [{ id: 'budget', label: 'Budget', kind: 'learn', priority: 0 }],
+  ask: '',
+  goals: [
+    {
+      id: 'budget',
+      title: 'Budget',
+      kind: 'learn',
+      doneWhen: 'They give an amount or a range.',
+      completedBy: 'them',
+      source: { kind: 'playbook' },
+      priority: 0,
+    },
+  ],
+  talkingPoints: [],
   instructions: '',
   company: '',
   role: '',
@@ -54,12 +70,24 @@ const LIVE = {
   run: 1,
   trigger: 'turn-end',
   brief: BRIEF,
-  state: { goals: [], facts: [], askNext: '', asked: [], skipped: [], summary: '' },
+  state: {
+    goals: [],
+    added: [],
+    demoted: [],
+    facts: [],
+    askNext: '',
+    shown: [],
+    asked: [],
+    skipped: [],
+    people: [],
+    summary: '',
+  },
   recent: [],
   lines: [{ id: 'u1', speaker: 'them', text: 'PRIVATE WORDS', at: 1 }],
   minutesUsed: 1,
   hold: false,
   closing: false,
+  stage: 'discovery',
   onDevice: false,
   practice: false,
 };
@@ -184,7 +212,7 @@ describe('POST /api/compass/live', () => {
   });
 });
 
-describe('draft and results', () => {
+describe('plan, signals and results', () => {
   const whole = (value: unknown) => () =>
     new Response(
       JSON.stringify({
@@ -193,21 +221,43 @@ describe('draft and results', () => {
       }),
     );
 
-  it('drafts goals', async () => {
-    openai(
-      whole({
-        goal: 'Find the budget',
-        goals: [{ label: 'Budget', kind: 'learn', description: 'x', signals: [] }],
+  it('plans: the reply goes to the device as written, and is never logged', async () => {
+    const written = { goal: 'Find the budget', goals: [], talkingPoints: [], keyTerms: [] };
+    const fake = openai(whole(written));
+    const response = await plan(
+      post({
+        meetingType: 'sales',
+        goals: [],
+        ask: 'PRIVATE WISH',
+        company: '',
+        role: '',
+        about: '',
+        documents: [{ name: 'offer.txt', text: 'PRIVATE OFFER' }],
+        memory: { open: [], facts: [] },
+        habits: '',
       }),
     );
-    const response = await draft(
-      post({ meetingType: 'sales', goal: '', templateGoals: [], about: '', documents: '' }),
-    );
-    expect(await response.json()).toMatchObject({
-      goal: 'Find the budget',
-      goals: [{ id: 'budget' }],
-    });
+    expect(await response.json()).toMatchObject({ plan: written });
     expect(countCompassRun).toHaveBeenCalledWith('a1', 'other');
+    const calls = fake.mock.calls as unknown as [string, { body: string }][];
+    expect(calls[0]![1].body).toContain('PRIVATE OFFER');
+    expect(logged.join()).not.toContain('PRIVATE');
+    expect((await plan(post({ meetingType: 'sales' }))).status).toBe(400);
+  });
+
+  it('takes a call’s learning signals without asking OpenAI or counting a run', async () => {
+    const fake = openai(() => new Response('{}'));
+    const body = {
+      playbook: 'built-in:sales',
+      meetingType: 'sales',
+      signals: [{ goal: 'budget', kind: 'skip', count: 2 }],
+    };
+    expect(await (await signals(post(body))).json()).toEqual({ kept: true });
+    expect(recordSignals).toHaveBeenCalledWith(body);
+    expect(fake).not.toHaveBeenCalled();
+    expect(countCompassRun).not.toHaveBeenCalled();
+    const words = { ...body, signals: [{ goal: 'a goal in words', kind: 'skip', count: 1 }] };
+    expect((await signals(post(words))).status).toBe(400);
   });
 
   it('writes results, marked as practice, and says retry for an unreadable reply', async () => {
@@ -227,11 +277,17 @@ describe('draft and results', () => {
         missing: ['Budget'],
         followUps: [],
         nextSteps: [],
+        actions: [],
+        followUp: { subject: 'Our call', body: 'Thank you.' },
         summary: 's',
       }),
     );
     expect(await (await results(post(body))).json()).toMatchObject({
-      results: { missing: ['Budget'], practice: true },
+      results: {
+        missing: ['Budget'],
+        practice: true,
+        followUp: { kind: 'email', subject: 'Our call' },
+      },
     });
     openai(whole({ wrong: true }));
     expect(await (await results(post(body))).json()).toMatchObject({ code: 'retry_later' });

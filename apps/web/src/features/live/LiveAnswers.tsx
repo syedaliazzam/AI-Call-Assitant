@@ -81,6 +81,7 @@ import { TopBar } from './TopBar';
 import { isOnline, subscribeOnline } from '@/core/net/online';
 import { SignInAgainDialog } from './SignInAgainDialog';
 import { CompassCard } from '@/features/compass/CompassCard';
+import { LivePlanEditor } from '@/features/compass/setup/LivePlanEditor';
 import type { CompassPanel } from '@/core/compass/panel';
 import { useAutoAnswer } from './useAutoAnswer';
 import { useCompass } from './useCompass';
@@ -398,7 +399,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     compassRef.current = compass;
     assistantContext.current = compass.snapshot;
   });
-  // ADR-0166: Ctrl+Alt+T works from any app while Compass is on (it switches the overlay's left tab).
+  // ADR-0166, ADR-0173: Ctrl+Alt+T works from any app while Compass is on (it shows or hides the overlay's left side).
   const compassHeld = compass.panel !== null && compass.panel.status !== 'off';
   useEffect(() => {
     if (!compassHeld) return;
@@ -846,7 +847,15 @@ export function LiveAnswers(props: LiveAnswersProps) {
       if (command.type === 'hello') {
         link.publish(compactStateRef.current);
         if (compassPanelRef.current) link.publishCompass(compassPanelRef.current);
-      } else if (command.type === 'compass') compassRef.current.command(command);
+      } else if (command.type === 'compass') {
+        compassRef.current.command(command);
+        // ADR-0170: the overlay has no box to type in, so the plan is edited in the call window.
+        if (command.action === 'edit-plan') {
+          void getPlatform()
+            .showCallWindow()
+            .catch(() => undefined);
+        }
+      }
       // 1.5.1: the overlay's buttons (the call timing log records what asked).
       else if (command.type === 'answer') actions.current.answer('button');
       else if (command.type === 'screenshot')
@@ -1009,7 +1018,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
             // ADR-0055 (amended 26 Nov 2026): the tray's "Turn click-through off" (a newer shell): only off.
             setClickThrough(false);
           } else if (action === 'transcript') {
-            // ADR-0166: held while Compass is on: the overlay switches between Compass and the transcript.
+            // ADR-0173: held while Compass is on: the overlay shows or hides its whole left side.
             compassRef.current.switchTab();
           } else if (action === 'record') {
             // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R from any app: the bars ask Start or Stop (consent
@@ -1339,7 +1348,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
             aria-label="Compass"
             className="flex h-full min-h-0 flex-col rounded-card border border-ui-border bg-ui-band"
           >
-            <CompassCard panel={compassPanel} onCommand={compass.command} size="window" />
+            {compass.editing ? (
+              <LivePlanEditor setup={compass.editing} onDone={compass.finishEdit} />
+            ) : (
+              <CompassCard panel={compassPanel} onCommand={compass.command} size="window" />
+            )}
           </section>,
           props.compassSlot,
         )}

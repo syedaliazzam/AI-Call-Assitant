@@ -181,7 +181,7 @@ export interface Session {
    */
   name?: string;
   /**
-   * ADR-0164: the session's Compass setup ("Meeting goals"). Absent or not enabled: Compass is off, and the
+   * ADR-0164: the session's Compass setup ("Call plan", ADR-0170). Absent or not enabled: Compass is off, and the
    * session is exactly as before. Never sent with answers.
    */
   compass?: CompassSetup;
@@ -221,6 +221,8 @@ export interface StoredCompassState {
   state: CompassState;
   /** True while nobody but the user and the assistant has been heard. */
   practice: boolean;
+  /** ADR-0170: the plan the call runs with (absent in states from before version 2). Never logged. */
+  setup?: CompassSetup;
   /** When it was last saved (Unix ms). */
   updatedAt: number;
 }
@@ -244,6 +246,13 @@ export interface StoredCompassResults {
   minutesUsed: number;
   /** The planned length, minutes. */
   plannedMinutes?: number;
+  /**
+   * ADR-0170: "Save as my template" is offered: the plan was used with few edits, or the same edit was made again.
+   * Absent: not offered, or answered.
+   */
+  offer?: 'few-edits' | 'same-edit';
+  /** The plan to save as a template (with the offer). Never logged. */
+  setup?: CompassSetup;
   /** When they were written (Unix ms). */
   createdAt: number;
 }

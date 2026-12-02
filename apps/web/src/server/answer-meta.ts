@@ -66,7 +66,20 @@ export interface AnswerMetaOptions<R> {
    * the page then asks again once (ADR-0112). The prompt is unchanged.
    */
   tolerant?: boolean;
+  /**
+   * ADR-0173 (with `tolerant`, the second try of an empty reply): when the reply's only text was taken for talk about
+   * the format ("Question: …", "several things … to cover", which a person being played may really say), that text is
+   * the answer after all. Talk about the hidden lines themselves stays out.
+   */
+  keepOnlyText?: boolean;
 }
+
+/** ADR-0173: talk about the hidden lines or the contract, which is never an answer. */
+const CONTRACT_TALK =
+  /hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract|let me (?:produce|write|redo|fix|start over)|mapping:|(?:type|for|source)\s*=|final output:|\[\[/i;
+
+/** ADR-0173: a visible label before an answer's own words. */
+const VISIBLE_LABEL = /^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:\s*/i;
 
 /** A complete hidden question line at the very start of the text, with the line break after it. */
 const LEADING_QUESTION_LINE = /^\[\[\s*question\s*\|([^[\]\n]*)\]\][ \t]*(?:\n|$)/i;
@@ -277,6 +290,7 @@ export async function* withAnswerMeta<R>(
    */
   const filtered = (piece: string): ReplyItem[] => {
     const { text, question } = lastLine.push(piece);
+    sentText ||= text.trim() !== '';
     // ADR-0112: a placeholder last line ("[[question|…]]") is no question: the page keeps its own.
     const real = question && !isTemplateQuestion(question) ? question : undefined;
     return [...(text ? [text] : []), ...(real ? [{ question: real }] : [])];
@@ -286,6 +300,9 @@ export async function* withAnswerMeta<R>(
   // ADR-0143 (tolerant): how much was taken out before the answer, and whether a label was already sent.
   let dropped = 0;
   let sawMeta = false;
+  // ADR-0173: the lines taken for talk about the format, kept in case they were all the reply had.
+  const talk: string[] = [];
+  let sentText = false;
   // try/finally: when the browser disconnects, the wrapped reply must stop too, or Claude keeps
   // writing (and billing) an answer nobody reads.
   /**
@@ -321,6 +338,7 @@ export async function* withAnswerMeta<R>(
         if (!held.startsWith('[')) {
           if (complete && FORMAT_TALK.test(firstLine)) {
             dropped += firstLine.length;
+            if (!CONTRACT_TALK.test(firstLine)) talk.push(firstLine.trim());
             held = lineBreak === -1 ? '' : held.slice(lineBreak + 1);
             if (stats) stats.droppedLeadingText = true;
             continue;
@@ -393,7 +411,14 @@ export async function* withAnswerMeta<R>(
           if (held.trim() !== '') yield* filtered(held.trim());
         }
         const { text, question } = lastLine.end();
-        if (text) yield text;
+        if (text) {
+          sentText ||= text.trim() !== '';
+          yield text;
+        }
+        if (options.keepOnlyText && !sentText && talk.length > 0) {
+          const only = talk.join('\n').replace(VISIBLE_LABEL, '').trim();
+          if (only !== '') yield only;
+        }
         if (question && !isTemplateQuestion(question)) yield { question };
         return next.value;
       }

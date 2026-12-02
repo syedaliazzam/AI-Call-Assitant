@@ -751,3 +751,25 @@ export const compassUsageDay = pgTable(
   // One row per user and day: the counters are increased in place (INSERT … ON CONFLICT).
   (table) => [primaryKey({ columns: [table.userId, table.day] })],
 );
+
+/**
+ * ADR-0173 (Compass v2): what people do with each playbook goal and each plan, added up over all calls, for
+ * Admin → Compass. Counts only: no text, no account, no call.
+ */
+export const compassSignal = pgTable(
+  'compass_signal',
+  {
+    /** The playbook: 'built-in:<type>', 'company:<id>' or 'personal'. */
+    playbook: text('playbook').notNull(),
+    /** A playbook goal's id, or '(document)', '(last-call)', '(suggested)', '(user)' or '(new)'. */
+    goal: text('goal').notNull(),
+    /** What happened (COMPASS_SIGNAL_KINDS). */
+    kind: text('kind').notNull(),
+    /** How often. */
+    count: integer('count').default(0).notNull(),
+    /** When it last happened. */
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  // One counter per playbook, goal and kind, increased in place.
+  (table) => [primaryKey({ columns: [table.playbook, table.goal, table.kind] })],
+);

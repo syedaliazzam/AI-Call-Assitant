@@ -1,20 +1,27 @@
 /**
  * File: apps/web/src/features/compass/setup/draft.ts
- * Purpose: The working copy behind the session wizard's "Meeting goals" step (ADR-0167): what it starts from, how
- *          a template, a drafted goal list or a drag changes it, and what is saved. Pure functions, no React.
- * Used by: ./MeetingGoalsStep.tsx, ./GoalsEditor.tsx, src/features/session-setup/SessionWizard.tsx,
- *          src/features/session-setup/draft.ts, src/features/compass/templates/*, src/features/admin/compass/*
- * Depends on: @kite/shared (Compass types, limits, built-in templates), src/core/storage (types only)
- * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
+ * Purpose: The working copy behind the session wizard's "Call plan" step (ADR-0170): what it starts from, how a made
+ *          plan, an edit or a drag changes it, what counts as an edit, and what is saved. Pure functions, no React.
+ * Used by: ./PlanStep.tsx, ./PlanEditor.tsx, ./GoalsEditor.tsx, ./LivePlanEditor.tsx,
+ *          src/features/session-setup/SessionWizard.tsx, src/features/compass/templates/*,
+ *          src/features/admin/compass/*, src/features/review/CompassResultsSection.tsx
+ * Depends on: @kite/shared (Compass types, limits, built-in playbooks), src/core/storage (types only)
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
  *
  * Goals, instructions and document text are the user's content: never logged.
  */
 import {
   builtInTemplate,
+  capGoals,
+  cleanGoals,
   COMPASS_LIMITS,
-  type CompassDraftResponse,
+  defaultCompletedBy,
+  normaliseSetup,
   type CompassGoal,
   type CompassGoalKind,
+  type CompassPlan,
+  type CompassPlanEdits,
+  type CompassPlaybookPart,
   type CompassSetup,
   type CompassTemplate,
   type MeetingType,
@@ -46,19 +53,27 @@ export interface CompassDraft {
   stored: boolean;
   /** The kind of meeting. */
   meetingType: MeetingType;
-  /** The template the goals came from. */
-  templateId?: string;
+  /** The playbook or template the plan starts from. */
+  templateId: string;
   /** Its version. */
-  templateVersion?: number;
+  templateVersion: number;
+  /** "What do you want from this call?". */
+  ask: string;
   /** The meeting goal. */
   goal: string;
-  /** The goals, both kinds. */
+  /** The goals, active and "Nice to have", in order. */
   goals: CompassGoal[];
-  /** "How should Compass help?" */
+  /** The goals as the plan was made (what counts as an edit). */
+  base: CompassGoal[];
+  /** The plan's other parts; undefined until one was made. */
+  plan: CompassPlan | undefined;
+  /** The playbook's live parts. */
+  playbook: CompassPlaybookPart;
+  /** The instructions of a setup from before version 2 ('' for none). */
   instructions: string;
   /** The planned length as typed ('' for none). */
   plannedMinutes: string;
-  /** The Compass documents. */
+  /** The extra Compass documents. */
   documents: CompassDraftDocument[];
 }
 
@@ -67,57 +82,94 @@ export interface CompassDraft {
  *
  * @param type The session's type.
  * @returns 'interview-candidate' for interviews and mocks, 'general' for regular calls.
- * Called from: emptyCompassDraft(); tests
+ * Called from: src/features/session-setup/SessionWizard.tsx; tests
  */
 export function defaultMeetingType(type: SessionType): MeetingType {
   return type === 'regular' ? 'general' : 'interview-candidate';
 }
 
 /**
- * A draft holding a template's contents, switched off.
+ * The parts of a template a draft takes over.
  *
- * @param meetingType The kind of meeting (its built-in template is used).
+ * @param template The playbook or template.
+ * @returns The parts.
+ * Called from: emptyCompassDraft(), withTemplate()
+ */
+function templateParts(template: CompassTemplate) {
+  return {
+    meetingType: template.meetingType,
+    templateId: template.id,
+    templateVersion: template.version,
+    goal: template.goal,
+    goals: template.goals.map((goal) => ({ ...goal })),
+    base: template.goals.map((goal) => ({ ...goal })),
+    plan: undefined,
+    playbook: {
+      mode: template.mode,
+      stages: template.stages,
+      wrapUpCues: template.wrapUpCues,
+      closingGoalIds: template.closingGoalIds,
+    },
+    plannedMinutes: template.plannedMinutes === undefined ? '' : String(template.plannedMinutes),
+  };
+}
+
+/**
+ * A draft holding a playbook, switched off.
+ *
+ * @param meetingType The kind of meeting (its built-in playbook is used until the company's is known).
  * @returns The draft.
- * Called from: src/features/session-setup/draft.ts; tests
+ * Called from: src/features/session-setup/SessionWizard.tsx; tests
  */
 export function emptyCompassDraft(meetingType: MeetingType): CompassDraft {
-  return withTemplate(
-    {
-      enabled: false,
-      switchedByUser: false,
-      stored: false,
-      meetingType,
-      goal: '',
-      goals: [],
-      instructions: '',
-      plannedMinutes: '',
-      documents: [],
-    },
-    builtInTemplate(meetingType),
-  );
+  return {
+    enabled: false,
+    switchedByUser: false,
+    stored: false,
+    ask: '',
+    instructions: '',
+    documents: [],
+    ...templateParts(builtInTemplate(meetingType)),
+  };
 }
 
 /**
  * A draft holding a stored setup and its documents.
  *
- * @param setup     The session's setup.
+ * @param stored    The session's setup (any version).
  * @param documents Its Compass documents.
  * @returns The draft.
  * Called from: src/features/session-setup/SessionWizard.tsx; tests
  */
 export function compassDraftFromSetup(
-  setup: CompassSetup,
+  stored: CompassSetup,
   documents: readonly StoredCompassDocument[],
 ): CompassDraft {
+  const setup = normaliseSetup(stored);
+  const template = builtInTemplate(setup.meetingType);
   return {
     enabled: setup.enabled,
     switchedByUser: true,
     stored: true,
     meetingType: setup.meetingType,
-    ...(setup.templateId ? { templateId: setup.templateId } : {}),
-    ...(setup.templateVersion !== undefined ? { templateVersion: setup.templateVersion } : {}),
+    templateId: setup.templateId ?? template.id,
+    templateVersion: setup.templateVersion ?? template.version,
+    ask: setup.ask ?? '',
     goal: setup.goal,
-    goals: setup.goals.map((goal) => ({ ...goal })),
+    goals: setup.goals.length > 0 ? setup.goals : template.goals,
+    base: setup.goals,
+    plan:
+      setup.plan ??
+      // A setup from before version 2 holds the user's own goals: they are the plan.
+      (setup.goals.length > 0
+        ? {
+            talkingPoints: [],
+            keyTerms: [],
+            confirmed: true,
+            edits: { added: 0, removed: [], changed: [] },
+          }
+        : undefined),
+    playbook: setup.playbook!,
     instructions: setup.instructions ?? '',
     plannedMinutes: setup.plannedMinutes === undefined ? '' : String(setup.plannedMinutes),
     documents: documents.map((document) => ({
@@ -131,151 +183,151 @@ export function compassDraftFromSetup(
 }
 
 /**
- * Copies a template's goal, goals and length into a draft (the user chose it). What "How should Compass help?"
- * and the documents hold stays.
+ * Starts from another playbook or template. Goals the user wrote stay.
  *
  * @param draft    The draft.
  * @param template The template.
- * @returns The new draft.
- * Called from: emptyCompassDraft(), withMeetingType(), MeetingGoalsStep.tsx; tests
+ * @returns The new draft, without a plan.
+ * Called from: ./PlanStep.tsx; tests
  */
 export function withTemplate(draft: CompassDraft, template: CompassTemplate): CompassDraft {
+  const parts = templateParts(template);
+  const own = draft.goals.filter(
+    (goal) => goal.source.kind === 'user' && !template.goals.some((one) => one.id === goal.id),
+  );
   return {
     ...draft,
-    meetingType: template.meetingType,
-    templateId: template.id,
-    templateVersion: template.version,
-    goal: template.goal,
-    goals: template.goals.map((goal) => ({ ...goal })),
-    plannedMinutes:
-      template.plannedMinutes === undefined
-        ? draft.plannedMinutes
-        : String(template.plannedMinutes),
+    ...parts,
+    goals: capGoals([...parts.goals, ...own].map((goal, priority) => ({ ...goal, priority }))),
   };
 }
 
 /**
- * Whether the draft's goals are still the ones its template gave (nothing would be lost by replacing them).
+ * Changes the kind of meeting. Settings' automatic switch applies while the user has not moved it.
  *
  * @param draft    The draft.
- * @param template The template it names, if it is known.
- * @returns True when they are the template's, or there are none.
- * Called from: withMeetingType(), withDraftedGoals(); tests
- */
-export function goalsUntouched(
-  draft: Pick<CompassDraft, 'goals'>,
-  template: CompassTemplate | undefined,
-): boolean {
-  if (draft.goals.length === 0) return true;
-  return template !== undefined && JSON.stringify(draft.goals) === JSON.stringify(template.goals);
-}
-
-/**
- * Changes the kind of meeting. Its built-in template is taken over only when the goals are untouched, so
- * typed goals are never lost by it. Settings' automatic switch applies while the user has not moved it.
- *
- * @param draft     The draft.
- * @param type      The new kind.
- * @param templates Every known template (to tell whether the goals are untouched).
- * @param autoOn    True when Settings turns Compass on for this kind.
+ * @param template The kind's playbook.
+ * @param autoOn   True when Settings turns Compass on for this kind.
  * @returns The new draft.
- * Called from: MeetingGoalsStep.tsx; tests
+ * Called from: ./PlanStep.tsx; tests
  */
 export function withMeetingType(
   draft: CompassDraft,
-  type: MeetingType,
-  templates: readonly CompassTemplate[],
+  template: CompassTemplate,
   autoOn: boolean,
 ): CompassDraft {
-  const current = templates.find((template) => template.id === draft.templateId);
-  const next = goalsUntouched(draft, current)
-    ? withTemplate(draft, builtInTemplate(type))
-    : { ...draft, meetingType: type };
+  const next = withTemplate(draft, template);
   return next.switchedByUser || next.stored ? next : { ...next, enabled: autoOn };
 }
 
 /**
- * One kind's goals, in their order.
+ * Takes over a plan that was made. Goals the user wrote stay, after the plan's.
  *
- * @param goals The goals.
- * @param kind  The kind.
- * @returns That kind's goals, the most important first.
- * Called from: GoalsEditor.tsx, orderedGoals(), moveGoal(); tests
+ * @param draft The draft.
+ * @param setup The made plan.
+ * @returns The new draft, not confirmed.
+ * Called from: ./PlanStep.tsx; tests
  */
-export function goalsOfKind(goals: readonly CompassGoal[], kind: CompassGoalKind): CompassGoal[] {
-  return goals.filter((goal) => goal.kind === kind).sort((a, b) => a.priority - b.priority);
+export function withMadePlan(draft: CompassDraft, setup: CompassSetup): CompassDraft {
+  const own = draft.goals.filter(
+    (goal) => goal.source.kind === 'user' && !setup.goals.some((one) => one.id === goal.id),
+  );
+  return {
+    ...draft,
+    meetingType: setup.meetingType,
+    templateId: setup.templateId ?? draft.templateId,
+    templateVersion: setup.templateVersion ?? draft.templateVersion,
+    goal: setup.goal,
+    goals: capGoals([
+      ...setup.goals,
+      ...own.map((goal, index) => ({ ...goal, priority: setup.goals.length + index })),
+    ]),
+    base: setup.goals,
+    plan: setup.plan,
+    playbook: setup.playbook ?? draft.playbook,
+    plannedMinutes: draft.plannedMinutes || String(setup.plannedMinutes ?? ''),
+  };
 }
 
 /**
- * The goals with their priorities set from their place in each list ('learn' first).
+ * The goals with their places numbered from their order.
  *
- * @param learn The goals to learn, in order.
- * @param say   The points to make, in order.
- * @returns All goals.
+ * @param goals The goals, in order.
+ * @returns The goals.
  * Called from: the goal functions here
  */
-function orderedGoals(learn: readonly CompassGoal[], say: readonly CompassGoal[]): CompassGoal[] {
-  return [learn, say].flatMap((list) => list.map((goal, priority) => ({ ...goal, priority })));
+function numbered(goals: readonly CompassGoal[]): CompassGoal[] {
+  return goals.map((goal, priority) => ({ ...goal, priority }));
 }
 
 /**
- * Replaces one kind's list.
+ * Adds an empty goal of the user's at the end of the active list (in "Nice to have" once ten are active; nothing once
+ * the plan is full).
  *
  * @param goals All goals.
- * @param kind  The kind.
- * @param list  Its new list, in order.
- * @returns All goals.
- * Called from: the goal functions here
- */
-function withList(
-  goals: readonly CompassGoal[],
-  kind: CompassGoalKind,
-  list: readonly CompassGoal[],
-): CompassGoal[] {
-  return kind === 'learn'
-    ? orderedGoals(list, goalsOfKind(goals, 'say'))
-    : orderedGoals(goalsOfKind(goals, 'learn'), list);
-}
-
-/**
- * Adds an empty goal at the end of a list (nothing once the setup is full).
- *
- * @param goals All goals.
- * @param kind  Which list.
+ * @param kind  Its kind.
  * @param id    The new goal's id (tests pass one).
  * @returns All goals.
  * Called from: GoalsEditor.tsx; tests
  */
 export function addGoal(
   goals: readonly CompassGoal[],
-  kind: CompassGoalKind,
+  kind: CompassGoalKind = 'learn',
   id: string = `g-${crypto.randomUUID().slice(0, 8)}`,
 ): CompassGoal[] {
   if (goals.length >= COMPASS_LIMITS.goals) return [...goals];
-  const list = goalsOfKind(goals, kind);
-  return withList(goals, kind, [...list, { id, label: '', kind, priority: list.length }]);
+  const active = goals.filter((goal) => !goal.nice);
+  const nice = goals.filter((goal) => goal.nice);
+  const full = active.length >= COMPASS_LIMITS.activeGoals;
+  const goal: CompassGoal = {
+    id,
+    title: '',
+    kind,
+    doneWhen: '',
+    completedBy: defaultCompletedBy(kind),
+    source: { kind: 'user' },
+    priority: 0,
+    ...(full ? { nice: true } : {}),
+  };
+  return numbered(full ? [...active, ...nice, goal] : [...active, goal, ...nice]);
 }
 
+/** What an edit may change. */
+export type GoalChange = Partial<
+  Pick<
+    CompassGoal,
+    'title' | 'doneWhen' | 'kind' | 'completedBy' | 'questions' | 'notCount' | 'nice'
+  >
+>;
+
 /**
- * Changes a goal's words.
+ * Changes a goal. It is the user's from then on; a changed kind takes its usual side, and a point to make has no
+ * questions.
  *
  * @param goals   All goals.
  * @param id      The goal.
- * @param changes Its new label or description (an empty description removes it).
+ * @param changes What changed.
  * @returns All goals.
  * Called from: GoalsEditor.tsx; tests
  */
 export function editGoal(
   goals: readonly CompassGoal[],
   id: string,
-  changes: Pick<Partial<CompassGoal>, 'label' | 'description'>,
+  changes: GoalChange,
 ): CompassGoal[] {
-  return goals.map((goal) => {
+  const list = goals.map((goal) => {
     if (goal.id !== id) return goal;
-    const next = { ...goal, ...changes };
-    if (next.description === '') delete next.description;
-    return next;
+    const next: CompassGoal = { ...goal, ...changes };
+    if (changes.kind && changes.kind !== goal.kind) {
+      next.completedBy = changes.completedBy ?? defaultCompletedBy(changes.kind);
+      if (changes.kind === 'say') delete next.questions;
+    }
+    if (next.nice === false) delete next.nice;
+    const moved = Object.keys(changes).every((key) => key === 'nice');
+    // Moving it to another list is not a change of its words.
+    return moved ? next : { ...next, source: { kind: 'user' as const } };
   });
+  return 'nice' in changes ? capGoals(list) : list;
 }
 
 /**
@@ -287,8 +339,7 @@ export function editGoal(
  * Called from: GoalsEditor.tsx; tests
  */
 export function removeGoal(goals: readonly CompassGoal[], id: string): CompassGoal[] {
-  const rest = goals.filter((goal) => goal.id !== id);
-  return orderedGoals(goalsOfKind(rest, 'learn'), goalsOfKind(rest, 'say'));
+  return numbered(goals.filter((goal) => goal.id !== id));
 }
 
 /**
@@ -296,60 +347,45 @@ export function removeGoal(goals: readonly CompassGoal[], id: string): CompassGo
  *
  * @param goals All goals.
  * @param id    The goal.
- * @param to    Its new place, from 0 (kept inside the list).
+ * @param to    Its new place in its list, from 0 (kept inside the list).
  * @returns All goals.
  * Called from: GoalsEditor.tsx; tests
  */
 export function moveGoal(goals: readonly CompassGoal[], id: string, to: number): CompassGoal[] {
   const goal = goals.find((candidate) => candidate.id === id);
   if (!goal) return [...goals];
-  const list = goalsOfKind(goals, goal.kind).filter((candidate) => candidate.id !== id);
+  const nice = goal.nice === true;
+  const list = goals.filter((one) => (one.nice === true) === nice && one.id !== id);
   list.splice(Math.max(0, Math.min(to, list.length)), 0, goal);
-  return withList(goals, goal.kind, list);
+  const others = goals.filter((one) => (one.nice === true) !== nice);
+  return numbered(nice ? [...others, ...list] : [...list, ...others]);
 }
 
 /**
- * Takes over "Draft goals for me": the goal sentence when none was typed, and the goals: in place of untouched
- * ones, otherwise added after the user's own (those with a label already there are left out).
+ * What the user changed in a plan: goals added, removed and changed (a new order is no edit).
  *
- * @param draft     The draft.
- * @param reply     The reply.
- * @param templates Every known template.
- * @returns The new draft.
- * Called from: MeetingGoalsStep.tsx; tests
+ * @param base  The goals as the plan was made.
+ * @param goals The goals now.
+ * @returns The edits (ids only).
+ * Called from: compassToSave(), ./LivePlanEditor.tsx; tests
  */
-export function withDraftedGoals(
-  draft: CompassDraft,
-  reply: Pick<CompassDraftResponse, 'goal' | 'goals'>,
-  templates: readonly CompassTemplate[],
-): CompassDraft {
-  const template = templates.find((candidate) => candidate.id === draft.templateId);
-  const untouched = goalsUntouched(draft, template);
-  const own = untouched ? [] : draft.goals;
-  const known = new Set(own.map((goal) => goal.label.trim().toLowerCase()));
-  const ids = new Set(own.map((goal) => goal.id));
-  const fresh = reply.goals.flatMap((goal) => {
-    const label = goal.label.trim().slice(0, COMPASS_LIMITS.label);
-    if (label === '' || known.has(label.toLowerCase())) return [];
-    known.add(label.toLowerCase());
-    // The model's ids may repeat the user's own.
-    const id =
-      ids.has(goal.id) || goal.id === '' ? `g-${crypto.randomUUID().slice(0, 8)}` : goal.id;
-    ids.add(id);
-    return [{ ...goal, id, label }];
-  });
-  const all = [...own, ...fresh].slice(0, COMPASS_LIMITS.goals);
-  const goalTyped = draft.goal.trim() !== '' && draft.goal !== template?.goal;
+export function planEdits(
+  base: readonly CompassGoal[],
+  goals: readonly CompassGoal[],
+): CompassPlanEdits {
+  const before = new Map(base.map((goal) => [goal.id, goal]));
+  const now = new Map(goals.map((goal) => [goal.id, goal]));
+  const words = (goal: CompassGoal) =>
+    JSON.stringify([goal.title, goal.doneWhen, goal.kind, goal.completedBy, goal.questions ?? []]);
   return {
-    ...draft,
-    goal:
-      goalTyped || reply.goal.trim() === ''
-        ? draft.goal
-        : reply.goal.trim().slice(0, COMPASS_LIMITS.goal),
-    goals: orderedGoals(
-      all.filter((goal) => goal.kind === 'learn'),
-      all.filter((goal) => goal.kind === 'say'),
-    ),
+    added: goals.filter((goal) => !before.has(goal.id)).length,
+    removed: base.filter((goal) => !now.has(goal.id)).map((goal) => goal.id),
+    changed: goals
+      .filter((goal) => {
+        const old = before.get(goal.id);
+        return old !== undefined && words(old) !== words(goal);
+      })
+      .map((goal) => goal.id),
   };
 }
 
@@ -358,7 +394,7 @@ export function withDraftedGoals(
  *
  * @param typed What was typed.
  * @returns Whole minutes, or undefined.
- * Called from: compassToSave(), MeetingGoalsStep.tsx; tests
+ * Called from: compassToSave(), the editors; tests
  */
 export function plannedMinutesOf(typed: string): number | undefined {
   if (!/^\d{1,3}$/.test(typed.trim())) return undefined;
@@ -369,24 +405,14 @@ export function plannedMinutesOf(typed: string): number | undefined {
 }
 
 /**
- * The goals worth saving: those with words, cut to the limits, in order.
+ * The goals worth saving: those with words, within the limits, in order.
  *
  * @param goals The goals.
  * @returns The cleaned goals.
- * Called from: compassToSave(), templateFromDraft(), the template editors; tests
+ * Called from: compassToSave(), the editors; tests
  */
-export function cleanGoals(goals: readonly CompassGoal[]): CompassGoal[] {
-  const kept = goals
-    .map((goal) => ({
-      ...goal,
-      label: goal.label.trim().slice(0, COMPASS_LIMITS.label),
-      ...(goal.description
-        ? { description: goal.description.trim().slice(0, COMPASS_LIMITS.description) }
-        : {}),
-    }))
-    .filter((goal) => goal.label !== '')
-    .slice(0, COMPASS_LIMITS.goals);
-  return orderedGoals(goalsOfKind(kept, 'learn'), goalsOfKind(kept, 'say'));
+export function goalsToSave(goals: readonly CompassGoal[]): CompassGoal[] {
+  return cleanGoals(goals);
 }
 
 /** What the wizard saves for Compass, after the session itself. */
@@ -401,7 +427,7 @@ export interface CompassSave {
 
 /**
  * What to save, or null to leave the session without a Compass setup (Compass off on a session that never had
- * one: the session then stays exactly as it was before Compass existed).
+ * one: the session then stays exactly as it was before Compass existed). A plan the user changed counts as confirmed.
  *
  * @param draft The draft.
  * @returns See CompassSave.
@@ -410,15 +436,33 @@ export interface CompassSave {
 export function compassToSave(draft: CompassDraft): CompassSave | null {
   if (!draft.enabled && !draft.stored) return null;
   const minutes = plannedMinutesOf(draft.plannedMinutes);
+  const goals = goalsToSave(draft.goals);
+  const edits = planEdits(draft.base, goals);
+  const changed = edits.added + edits.removed.length + edits.changed.length > 0;
   const instructions = draft.instructions.trim().slice(0, COMPASS_LIMITS.instructions);
+  const ask = draft.ask.trim().slice(0, COMPASS_LIMITS.ask);
+  const plan: CompassPlan | undefined =
+    draft.plan || changed
+      ? {
+          talkingPoints: draft.plan?.talkingPoints ?? [],
+          keyTerms: draft.plan?.keyTerms ?? [],
+          confirmed: draft.plan?.confirmed === true || changed,
+          edits,
+          ...(draft.plan?.draftedAt === undefined ? {} : { draftedAt: draft.plan.draftedAt }),
+        }
+      : undefined;
   return {
     setup: {
       enabled: draft.enabled,
       meetingType: draft.meetingType,
-      ...(draft.templateId ? { templateId: draft.templateId } : {}),
-      ...(draft.templateVersion !== undefined ? { templateVersion: draft.templateVersion } : {}),
+      templateId: draft.templateId,
+      templateVersion: draft.templateVersion,
       goal: draft.goal.trim().slice(0, COMPASS_LIMITS.goal),
-      goals: cleanGoals(draft.goals),
+      // Without a plan the goals are only the playbook's: the plan is made at Connect.
+      goals: plan ? goals : [],
+      ...(ask ? { ask } : {}),
+      ...(plan ? { plan } : {}),
+      playbook: draft.playbook,
       ...(instructions ? { instructions } : {}),
       docIds: [],
       ...(minutes !== undefined ? { plannedMinutes: minutes } : {}),
@@ -437,7 +481,7 @@ export function compassToSave(draft: CompassDraft): CompassSave | null {
  * @param document Its name and text.
  * @param key      Its list key.
  * @returns The new draft, or why it was not added.
- * Called from: MeetingGoalsStep.tsx; tests
+ * Called from: ./PlanStep.tsx; tests
  */
 export function withCompassDocument(
   draft: CompassDraft,
@@ -457,7 +501,7 @@ export function withCompassDocument(
       message: string;
     } {
   if (draft.documents.length >= COMPASS_LIMITS.documents) {
-    return { ok: false, message: `At most ${COMPASS_LIMITS.documents} Compass documents.` };
+    return { ok: false, message: `At most ${COMPASS_LIMITS.documents} extra documents.` };
   }
   if (document.text.length > COMPASS_LIMITS.documentChars) {
     return {
@@ -477,47 +521,45 @@ export function withCompassDocument(
   };
 }
 
-/**
- * The start of each Compass document, for "Draft goals for me" (nothing of the session's own documents is sent).
- *
- * @param documents The draft's Compass documents.
- * @returns At most COMPASS_LIMITS.digest characters.
- * Called from: MeetingGoalsStep.tsx; tests
- */
-export function documentsForDrafting(documents: readonly CompassDraftDocument[]): string {
-  const each = Math.floor(COMPASS_LIMITS.digest / Math.max(1, documents.length)) - 100;
-  return documents
-    .map((document) => `${document.name.slice(0, 80)}:\n${document.text.slice(0, each)}`)
-    .join('\n\n')
-    .slice(0, COMPASS_LIMITS.digest);
-}
-
-/** A personal template's contents, as "Save as my template" stores them. */
+/** A template's contents, as "Save as my template" and the playbook editor store them. */
 export type TemplateContents = Omit<CompassTemplate, 'id' | 'scope' | 'version'>;
 
 /**
- * The draft as a template.
+ * A used plan as a personal template: its goals become the template's own (without what came from one call's documents
+ * or an earlier call).
  *
- * @param draft    The draft.
+ * @param stored   The plan.
  * @param name     The template's name.
- * @param template The template the draft came from, if known (its playbook is kept).
+ * @param template The playbook the plan came from, if known (its text is kept).
  * @returns The contents, or null without a name.
- * Called from: MeetingGoalsStep.tsx; tests
+ * Called from: src/features/review/CompassResultsSection.tsx; tests
  */
-export function templateFromDraft(
-  draft: CompassDraft,
+export function templateFromSetup(
+  stored: CompassSetup,
   name: string,
-  template: CompassTemplate | undefined,
+  template?: CompassTemplate,
 ): TemplateContents | null {
   const clean = name.trim().slice(0, COMPASS_LIMITS.templateName);
   if (clean === '') return null;
-  const minutes = plannedMinutesOf(draft.plannedMinutes);
+  const setup = normaliseSetup(stored);
+  const base = template ?? builtInTemplate(setup.meetingType);
+  const goals = setup.goals.filter(
+    (goal) => goal.source.kind === 'playbook' || goal.source.kind === 'user',
+  );
   return {
     name: clean,
-    meetingType: draft.meetingType,
-    goal: draft.goal.trim().slice(0, COMPASS_LIMITS.goal),
-    goals: cleanGoals(draft.goals),
-    playbook: (template ?? builtInTemplate(draft.meetingType)).playbook,
-    ...(minutes !== undefined ? { plannedMinutes: minutes } : {}),
+    meetingType: setup.meetingType,
+    ...(setup.playbook ?? {
+      mode: base.mode,
+      stages: base.stages,
+      wrapUpCues: base.wrapUpCues,
+      closingGoalIds: base.closingGoalIds,
+    }),
+    goal: base.goal,
+    goals: capGoals(goals),
+    playbook: base.playbook,
+    questionStyle: base.questionStyle,
+    triggers: base.triggers,
+    ...(setup.plannedMinutes === undefined ? {} : { plannedMinutes: setup.plannedMinutes }),
   };
 }

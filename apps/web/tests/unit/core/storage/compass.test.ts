@@ -6,7 +6,7 @@
  * to a session (states never sync). All content is invented.
  */
 import 'fake-indexeddb/auto';
-import { COMPASS_LIMITS, type CompassSetup } from '@kite/shared';
+import { builtInTemplate, COMPASS_LIMITS, type CompassSetup } from '@kite/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   deleteCompassTemplate,
@@ -32,6 +32,7 @@ import {
 import type { StoredCompassResults, StoredCompassState } from '@/core/storage/types';
 import { clearTranscript } from '@/core/storage/utterances';
 import { isSyncedStore, sessionIdOf } from '@/core/sync/mapping';
+import { goal } from '../compass/helpers';
 import { resetDb, sessionInput } from './helpers';
 
 beforeEach(resetDb);
@@ -41,7 +42,7 @@ const SETUP: CompassSetup = {
   enabled: true,
   meetingType: 'sales',
   goal: 'Agree a pilot',
-  goals: [{ id: 'budget', label: 'Budget', kind: 'learn', priority: 0 }],
+  goals: [goal('budget', 'Budget')],
   docIds: [],
   plannedMinutes: 30,
 };
@@ -79,6 +80,24 @@ function state(callId: string, sessionId: string, updatedAt: number): StoredComp
       warning: null,
       summary: '',
       log: [],
+      added: [],
+      demoted: [],
+      say: { pointId: 'p1', evidence: { lineId: 'u1', quote: 'forty thousand' }, shownAt: 1 },
+      people: [
+        {
+          name: 'Sam',
+          update: true,
+          blocker: '',
+          actions: [
+            {
+              text: 'Check',
+              owner: '',
+              due: '',
+              evidence: { lineId: 'u1', quote: 'forty thousand' },
+            },
+          ],
+        },
+      ],
     },
     practice: false,
     updatedAt,
@@ -188,7 +207,8 @@ describe('saveCompassSetup', () => {
 
 describe('personal templates', () => {
   it('saves a new one, raises its version, and deletes it', async () => {
-    const base = { name: 'Mine', meetingType: 'sales', goal: '', goals: [], playbook: '' } as const;
+    const { id: _id, scope: _scope, version: _version, ...parts } = builtInTemplate('sales');
+    const base = { ...parts, name: 'Mine', goal: '', playbook: '' };
     const first = await saveCompassTemplate({ ...base, goals: [], id: '' });
     expect(first).toMatchObject({ scope: 'personal', version: 1 });
     const again = await saveCompassTemplate({ ...base, goals: [], id: first.id, name: 'Mine 2' });
@@ -232,26 +252,25 @@ describe('with the session', () => {
     expect(JSON.stringify(row)).not.toContain('forty thousand');
     expect(row.results.facts[0]?.value).toBe('40k');
     expect(JSON.stringify(await getCompassState('c1'))).not.toContain('forty thousand');
+    expect((await getCompassState('c1'))?.state.people[0]?.actions[0]?.text).toBe('Check');
   });
 });
 
 describe('export and sync', () => {
   it('exports everything and restores it once', async () => {
     const id = await full();
-    await saveCompassTemplate({
-      id: '',
-      name: 'Mine',
-      meetingType: 'general',
-      goal: '',
-      goals: [],
-      playbook: '',
-    });
+    const { scope: _scope, version: _version, ...parts } = builtInTemplate('general');
+    await saveCompassTemplate({ ...parts, id: '', name: 'Mine' });
     const parsed = parseExport(JSON.stringify(await exportData()));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     await resetDb();
     await importData(parsed.file);
-    expect((await getSession(id))?.compass?.goal).toBe('Agree a pilot');
+    expect((await getSession(id))?.compass).toMatchObject({
+      goal: 'Agree a pilot',
+      goals: [{ id: 'budget', title: 'Budget', completedBy: 'them' }],
+    });
+    expect((await listCompassTemplates())[0]).toMatchObject({ mode: 'lead', name: 'Mine' });
     expect(await listCompassDocuments(id)).toHaveLength(2);
     expect((await getCompassResults('c1'))?.results.summary).toBe('Fine');
     expect((await getCompassState('c1'))?.state.run).toBe(1);

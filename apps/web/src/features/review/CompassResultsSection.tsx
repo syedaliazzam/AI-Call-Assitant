@@ -1,27 +1,40 @@
 /**
  * File: apps/web/src/features/review/CompassResultsSection.tsx
  * Purpose: A call's Compass results (ADR-0168): the summary, how each goal ended with the words that showed it,
- *          the information gathered, what is still missing, follow-ups, next steps, and the questions Compass
- *          suggested (shown, used or skipped). A quote is a button that goes to its transcript line.
+ *          the information gathered, what is still missing, follow-ups, next steps, actions, the follow-up draft
+ *          (ADR-0172), "Save as my template" when it is offered (ADR-0170), and the questions Compass suggested
+ *          (shown, used or skipped). A quote is a button that goes to its transcript line.
  * Used by: src/features/review/SessionReview.tsx, src/features/meetings/CallPane.tsx
- * Depends on: src/core/compass/resultsText.ts, src/core/storage/types.ts, src/ui/Badge.tsx
+ * Depends on: src/core/compass/resultsText.ts, src/core/storage (compass, types),
+ *             src/features/compass/setup/draft.ts, src/ui (Badge, Button, Input)
  * Architecture: docs/decisions/ADR-0168-compass-after-call-results.md
  *
  * Call words are shown on screen only; nothing is logged.
  */
 'use client';
 
-import type { CompassGoalStatus, Evidence } from '@kite/shared';
-import type { ReactNode } from 'react';
+import {
+  COMPASS_LIMITS,
+  type CompassFollowUp,
+  type CompassGoalStatus,
+  type Evidence,
+} from '@kite/shared';
+import { useState, type ReactNode } from 'react';
 import {
   compassHeading,
   GOAL_STATUS_LABELS,
   goalLabel,
+  followUpHeading,
+  followUpText,
   lengthText,
   LOG_STATUS_LABELS,
 } from '@/core/compass/resultsText';
+import { saveCompassResults, saveCompassTemplate } from '@/core/storage/compass';
 import type { StoredCompassResults } from '@/core/storage/types';
+import { templateFromSetup } from '@/features/compass/setup/draft';
 import { Badge, type BadgeTone } from '@/ui/Badge';
+import { Button } from '@/ui/Button';
+import { Input } from '@/ui/Input';
 
 /** A goal status's colour. */
 const STATUS_TONES: Readonly<Record<CompassGoalStatus, BadgeTone>> = {
@@ -155,6 +168,122 @@ function BulletPart({
 }
 
 /**
+ * The follow-up draft, with a button that copies it.
+ *
+ * @param props.followUp The follow-up.
+ * @returns The part.
+ * Rendered by: CompassResultsSection
+ */
+function FollowUp({
+  followUp,
+}: {
+  /** The follow-up. */
+  followUp: CompassFollowUp;
+}) {
+  const [copied, setCopied] = useState(false);
+  const text = followUpText(followUp);
+  return (
+    <Part title={followUpHeading(followUp)}>
+      <p className="mt-1 whitespace-pre-wrap rounded-control border border-ui-border p-3">{text}</p>
+      <div className="mt-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            navigator.clipboard.writeText(text).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+    </Part>
+  );
+}
+
+/**
+ * "Save as my template" (ADR-0170), when the plan was used with few edits or the same edit was made again.
+ *
+ * @param props.row The results with the offer.
+ * @returns The offer, or nothing.
+ * Rendered by: CompassResultsSection
+ */
+function TemplateOffer({
+  row,
+}: {
+  /** The results. */
+  row: StoredCompassResults;
+}) {
+  const [name, setName] = useState('');
+  const [state, setState] = useState<'open' | 'saved' | 'closed' | 'failed'>('open');
+  if (!row.offer || !row.setup || state === 'closed') return null;
+  const setup = row.setup;
+  // Answered: the offer does not come back.
+  const answered = () => {
+    const { offer: _offer, setup: _setup, ...rest } = row;
+    return saveCompassResults(rest);
+  };
+  if (state === 'saved') {
+    return <p role="status">Saved to your templates. Choose it in a session’s Call plan step.</p>;
+  }
+  return (
+    <div
+      role="group"
+      aria-label="Save as my template"
+      className="flex flex-wrap items-end gap-2 rounded-control border border-ui-border p-3"
+    >
+      <p className="w-full">
+        {row.offer === 'few-edits'
+          ? 'This plan worked almost as it was. Save it as your template?'
+          : 'You made the same change to this plan before. Save it as your template?'}
+      </p>
+      <div className="min-w-0 flex-1 basis-56">
+        <Input
+          label="Template name"
+          maxLength={COMPASS_LIMITS.templateName}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={name.trim() === ''}
+        onClick={() => {
+          const contents = templateFromSetup(setup, name);
+          if (!contents) return;
+          saveCompassTemplate({ ...contents, id: '' })
+            .then(answered)
+            .then(
+              () => setState('saved'),
+              () => setState('failed'),
+            );
+        }}
+      >
+        Save as my template
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          setState('closed');
+          void answered().catch(() => undefined);
+        }}
+      >
+        No, thanks
+      </Button>
+      {state === 'failed' && (
+        <p role="alert" className="w-full text-ui-danger">
+          The template could not be saved on this computer.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * The Compass results.
  *
  * @param props See CompassResultsSectionProps.
@@ -200,6 +329,7 @@ export function CompassResultsSection({
                     </Badge>
                     <span className="min-w-0 flex-1">
                       {goalLabel(row.goals, score.goalId)}
+                      {score.answer && <span className="font-medium">: {score.answer}</span>}
                       {score.note && <span className="text-ui-muted"> — {score.note}</span>}
                       {quotes(score.evidence)}
                     </span>
@@ -223,6 +353,22 @@ export function CompassResultsSection({
           <BulletPart title="Still missing" items={row.results.missing} />
           <BulletPart title="Follow up on" items={row.results.followUps} />
           <BulletPart title="Next steps" items={row.results.nextSteps} />
+          {(row.results.actions ?? []).length > 0 && (
+            <Part title="Actions">
+              <ul aria-label="Actions" className="mt-1 space-y-2">
+                {(row.results.actions ?? []).map((action, index) => (
+                  <li key={index}>
+                    {action.text}
+                    <span className="text-ui-muted">, {action.owner || 'no owner'}</span>
+                    <span className="text-ui-muted">, {action.due || 'no date'}</span>
+                    {quotes([action.evidence])}
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          {row.results.followUp && <FollowUp followUp={row.results.followUp} />}
+          <TemplateOffer key={row.callId} row={row} />
           {row.log.length > 0 && (
             <Part title="Questions Compass suggested">
               <ul aria-label="Questions Compass suggested" className="mt-1 space-y-1">

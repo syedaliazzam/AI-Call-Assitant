@@ -1,25 +1,31 @@
 /**
- * Tests src/core/compass/loop.ts (ADR-0165) with a fake stream: streamed parts are applied as they arrive, nothing runs
- * while an answer waits, user actions, failures, saving, the digest and brief, and that off means off.
+ * Tests src/core/compass/loop.ts (ADR-0165, ADR-0171) with a fake stream: streamed parts are applied as they arrive,
+ * nothing runs while an answer waits, a next question is always there, asked questions and a changed topic are noticed,
+ * the card stays still while the user speaks, discoveries, talking points, people, a changed plan, the assistant's
+ * answers in practice, user actions, failures, saving, the digest and brief, and that off means off.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CompassLiveRequest, CompassSetup } from '@kite/shared';
+import type { CompassGoal, CompassLiveRequest, CompassSetup } from '@kite/shared';
 import type { CompassRunEnd } from '@/core/compass/client';
 import { ensureCompassDigest } from '@/core/compass/digest';
 import { createCompassLoop, TICK_MS, type CompassLoopDeps } from '@/core/compass/loop';
 import type { Session } from '@/core/storage/types';
 import type { Utterance } from '@/core/transcript/transcript';
+import { brief, goal, setup } from './helpers';
 
-const SETUP: CompassSetup = {
-  enabled: true,
-  meetingType: 'sales',
-  goal: 'Agree on a pilot',
-  goals: [
-    { id: 'budget', label: 'Budget', kind: 'learn', priority: 0 },
-    { id: 'support', label: 'Support hours', kind: 'say', priority: 0 },
-  ],
-  docIds: [],
-};
+const GOALS: CompassGoal[] = [
+  goal('budget', 'Budget', {
+    priority: 0,
+    questions: ['What range have you set aside for this?'],
+  }),
+  goal('timeline', 'Timeline', {
+    priority: 1,
+    questions: ['When would you like this to be running?'],
+  }),
+  goal('support', 'Support hours', { kind: 'say', priority: 2 }),
+];
+
+const SETUP: CompassSetup = setup(GOALS);
 
 /** One streamed run the test controls. */
 interface Run {
@@ -59,6 +65,7 @@ const reply = (over: object = {}) =>
         correction: false,
         evidence: [{ lineId: 'u1', quote: 'about forty thousand' }],
         note: '',
+        answer: '~40k',
       },
     ],
     facts: [
@@ -68,14 +75,18 @@ const reply = (over: object = {}) =>
         evidence: { lineId: 'u1', quote: 'about forty thousand' },
       },
     ],
+    discovered: [],
+    askUsed: null,
     pointsNotMade: ['support'],
     askNext: {
       text: 'Who signs it off?',
-      goalId: 'support',
+      goalId: 'timeline',
       why: 'next',
       confidence: 0.9,
       alternatives: [],
     },
+    say: null,
+    people: [],
     warning: null,
     summary: 'They have forty thousand.',
     silent: false,
@@ -128,19 +139,7 @@ function rig(): Rig {
     voiceNames: () => ({}),
     answers: () => [],
     answerWaiting: () => waiting.value,
-    brief: () =>
-      Promise.resolve({
-        meetingType: 'sales' as const,
-        goal: SETUP.goal,
-        goals: SETUP.goals,
-        instructions: '',
-        company: '',
-        role: '',
-        description: '',
-        themName: '',
-        digest: '',
-        sessionSummary: '',
-      }),
+    brief: (plan) => Promise.resolve(brief(plan.goals)),
     saveTranscript: true,
     stream: (body, onText, signal) =>
       new Promise((resolve) => {
@@ -209,14 +208,24 @@ describe('a run', () => {
     test.runs[0]!.text(text.slice(0, text.indexOf('"facts"')));
     expect(loop.panel()).toMatchObject({ done: 1, status: 'thinking' });
     expect(loop.panel().facts).toEqual([]);
+    // A question is on screen from the first second; the model's own comes once that one could be read.
+    expect(loop.panel().askNext?.text).toBe('What range have you set aside for this?');
     test.runs[0]!.text(text);
-    expect(loop.panel().askNext?.text).toBe('Who signs it off?');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(loop.panel().askNext).toMatchObject({ text: 'Who signs it off?', why: 'next' });
+    expect(loop.panel().goals[0]).toMatchObject({ status: 'achieved', answer: '~40k' });
     test.runs[0]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
     expect(loop.panel().status).toBe('listening');
     expect(loop.state()).toMatchObject({ run: 1, summary: 'They have forty thousand.' });
     expect(test.saved).toHaveBeenCalled();
-    expect(test.notes.at(-1)).toMatchObject({ trigger: 'turn-end', outcome: 'applied', input: 10 });
+    expect(test.notes.at(-1)).toMatchObject({
+      trigger: 'turn-end',
+      outcome: 'applied',
+      input: 10,
+      them: 1,
+      assistant: 0,
+    });
     expect(JSON.stringify(test.notes)).not.toContain('forty');
     loop.stop();
   });
@@ -285,7 +294,7 @@ describe('a run', () => {
     expect(loop.panel().status).toBe('disabled');
     test.lines.push(line('u2', 'a lot more words from them that would normally start another run'));
     test.changed();
-    loop.refresh();
+    loop.tick('budget');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(test.runs).toHaveLength(1);
     loop.stop();
@@ -307,24 +316,79 @@ describe('a run', () => {
 });
 
 describe('user actions', () => {
-  it('Used, Skip and Undo change the state, save it and start a run', async () => {
+  it('Skip, tick and untick change the state, save it and start a run; the card is never empty', async () => {
+    const test = rig();
+    const loop = await startedLoop(test);
+    await vi.advanceTimersByTimeAsync(10_000);
+    test.runs[0]!.text(reply());
+    test.runs[0]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop.panel().askNext?.text).toBe('Who signs it off?');
+    loop.skip();
+    // The next best is there at once: another goal.
+    expect(loop.panel().askNext?.text).toBe('Bring up: Support hours');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.runs[1]!.body).toMatchObject({ trigger: 'user-action' });
+    expect(test.runs[1]!.body.state.skipped).toEqual([
+      { text: 'Who signs it off?', goalId: 'timeline' },
+    ]);
+    // The same question, again: it stays away, and what is on screen stays.
+    await vi.advanceTimersByTimeAsync(10_000);
+    test.runs[1]!.text(reply({ goals: [], facts: [] }));
+    test.runs[1]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.notes.at(-1)!.drops).toContain('ask-skipped');
+    expect(loop.panel().askNext?.text).toBe('Bring up: Support hours');
+    loop.untick('budget');
+    expect(loop.panel().done).toBe(0);
+    loop.tick('budget');
+    expect(loop.panel().done).toBe(1);
+    expect(loop.signals()).toEqual(
+      expect.arrayContaining([
+        { goal: 'timeline', kind: 'skip', count: 1 },
+        { goal: 'budget', kind: 'untick', count: 1 },
+        { goal: 'budget', kind: 'tick', count: 1 },
+      ]),
+    );
+    loop.stop();
+  });
+
+  it('an untick is not undone by the next run for two minutes', async () => {
     const test = rig();
     const loop = await startedLoop(test);
     test.runs[0]!.text(reply());
     test.runs[0]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
-    loop.skip();
-    expect(loop.panel().askNext).toBeNull();
+    loop.untick('budget');
     await vi.advanceTimersByTimeAsync(0);
-    expect(test.runs[1]!.body).toMatchObject({ trigger: 'user-action' });
-    expect(test.runs[1]!.body.state.skipped).toEqual(['Who signs it off?']);
-    // The same question, again: it stays away.
-    test.runs[1]!.text(reply({ goals: [], facts: [] }));
+    test.runs[1]!.text(reply());
     test.runs[1]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
-    expect(loop.panel().askNext).toBeNull();
-    loop.undo('budget');
-    expect(loop.panel().done).toBe(0);
+    expect(loop.panel().goals[0]!.status).toBe('missing');
+    loop.stop();
+  });
+
+  it('Other shows another of its questions, and keeps the first one among them', async () => {
+    const test = rig();
+    const loop = await startedLoop(test);
+    await vi.advanceTimersByTimeAsync(10_000);
+    test.runs[0]!.text(
+      reply({
+        goals: [],
+        askNext: {
+          text: 'Who signs it off?',
+          goalId: 'budget',
+          why: 'x',
+          confidence: 0.9,
+          alternatives: [{ text: 'When do you need it?', goalId: 'timeline', why: 'y' }],
+        },
+      }),
+    );
+    loop.choose('When do you need it?');
+    expect(loop.panel().askNext).toMatchObject({
+      text: 'When do you need it?',
+      alternatives: [{ text: 'Who signs it off?' }],
+    });
     loop.stop();
   });
 
@@ -354,6 +418,7 @@ describe('user actions', () => {
       run: 4,
       goals: [
         { id: 'budget', status: 'partial' as const, evidence: [{ lineId: 'u9', quote: 'some' }] },
+        { id: 'timeline', status: 'missing' as const, evidence: [] },
         { id: 'support', status: 'achieved' as const, evidence: [{ lineId: 'u8', quote: 'nine' }] },
       ],
       summary: 'Earlier.',
@@ -364,7 +429,11 @@ describe('user actions', () => {
     loop.offer(previous);
     expect(loop.panel().canContinue).toBe(true);
     loop.answerOffer(true);
-    expect(loop.state().goals.map((goal) => goal.status)).toEqual(['achieved', 'achieved']);
+    expect(loop.state().goals.map((one) => one.status)).toEqual([
+      'achieved',
+      'missing',
+      'achieved',
+    ]);
     expect(loop.panel().canContinue).toBe(false);
     loop.stop();
   });
@@ -377,6 +446,308 @@ describe('user actions', () => {
     test.runs[0]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
     expect(JSON.stringify(test.saved.mock.calls)).not.toContain('about forty thousand');
+    loop.stop();
+  });
+});
+
+/**
+ * A finished line of the user's, said just now.
+ *
+ * @param id   Its id.
+ * @param text The words.
+ * @returns The line.
+ */
+const mine = (id: string, text: string): Utterance => ({
+  ...line(id, text),
+  speaker: 'you',
+  tStart: Date.now(),
+  tEnd: Date.now(),
+});
+
+describe('without any button', () => {
+  it('there is a next question before anything is said, with a why line', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    expect(loop.panel().askNext).toMatchObject({
+      text: 'What range have you set aside for this?',
+      why: 'Opening: budget is still missing',
+    });
+    expect(loop.panel().missing).toEqual(['Budget', 'Timeline', 'Support hours']);
+    loop.stop();
+  });
+
+  it('marks the question used when the user asks it in other words, and moves on', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    expect(loop.panel().askNext).not.toBeNull();
+    test.lines.push(mine('y1', 'So roughly what range did you set aside for the project?'));
+    test.changed();
+    // Not while they speak: the card stays as it is.
+    await vi.advanceTimersByTimeAsync(TICK_MS * 2);
+    expect(loop.panel().askNext?.text).toBe('What range have you set aside for this?');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(loop.state().log).toContainEqual(
+      expect.objectContaining({ goalId: 'budget', status: 'used' }),
+    );
+    expect(loop.panel().askNext?.text).toBe('When would you like this to be running?');
+    expect(loop.signals()).toContainEqual({ goal: 'budget', kind: 'used', count: 1 });
+    loop.stop();
+  });
+
+  it('also takes the model’s word for it, when it quotes the user’s own line', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    test.lines.push(
+      mine('y1', 'And I guess somebody has looked at the money side of all this already then'),
+    );
+    test.changed();
+    await vi.advanceTimersByTimeAsync(4_000);
+    const run = test.runs.at(-1)!;
+    run.text(
+      reply({
+        goals: [],
+        facts: [],
+        askUsed: { lineId: 'y1', quote: 'the money side of all this' },
+        askNext: null,
+      }),
+    );
+    run.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop.state().log).toContainEqual(
+      expect.objectContaining({ goalId: 'budget', status: 'used' }),
+    );
+    expect(loop.panel().askNext?.text).toBe('When would you like this to be running?');
+    loop.stop();
+  });
+
+  it('moves on after two turns about something else, and may come back later', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    test.lines.push(line('t1', 'Our warehouse in the north has had a lot of trouble lately'));
+    test.lines[0]!.tStart = Date.now();
+    test.lines[0]!.tEnd = Date.now();
+    test.lines.push(mine('y1', 'I see, that sounds hard for everybody there'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(loop.panel().askNext?.text).toBe('What range have you set aside for this?');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(loop.panel().askNext?.text).toBe('When would you like this to be running?');
+    expect(loop.state().log.find((entry) => entry.goalId === 'budget')!.status).toBe('shown');
+    expect(test.notes).toContainEqual({ ask: 'rotated' });
+    loop.stop();
+  });
+
+  it.each(['sales', 'finance', 'daily-sync', 'interview-candidate'] as const)(
+    'keeps the card still while the user speaks (%s)',
+    async (meetingType) => {
+      const test = rig();
+      test.deps.setup = setup(GOALS, { meetingType });
+      const loop = await startedLoop(test);
+      test.lines.push({
+        ...mine('y1', 'Let me tell you a little about how we work with teams'),
+        final: false,
+      });
+      test.changed();
+      await vi.advanceTimersByTimeAsync(TICK_MS);
+      const before = loop.panel();
+      test.runs[0]!.text(reply());
+      expect(loop.panel()).toBe(before);
+      // The state went on underneath, and shows once they have stopped.
+      expect(loop.state().goals[0]!.status).toBe('achieved');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(loop.panel().done).toBe(1);
+      loop.stop();
+    },
+  );
+
+  it('a goal they raise is added as new, and a talking point is shown once for what they said', async () => {
+    const test = rig();
+    test.deps.setup = setup(GOALS, {
+      plan: {
+        talkingPoints: [
+          {
+            id: 'p1',
+            kind: 'point',
+            text: 'Support is included for six weeks.',
+            when: 'they ask about help',
+            file: 'offer.txt',
+            quote: 'support included',
+          },
+        ],
+        keyTerms: [],
+        confirmed: true,
+        edits: { added: 0, removed: [], changed: [] },
+      },
+    });
+    const loop = await startedLoop(test);
+    test.runs[0]!.text(
+      reply({
+        discovered: [
+          {
+            title: 'New year start',
+            doneWhen: 'They say what the new year changes for them.',
+            question: 'What changes in the new year?',
+            evidence: { lineId: 'u1', quote: 'in the new year' },
+          },
+        ],
+        say: { pointId: 'p1', evidence: { lineId: 'u1', quote: 'for this project' } },
+      }),
+    );
+    test.runs[0]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop.panel().goals.find((one) => one.isNew)?.title).toBe('New year start');
+    expect(loop.panel().say).toEqual({
+      kind: 'point',
+      text: 'Support is included for six weeks.',
+      file: 'offer.txt',
+    });
+    // Once the user says it, it goes.
+    test.lines.push(mine('y1', 'And support is included for six weeks in that'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(loop.panel().say).toBeNull();
+    loop.stop();
+  });
+
+  it('a wrap-up cue gives the heads-up line and the closing goals first, but not in the first minutes', async () => {
+    const test = rig();
+    test.deps.setup = setup(GOALS, {
+      plannedMinutes: 30,
+      playbook: { ...SETUP.playbook!, closingGoalIds: ['timeline'] },
+    });
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    test.lines.push(line('t1', 'Hi there, thanks for your time today'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(loop.panel().warning).toBeNull();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    test.lines.push(line('t2', 'Okay, so let’s wrap up, anything else from your side?'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(loop.panel().warning).toEqual({
+      kind: 'wrap-up',
+      text: 'They are wrapping up. Still open: Budget, Timeline and 1 more',
+    });
+    expect(loop.panel().stage).toBe('Closing');
+    loop.skip();
+    expect(loop.panel().askNext?.goalId).toBe('timeline');
+    loop.stop();
+  });
+
+  it('keeps the people of a tracked meeting, and asks for a missing owner', async () => {
+    const test = rig();
+    test.deps.setup = setup(GOALS, { meetingType: 'daily-sync' });
+    const loop = await startedLoop(test);
+    const evidence = { lineId: 'u1', quote: 'for this project' };
+    test.runs[0]!.text(
+      reply({
+        goals: [],
+        facts: [],
+        askNext: null,
+        people: [
+          {
+            name: 'Sam',
+            update: true,
+            blocker: '',
+            evidence,
+            actions: [{ text: 'Fix the login test', owner: '', due: '', evidence }],
+          },
+        ],
+      }),
+    );
+    test.runs[0]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop.panel().people).toEqual([
+      {
+        name: 'Sam',
+        update: true,
+        blocker: '',
+        actions: [{ text: 'Fix the login test', owner: '', due: '' }],
+      },
+    ]);
+    loop.skip();
+    expect(loop.panel().askNext).toMatchObject({
+      text: 'Who takes "Fix the login test"?',
+      why: 'This action has no owner',
+    });
+    loop.stop();
+  });
+});
+
+describe('practice (nobody but the user is heard)', () => {
+  it('reads the assistant’s answers as the other side, also when nothing new is said, and counts them', async () => {
+    const test = rig();
+    const answers: { id: string; text: string; at: number }[] = [];
+    test.deps.answers = () => answers;
+    const loop = createCompassLoop(test.deps);
+    test.lines.push(mine('y1', 'Hello, what have you got in mind for this year then?'));
+    loop.start();
+    await vi.advanceTimersByTimeAsync(4_000);
+    const before = test.runs.length;
+    answers.push({
+      id: 'a1',
+      text: '**We have about forty thousand set aside** for this project in the new year, I think.',
+      at: Date.now(),
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    const run = test.runs.slice(before).find((one) => one.body.lines.some((l) => l.id === 'a:a1'))!;
+    expect(run.body.practice).toBe(true);
+    expect(run.body.lines.find((one) => one.id === 'a:a1')).toMatchObject({
+      speaker: 'them',
+      who: 'Assistant',
+      text: 'We have about forty thousand set aside for this project in the new year, I think.',
+    });
+    run.text(
+      reply({
+        goals: [
+          {
+            id: 'budget',
+            status: 'achieved',
+            correction: false,
+            evidence: [{ lineId: 'a:a1', quote: 'about forty thousand set aside' }],
+            note: '',
+            answer: '~40k',
+          },
+        ],
+        facts: [],
+      }),
+    );
+    run.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loop.panel()).toMatchObject({ done: 1, practice: true });
+    expect(test.notes.at(-1)).toMatchObject({ assistant: 1, them: 0 });
+    loop.stop();
+  });
+});
+
+describe('the plan', () => {
+  it('is replaced while the call runs, keeping what was learned, with a new brief', async () => {
+    const test = rig();
+    const briefs: CompassSetup[] = [];
+    test.deps.brief = (plan) => {
+      briefs.push(plan);
+      return Promise.resolve(brief(plan.goals));
+    };
+    const loop = await startedLoop(test);
+    test.runs[0]!.text(reply());
+    test.runs[0]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    loop.planNotice('drafting');
+    expect(loop.panel().plan).toBe('drafting');
+    const next = setup([GOALS[0]!, goal('decision', 'Decision maker', { priority: 1 })]);
+    loop.setPlan(next, 'ready');
+    expect(loop.panel()).toMatchObject({ plan: 'ready', done: 1, total: 2 });
+    expect(briefs.at(-1)).toBe(next);
+    // "Plan ready" goes by itself.
+    await vi.advanceTimersByTimeAsync(2 * 60_000 + 1_000);
+    expect(loop.panel().plan).toBeNull();
     loop.stop();
   });
 });

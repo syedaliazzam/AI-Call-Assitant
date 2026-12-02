@@ -16,10 +16,14 @@
 import {
   ANSWER_MODELS,
   ANSWER_TYPES,
-  MEETING_TYPES,
+  cleanGoals,
+  meetingTypeOf,
   normaliseKeyTerms,
+  normaliseSetup,
   type AnswerModel,
   type AnswerType,
+  type CompassGoal,
+  type CompassSetup,
 } from '@kite/shared';
 import { z } from 'zod';
 import { getDb } from './db';
@@ -118,28 +122,43 @@ const sessionType = z
   .enum(['interview', 'regular', 'mock', 'sales', 'support', 'internal'])
   .transform(currentSessionType);
 
-/** A Compass goal (ADR-0164). */
-const GoalSchema = z.object({
-  id: z.string().min(1),
-  label: z.string(),
-  kind: z.enum(['learn', 'say']),
-  description: z.string().optional(),
-  signals: z.array(z.string()).optional(),
-  priority: z.number(),
+/** Compass goals of any version (ADR-0164, ADR-0169): read in today's format. */
+const GoalsSchema = z
+  .array(z.looseObject({ id: z.string().min(1) }))
+  .transform((goals): CompassGoal[] => cleanGoals(goals));
+
+/** A kind of meeting of any version. */
+const MeetingTypeSchema = z.string().transform(meetingTypeOf);
+
+/** A Compass plan (ADR-0170): checked on what the pages read, the rest kept whole. */
+const CompassPlanSchema = z.looseObject({
+  talkingPoints: z.array(z.looseObject({ id: z.string(), text: z.string() })),
+  keyTerms: z.array(z.string()),
+  confirmed: z.boolean(),
+  edits: z.looseObject({
+    added: z.number(),
+    removed: z.array(z.string()),
+    changed: z.array(z.string()),
+  }),
 });
 
-/** A session's Compass setup (ADR-0164). */
-const CompassSetupSchema = z.object({
-  enabled: z.boolean(),
-  meetingType: z.enum(MEETING_TYPES),
-  templateId: z.string().optional(),
-  templateVersion: z.number().optional(),
-  goal: z.string(),
-  goals: z.array(GoalSchema),
-  instructions: z.string().optional(),
-  docIds: z.array(z.string()),
-  plannedMinutes: z.number().optional(),
-});
+/** A session's Compass setup (ADR-0164, ADR-0170). */
+const CompassSetupSchema = z
+  .object({
+    enabled: z.boolean(),
+    meetingType: MeetingTypeSchema,
+    templateId: z.string().optional(),
+    templateVersion: z.number().optional(),
+    goal: z.string(),
+    goals: GoalsSchema,
+    ask: z.string().optional(),
+    plan: CompassPlanSchema.optional(),
+    playbook: z.looseObject({}).optional(),
+    instructions: z.string().optional(),
+    docIds: z.array(z.string()),
+    plannedMinutes: z.number().optional(),
+  })
+  .transform((setup) => normaliseSetup(setup as unknown as CompassSetup));
 
 /** Validation for each record type (matching core/storage/types.ts). */
 const SessionSchema = z.object({
@@ -312,7 +331,7 @@ const CompassDocumentSchema = z.object({
 const CompassResultsSchema = z.object({
   callId: z.string().min(1),
   sessionId: z.string().min(1),
-  goals: z.array(GoalSchema),
+  goals: GoalsSchema,
   results: z.looseObject({
     scorecard: z.array(z.looseObject({ goalId: z.string() })),
     facts: z.array(z.looseObject({ key: z.string(), value: z.string() })),
@@ -325,6 +344,8 @@ const CompassResultsSchema = z.object({
   log: z.array(z.looseObject({ text: z.string(), goalId: z.string() })),
   minutesUsed: z.number(),
   plannedMinutes: z.number().optional(),
+  offer: z.enum(['few-edits', 'same-edit']).optional(),
+  setup: CompassSetupSchema.optional(),
   createdAt: z.number(),
 });
 
@@ -333,19 +354,20 @@ const CompassStateSchema = z.object({
   callId: z.string().min(1),
   sessionId: z.string().min(1),
   state: z.looseObject({ callId: z.string() }),
+  setup: CompassSetupSchema.optional(),
   practice: z.boolean(),
   updatedAt: z.number(),
 });
 
 /** A personal Compass template (ADR-0164). */
-const CompassTemplateSchema = z.object({
+const CompassTemplateSchema = z.looseObject({
   id: z.string().min(1),
   scope: z.literal('personal'),
   version: z.number(),
   name: z.string(),
-  meetingType: z.enum(MEETING_TYPES),
+  meetingType: MeetingTypeSchema,
   goal: z.string(),
-  goals: z.array(GoalSchema),
+  goals: GoalsSchema,
   playbook: z.string(),
   plannedMinutes: z.number().optional(),
   updatedAt: z.number(),

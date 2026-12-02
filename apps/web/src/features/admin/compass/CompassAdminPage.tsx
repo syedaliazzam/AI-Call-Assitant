@@ -1,16 +1,18 @@
 /**
  * File: apps/web/src/features/admin/compass/CompassAdminPage.tsx
  * Purpose: Admin → Compass (ADR-0167): whether Compass is on and for whom (read only: set in Vercel), the company's
- *          instructions (versions), its templates, and Compass use per day and account. Read only, with a notice,
- *          until migration 0012 has run.
+ *          instructions (versions), its playbooks and templates, the learning signals, and Compass use per day and
+ *          account. Read only, with a notice, until migration 0012 has run.
  * Used by: app/(app)/admin/compass/page.tsx
- * Depends on: ./CompanyInstructions.tsx, ./CompanyTemplates.tsx, ./CompassUsageTable.tsx, ./types.ts
+ * Depends on: ./CompanyInstructions.tsx, ./CompanyTemplates.tsx, ./CompassSignalsTable.tsx,
+ *             ./CompassUsageTable.tsx, ./types.ts
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
  */
 'use client';
 
 import { CompanyInstructions } from './CompanyInstructions';
 import { CompanyTemplates } from './CompanyTemplates';
+import { CompassSignalsTable } from './CompassSignalsTable';
 import { CompassUsageTable } from './CompassUsageTable';
 import type { CompassAdminActions, CompassAdminData, CompassStatusView } from './types';
 
@@ -99,6 +101,7 @@ export function CompassAdminPage({
         onSave={actions.saveTemplate}
         onArchive={actions.archiveTemplate}
       />
+      <CompassSignalsTable rows={data.signals} templates={data.templates} />
       <CompassUsageTable rows={data.usage} unpriced={status.unpriced} />
     </div>
   );

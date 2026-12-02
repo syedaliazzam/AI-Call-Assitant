@@ -1,51 +1,74 @@
 /**
  * File: apps/web/src/core/compass/loop.ts
- * Purpose: Compass's live loop for one call (ADR-0165), without React: watches the transcript (read only), asks the
- *          trigger engine when to run, streams a run, applies each part as soon as it has arrived and passed its
- *          checks, carries out the user's actions, and saves the state. It never touches the answers: it does not
- *          run while one is waiting for its first word, and nothing it does can stop the call.
+ * Purpose: Compass's live loop for one call (ADR-0165, ADR-0171), without React: watches the transcript (read only),
+ *          asks the trigger engine when to run, streams a run, applies each part as soon as it has arrived and passed
+ *          its checks, keeps a next question on screen, notices when the user asked it or the talk moved on, keeps
+ *          the card still while the user speaks, carries out the user's actions, and saves the state. It never touches
+ *          the answers: it does not run while one is waiting for its first word, and nothing it does can stop the call.
  * Used by: src/features/live/useCompass.ts
- * Depends on: ./{lines,trigger,calm,validate,state,panel,brief,snapshot,client}.ts, src/core/transcript/transcript.ts
- * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md
+ * Depends on: ./{lines,trigger,calm,validate,state,ask,stages,similar,panel,brief,snapshot,signals,client}.ts,
+ *             src/core/transcript/transcript.ts
+ * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md, ADR-0171
  *
  * The call log gets triggers, times, token counts and outcomes, never text.
  */
-import type {
-  CompassAskNextReply,
-  CompassBrief,
-  CompassLiveRequest,
-  CompassSetup,
-  CompassState,
-  CompassTrigger,
+import {
+  activeGoals,
+  type CompassAskNextReply,
+  type CompassAskOption,
+  type CompassBrief,
+  type CompassGoal,
+  type CompassLiveRequest,
+  type CompassSetup,
+  type CompassSignal,
+  type CompassState,
+  type CompassTrigger,
 } from '@kite/shared';
 import type { StoredCompassState } from '../storage/types';
 import type { Transcript } from '../transcript/transcript';
+import { nextQuestion, OFF_TOPIC_TURNS, offTopicTurns, whyLine } from './ask';
 import { stateBrief } from './brief';
-import { calmState, type CalmState } from './calm';
+import { calmState, isUserSpeaking, type CalmState } from './calm';
 import type { streamCompassLive } from './client';
 import {
   isPractice,
   lastTurns,
   newLines,
   recheckWindow,
+  SETTLE_ON_DEVICE_MS,
   settledLines,
   wireLine,
   type AssistantAnswer,
   type SettledLine,
 } from './lines';
-import { compassPanel, type CompassPanel, type CompassStatus } from './panel';
-import { compassSnapshot } from './snapshot';
 import {
+  compassPanel,
+  type CompassPanel,
+  type CompassPlanNotice,
+  type CompassStatus,
+} from './panel';
+import { callSignals, type SignalCounts } from './signals';
+import { asksSame } from './similar';
+import { compassSnapshot } from './snapshot';
+import { isWrapUp, nearEnd, stageNow, WRAP_UP_MS } from './stages';
+import {
+  addDiscovery,
   applyFacts,
   applyGoalChanges,
+  applyPeople,
   ASK_MIN_SHOWN_MS,
+  callGoals,
   clearAnsweredAsk,
   continueCompassState,
   emptyCompassState,
   markAsk,
+  rotateAsk,
   savableState,
   showAsk,
-  undoGoal,
+  showSay,
+  tickGoal,
+  untickGoal,
+  withPlanGoals,
 } from './state';
 import {
   emptyTrigger,
@@ -57,11 +80,17 @@ import {
   type TriggerState,
 } from './trigger';
 import {
+  askDropReason,
   checkAskNext,
+  checkAskUsed,
+  checkDiscovery,
+  checkPeople,
   checkPoints,
+  checkSay,
   checkWarning,
   readLiveReply,
   sentLines,
+  type AskContext,
   type DropCounts,
 } from './validate';
 
@@ -71,13 +100,25 @@ export const TICK_MS = 500;
 /** The brief waits for the documents' digest at most this long, ms. */
 export const BRIEF_WAIT_MS = 20_000;
 
+/** A talking point stays on screen this long, ms. */
+export const SAY_SHOWN_MS = 90_000;
+
+/** The same talking point may come back after this long, ms. */
+export const SAY_AGAIN_MS = 4 * 60_000;
+
+/** "Plan ready" goes by itself after this long, ms. */
+export const PLAN_NOTICE_MS = 2 * 60_000;
+
+/** Wrap-up cues do not count in the first minutes ("thanks for your time today" opens calls too). */
+const CUES_FROM_MINUTE = 3;
+
 /** What the loop needs. */
 export interface CompassLoopDeps {
   /** The call. */
   callId: string;
   /** The session. */
   sessionId: string;
-  /** The session's setup. */
+  /** The plan the call starts with. */
   setup: CompassSetup;
   /** When the call connected (Unix ms). */
   startedAt: number;
@@ -91,8 +132,11 @@ export interface CompassLoopDeps {
   answers: () => readonly AssistantAnswer[];
   /** True while an answer request waits for its first word. */
   answerWaiting: () => boolean;
-  /** Builds the brief (may wait for the digest); asked once. */
-  brief: () => Promise<CompassBrief>;
+  /**
+   * Builds the brief (may wait for the digest); asked once per plan.
+   * @param setup The plan in force.
+   */
+  brief: (setup: CompassSetup) => Promise<CompassBrief>;
   /** Whether the session saves its transcript (quotes are kept only then). */
   saveTranscript: boolean;
   /** Streams a run. */
@@ -116,31 +160,52 @@ export interface CompassLoop {
   start(): void;
   /** Stops for good (the call ended). */
   stop(): void;
-  /** What the card shows now. */
+  /** What the card shows now (kept still while the user speaks). */
   panel(): CompassPanel;
   /** The plain-text snapshot for a question to the assistant ('' while off). */
   snapshot(): string;
   /** The state (tests). */
   state(): CompassState;
+  /** The plan in force. */
+  setup(): CompassSetup;
   /**
-   * The question on screen was asked.
-   * @param text The wording, when it was an alternative.
+   * What happened to the goals and suggestions, for the learning signals.
+   * @param edited Whether the plan's edits count.
    */
-  used(text?: string): void;
+  signals(edited?: boolean): CompassSignal[];
   /** The question on screen is skipped for the rest of the call. */
   skip(): void;
   /**
-   * Resets a goal.
+   * Shows another of the question's alternatives.
+   * @param text The alternative.
+   */
+  choose(text: string): void;
+  /**
+   * Ticks a goal by hand.
    * @param id The goal.
    */
-  undo(id: string): void;
-  /** Looks again now. */
-  refresh(): void;
+  tick(id: string): void;
+  /**
+   * Unticks a goal by hand (and locks it for two minutes).
+   * @param id The goal.
+   */
+  untick(id: string): void;
   /**
    * Turns Compass on or off for this call.
    * @param on True to turn it on.
    */
   setOn(on: boolean): void;
+  /**
+   * Puts another plan in force (drafted in the first seconds, or edited).
+   * @param setup  The plan.
+   * @param notice What to say about it.
+   */
+  setPlan(setup: CompassSetup, notice: CompassPlanNotice): void;
+  /**
+   * Says where the plan stands ("drafting", nothing).
+   * @param notice What to say.
+   */
+  planNotice(notice: CompassPlanNotice): void;
   /**
    * Offers to carry on from the session's last call.
    * @param previous That call's state.
@@ -151,7 +216,7 @@ export interface CompassLoop {
    * @param accept True to carry on.
    */
   answerOffer(accept: boolean): void;
-  /** The transcript hotkey was pressed (the overlay switches its left tab). */
+  /** The transcript hotkey was pressed (the overlay shows or hides its left side). */
   switchTab(): void;
 }
 
@@ -164,33 +229,70 @@ export interface CompassLoop {
  */
 export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
   const now = deps.now ?? (() => Date.now());
-  const { setup } = deps;
+  let setup = deps.setup;
   let state = emptyCompassState(deps.callId, setup.goals);
   let trigger: TriggerState = emptyTrigger();
   let on = true;
   let disabled = false;
   let stopped = false;
   let brief: CompassBrief | null = null;
+  let briefFor: CompassSetup | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let abort: AbortController | null = null;
   /** The transcript changed since the last look. */
   let dirty = true;
   /** What was sent, by line id. */
   const sent = new Map<string, string>();
+  /** The user's lines already compared with the question on screen. */
+  const compared = new Set<string>();
+  /** Lines already looked at for a wrap-up cue. */
+  const cued = new Set<string>();
+  /** When each talking point was last shown. */
+  const said = new Map<string, number>();
   /** A question waiting for the one on screen to have been shown long enough. */
   let waitingAsk: CompassAskNextReply | null = null;
   let offered: CompassState | null = null;
   let switchCount = 0;
-  let minutesShown = 0;
+  let answersSeen = 0;
+  let wrapUpAt: number | null = null;
+  let notice: CompassPlanNotice = null;
+  let noticeAt = 0;
   let calm: CalmState = { calm: false, answering: false, hold: false, closing: false };
   let practice = true;
+  /** The card as last built, and whether a user action since then must show at once. */
+  let shown: CompassPanel | null = null;
+  let mustShow = true;
+  let wasSpeaking = false;
+  const counts: SignalCounts = new Map();
 
   const minutesUsed = () => Math.max(0, Math.floor((now() - deps.startedAt) / 60_000));
+  const goals = (): CompassGoal[] => callGoals(setup.goals, state);
+  const goalOf = (id: string) => goals().find((goal) => goal.id === id);
+  const wrappingUp = () => wrapUpAt !== null && now() - wrapUpAt < WRAP_UP_MS;
+  const stage = () =>
+    stageNow(setup.playbook?.stages ?? [], minutesUsed(), setup.plannedMinutes, wrappingUp());
+  const closing = () =>
+    wrappingUp() ||
+    calm.closing ||
+    stage()?.id === 'closing' ||
+    nearEnd(minutesUsed(), setup.plannedMinutes);
+  const speaking = () => isUserSpeaking(deps.transcript.lines(), now());
+
+  /**
+   * Counts something for the learning signals.
+   *
+   * @param goalId The goal.
+   * @param kind   What happened.
+   */
+  const count = (goalId: string, kind: CompassSignal['kind']) => {
+    const key = `${goalId}|${kind}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  };
 
   /** Looks at calm mode again. */
   const lookCalm = () => {
     calm = calmState({
-      meetingType: setup.meetingType,
+      mode: setup.playbook?.mode ?? 'lead',
       lines: deps.transcript.lines(),
       now: now(),
       startedAt: deps.startedAt,
@@ -207,6 +309,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         callId: deps.callId,
         sessionId: deps.sessionId,
         state: savableState(state, deps.saveTranscript),
+        setup,
         practice,
         updatedAt: now(),
       })
@@ -240,10 +343,44 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
   const endedTurn = (lines: readonly SettledLine[]): string => {
     const last = lines.at(-1);
     if (!last) return '';
-    const speaking = deps.transcript
+    const still = deps.transcript
       .lines()
       .some((line) => !line.final && line.speaker === last.speaker && line.text.trim() !== '');
-    return speaking ? '' : `${last.id}:${last.text.length}`;
+    return still ? '' : `${last.id}:${last.text.length}`;
+  };
+
+  /**
+   * Whether calm mode keeps a new question back: while the user answers, and (in an interview) until the end.
+   *
+   * @returns True to keep it back.
+   */
+  const holdAsk = () => calm.calm && (calm.hold || !(calm.closing || wrappingUp()));
+
+  /**
+   * What a question is checked against now.
+   *
+   * @param hold True to keep new questions back.
+   * @returns See AskContext.
+   */
+  const askContext = (hold: boolean): AskContext => ({
+    goals: goals(),
+    state,
+    hold,
+    onDevice: deps.onDevice(),
+    now: now(),
+  });
+
+  /**
+   * The question with its why line (the model's, else the code's).
+   *
+   * @param ask The question.
+   * @returns The same question, with a why line.
+   */
+  const withWhy = <T extends CompassAskOption>(ask: T): T => {
+    if (ask.why) return ask;
+    const goal = goalOf(ask.goalId);
+    const at = state.goals.find((one) => one.id === ask.goalId);
+    return goal ? { ...ask, why: whyLine(goal, at, stage()) } : ask;
   };
 
   /**
@@ -253,7 +390,11 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
    * @returns What happened, for the log.
    */
   const show = (ask: CompassAskNextReply): string => {
-    const result = showAsk(state, ask, now());
+    const result = showAsk(
+      state,
+      { ...withWhy(ask), alternatives: ask.alternatives.map(withWhy) },
+      now(),
+    );
     state = result.state;
     waitingAsk = result.outcome === 'early' ? ask : null;
     return result.outcome;
@@ -265,22 +406,115 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     if (!ask || (state.askNext && now() - state.askNext.shownAt < ASK_MIN_SHOWN_MS)) return;
     waitingAsk = null;
     lookCalm();
-    const checked = checkAskNext(ask, {
-      goals: setup.goals,
-      state,
-      hold: holdAsk(),
-      onDevice: deps.onDevice(),
-      now: now(),
-    });
+    const checked = checkAskNext(ask, askContext(holdAsk()));
     if (checked) show(checked);
   };
 
   /**
-   * Whether calm mode keeps a new question back: while the user answers, and (in an interview) until the end.
+   * The next best question from the goals themselves.
    *
-   * @returns True to keep it back.
+   * @param not Not this one.
+   * @returns The question, or null.
    */
-  const holdAsk = () => calm.calm && (calm.hold || !calm.closing);
+  const ownQuestion = (not?: string): CompassAskOption | null =>
+    nextQuestion({
+      goals: goals(),
+      state,
+      stage: stage(),
+      closing: closing(),
+      closingGoalIds: setup.playbook?.closingGoalIds ?? [],
+      questionsOnly: calm.calm,
+      tracker: setup.playbook?.mode === 'tracker',
+      not,
+    });
+
+  /** Never an empty card: while goals are open and calm mode does not hold, there is a next question. */
+  const ensureAsk = () => {
+    if (!on || disabled || stopped || state.askNext || holdAsk()) return;
+    const next = ownQuestion();
+    if (next) show({ ...next, confidence: 1, alternatives: [] });
+  };
+
+  /**
+   * The question on screen leaves; the first of its alternatives that may be shown takes its place, else the next best
+   * from the goals.
+   *
+   * @param alternatives Its alternatives.
+   * @param not          Its text.
+   */
+  const replaceAsk = (alternatives: readonly CompassAskOption[], not: string) => {
+    const context = askContext(holdAsk());
+    const passing = alternatives.filter((one) => askDropReason(one, context) === null);
+    const [first, ...rest] = passing;
+    const next = first ?? (holdAsk() ? null : ownQuestion(not));
+    if (next) show({ ...next, confidence: 1, alternatives: rest });
+  };
+
+  /**
+   * The user asked the question on screen (or one of its alternatives).
+   *
+   * @param text The alternative asked, when it was one.
+   * @returns True when something was marked.
+   */
+  const markUsed = (text?: string): boolean => {
+    const ask = state.askNext;
+    if (!ask) return false;
+    const other =
+      text === undefined ? undefined : ask.alternatives.find((one) => one.text === text);
+    const before = state;
+    state = markAsk(state, 'used', now(), text);
+    if (state === before) return false;
+    count(other?.goalId ?? ask.goalId, 'used');
+    if (!state.askNext) replaceAsk(ask.alternatives, ask.text);
+    return true;
+  };
+
+  /**
+   * Follows the conversation in code: the user asked the question on screen, the talk moved on, somebody wraps up, a
+   * talking point was used.
+   *
+   * @param lines The settled lines.
+   */
+  const follow = (lines: readonly SettledLine[]) => {
+    const early = minutesUsed() < Math.min(CUES_FROM_MINUTE, (setup.plannedMinutes ?? 60) * 0.25);
+    for (const line of lines) {
+      const key = `${line.id}:${line.text.length}`;
+      if (!cued.has(key)) {
+        cued.add(key);
+        if (!early && isWrapUp(line.text, setup.playbook?.wrapUpCues ?? [])) wrapUpAt = now();
+      }
+      if (line.speaker !== 'you' || compared.has(key)) continue;
+      compared.add(key);
+      const ask = state.askNext;
+      if (ask && line.tEnd >= ask.shownAt) {
+        const isPoint = (option: CompassAskOption) => goalOf(option.goalId)?.kind === 'say';
+        if (asksSame(line.text, ask.text, isPoint(ask))) markUsed();
+        else {
+          const other = ask.alternatives.find((one) => asksSame(line.text, one.text, isPoint(one)));
+          if (other) markUsed(other.text);
+        }
+      }
+      const point = state.say
+        ? setup.plan?.talkingPoints.find((one) => one.id === state.say!.pointId)
+        : undefined;
+      if (point && asksSame(line.text, point.text, true)) state = { ...state, say: null };
+    }
+    const ask = state.askNext;
+    const title = ask ? (goalOf(ask.goalId)?.title ?? '') : '';
+    if (
+      ask &&
+      now() - ask.shownAt >= ASK_MIN_SHOWN_MS &&
+      !speaking() &&
+      offTopicTurns(lines, { text: ask.text, title, shownAt: ask.shownAt }) >= OFF_TOPIC_TURNS
+    ) {
+      const before = state;
+      state = rotateAsk(state, now());
+      replaceAsk(ask.alternatives, ask.text);
+      // Nothing better to show: it stays.
+      if (!state.askNext) state = before;
+      else deps.note({ ask: 'rotated' });
+    }
+  };
 
   /**
    * One run.
@@ -298,6 +532,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     const recent = lastTurns(lines, fresh);
     const recheck = name.startsWith('checkpoint') ? recheckWindow(lines, startedAt) : null;
     const holdAtStart = holdAsk();
+    const askAtStart = state.askNext;
     const body: CompassLiveRequest = {
       callId: deps.callId,
       run: trigger.runs,
@@ -309,7 +544,8 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       ...(recheck ? { recheck: recheck.map(wireLine) } : {}),
       minutesUsed: minutesUsed(),
       hold: holdAtStart,
-      closing: calm.closing,
+      closing: closing(),
+      stage: stage()?.id ?? 'discovery',
       onDevice: deps.onDevice(),
       practice,
     };
@@ -320,14 +556,12 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     deps.onChange();
 
     let firstAt: number | null = null;
-    let goalsDone = false;
-    let factsDone = false;
-    let askDone = false;
+    const done = new Set<string>();
     let changed = 0;
     let askOutcome = 'none';
     const drops: DropCounts = {};
     /**
-     * Applies the parts that have arrived since the last time, in order: goals, facts, then the question.
+     * Applies the parts that have arrived since the last time, in order.
      *
      * @param text The reply so far.
      */
@@ -336,52 +570,86 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       firstAt ??= now();
       // Drops are counted when a part is applied, once.
       const partDrops: DropCounts = {};
-      const reply = readLiveReply(text, setup.goals, known, partDrops);
-      let shown = false;
-      if (reply.goals && !goalsDone) {
-        goalsDone = true;
-        const result = applyGoalChanges(state, reply.goals, now());
+      const all = goals();
+      const reply = readLiveReply(text, all, known, partDrops);
+      let any = false;
+      /**
+       * Whether a part is here for the first time.
+       *
+       * @param part  Its name.
+       * @param there True once it has arrived.
+       * @returns True to apply it now.
+       */
+      const first = (part: string, there: boolean) => {
+        if (!there || done.has(part)) return false;
+        done.add(part);
+        any = true;
+        return true;
+      };
+      if (first('goals', reply.goals !== undefined)) {
+        const result = applyGoalChanges(state, reply.goals!, now());
         state = clearAnsweredAsk(result.state, now());
         changed += result.changed;
-        shown = true;
       }
-      if (reply.facts && !factsDone) {
-        factsDone = true;
+      if (first('facts', reply.facts !== undefined)) {
         // Words nobody is labelled for are too unsure for a fact while the on-device engine writes.
         const facts = deps.onDevice()
-          ? reply.facts.filter((fact) => {
+          ? reply.facts!.filter((fact) => {
               const line = lines.find((one) => one.id === fact.evidence.lineId);
               return line?.speaker === 'you' || line?.who !== undefined;
             })
-          : reply.facts;
+          : reply.facts!;
         state = applyFacts(state, facts, now());
         changed += facts.length;
-        for (const [reason, count] of Object.entries(partDrops)) {
-          drops[reason] = (drops[reason] ?? 0) + count;
+        for (const [reason, number] of Object.entries(partDrops)) {
+          drops[reason] = (drops[reason] ?? 0) + number;
         }
-        shown = true;
       }
-      if ('askNext' in reply.rest && !askDone) {
-        askDone = true;
+      if (first('discovered', 'discovered' in reply.rest)) {
+        const found = checkDiscovery(reply.rest.discovered, all, known, drops);
+        if (found) {
+          const before = state;
+          state = addDiscovery(state, setup.goals, found, now());
+          if (state !== before) changed += 1;
+        }
+      }
+      if (first('askUsed', 'askUsed' in reply.rest)) {
+        const used = checkAskUsed(reply.rest.askUsed, known);
+        const line = used ? lines.find((one) => one.id === used.lineId) : undefined;
+        if (
+          line &&
+          askAtStart &&
+          state.askNext?.text === askAtStart.text &&
+          line.tEnd >= askAtStart.shownAt &&
+          markUsed()
+        ) {
+          changed += 1;
+        }
+      }
+      if (first('askNext', 'askNext' in reply.rest)) {
         lookCalm();
-        const ask = checkAskNext(
-          reply.rest.askNext,
-          {
-            goals: setup.goals,
-            state,
-            hold: holdAtStart || holdAsk(),
-            onDevice: deps.onDevice(),
-            now: now(),
-          },
-          drops,
-        );
+        const ask = checkAskNext(reply.rest.askNext, askContext(holdAtStart || holdAsk()), drops);
         if (ask) {
           askOutcome = show(ask);
           if (askOutcome !== 'same') changed += 1;
-          shown = true;
         } else if (reply.rest.askNext) askOutcome = 'dropped';
+        // Dropped or none: what is on screen stays, or the goals' own next question takes its place.
+        ensureAsk();
       }
-      if (shown) deps.onChange();
+      if (first('say', 'say' in reply.rest)) {
+        const say = checkSay(reply.rest.say, setup.plan?.talkingPoints ?? [], known, drops);
+        if (say && now() - (said.get(say.pointId) ?? -Infinity) >= SAY_AGAIN_MS) {
+          said.set(say.pointId, now());
+          state = showSay(state, say, now());
+          changed += 1;
+        }
+      }
+      if (first('people', 'people' in reply.rest) && setup.playbook?.mode === 'tracker') {
+        const people = checkPeople(reply.rest.people, known, drops);
+        state = applyPeople(state, people);
+        changed += people.length;
+      }
+      if (any) deps.onChange();
     };
 
     const texts: string[] = [];
@@ -400,7 +668,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     if (stopped) return;
     const text = texts[0] ?? '';
     apply(text);
-    const { rest, whole } = readLiveReply(text, setup.goals, known);
+    const { rest, whole } = readLiveReply(text, goals(), known);
     const usable = end.ok && whole;
     if (usable && on) {
       state = {
@@ -422,10 +690,14 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     // Parts that passed their checks stay, also when the reply broke off.
     trigger = ended(trigger, usable || disabled, now());
     if (usable || changed > 0) save();
+    const assistant = body.lines.filter((line) => line.id.startsWith('a:')).length;
     deps.note({
       trigger: name,
       run: body.run,
       lines: body.lines.length,
+      // How many of them were the other side's, and how many the assistant's answers standing in for it (practice).
+      them: body.lines.filter((line) => line.speaker === 'them').length - assistant,
+      assistant,
       ms: now() - startedAt,
       firstMs: firstAt === null ? null : firstAt - startedAt,
       ...(end.ok
@@ -445,31 +717,73 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
               ? 'silent'
               : 'nothing',
       ask: askOutcome,
+      open: activeGoals(goals()).length,
+      empty: state.askNext === null,
       drops: Object.entries(drops)
-        .map(([reason, count]) => `${reason}:${count}`)
+        .map(([reason, number]) => `${reason}:${number}`)
         .join(','),
       paused: trigger.pausedUntil !== null,
     });
+    ensureAsk();
     deps.onChange();
     // A turn that ended meanwhile gets its run at once.
     dirty = true;
     tick();
   };
 
+  /** Asks for the brief of the plan in force. */
+  const loadBrief = () => {
+    const wanted = setup;
+    briefFor = wanted;
+    void deps
+      .brief(wanted)
+      .then((value) => {
+        // A newer plan came meanwhile: its own brief counts.
+        if (briefFor !== wanted || stopped) return;
+        brief = value;
+        tick();
+      })
+      .catch(() => undefined);
+  };
+
+  /**
+   * What the card shows depends on these besides the state: a change is shown.
+   *
+   * @returns The parts as one text.
+   */
+  const signature = () =>
+    `${calm.answering}:${minutesUsed()}:${wrappingUp()}:${stage()?.id ?? ''}:${notice ?? ''}:${status()}`;
+  let lastSignature = '';
+
   /** Looks at the call and starts a run when one is due. */
   const tick = () => {
     if (stopped) return;
-    const before = `${calm.answering}:${minutesShown}`;
+    const before = state;
     lookCalm();
-    minutesShown = minutesUsed();
-    showWaiting();
-    const wasAsk = state.askNext;
-    state = clearAnsweredAsk(state, now());
-    if (before !== `${calm.answering}:${minutesShown}` || wasAsk !== state.askNext) deps.onChange();
-    if (!on || disabled || !brief) return;
-    // Nothing new and nothing waiting: the lines are not read again.
-    if (!dirty && !trigger.action && !setup.plannedMinutes && !trigger.followUp) return;
-    const lines = settled();
+    if (notice === 'ready' && now() - noticeAt >= PLAN_NOTICE_MS) notice = null;
+    if (state.say && now() - state.say.shownAt >= SAY_SHOWN_MS) state = { ...state, say: null };
+    if (on && !disabled) {
+      showWaiting();
+      state = clearAnsweredAsk(state, now());
+    }
+    // In practice a finished answer of the assistant is something new to read, though the transcript did not change.
+    const answers = deps.answers().length;
+    if (answers !== answersSeen) {
+      answersSeen = answers;
+      dirty = true;
+    }
+    const busy = dirty || trigger.action !== null || trigger.followUp;
+    const lines = busy || setup.plannedMinutes ? settled() : null;
+    if (lines && on && !disabled) follow(lines);
+    ensureAsk();
+    const speakingNow = speaking();
+    const next = signature();
+    if (before !== state || next !== lastSignature || wasSpeaking !== speakingNow) {
+      lastSignature = next;
+      wasSpeaking = speakingNow;
+      deps.onChange();
+    }
+    if (!on || disabled || !brief || !lines) return;
     const input = {
       now: now(),
       startedAt: deps.startedAt,
@@ -478,20 +792,22 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       endedTurn: endedTurn(lines),
       answerWaiting: deps.answerWaiting(),
     };
-    // Unsettled words, or words still too few, keep the loop looking.
-    dirty = input.newWords > 0 || deps.transcript.lines().some((line) => !line.final);
+    // Unsettled words (a finished line settles a moment later), or words still too few, keep the loop looking.
+    dirty =
+      input.newWords > 0 ||
+      deps.transcript
+        .lines()
+        .some((line) => !line.final || now() - line.tEnd < SETTLE_ON_DEVICE_MS + TICK_MS);
     const decision = nextRun(trigger, input);
     trigger = decision.state;
     if (decision.run) void run(decision.run, lines);
   };
 
-  /**
-   * After a user action: save, show, and look again at once.
-   *
-   * @param action What kind.
-   */
-  const acted = (action: 'user-action' | 'refresh') => {
-    trigger = userActed(trigger, action);
+  /** After a user action: save, show at once, and look again. */
+  const acted = () => {
+    trigger = userActed(trigger, 'user-action');
+    mustShow = true;
+    ensureAsk();
     save();
     deps.onChange();
     tick();
@@ -499,12 +815,17 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
 
   const unsubscribe = { current: null as (() => void) | null };
 
-  const status = (): CompassStatus => {
+  /**
+   * Where Compass stands.
+   *
+   * @returns See CompassStatus.
+   */
+  function status(): CompassStatus {
     if (disabled) return 'disabled';
     if (!on) return 'off';
     if (trigger.running) return 'thinking';
     return trigger.pausedUntil !== null && now() < trigger.pausedUntil ? 'paused' : 'listening';
-  };
+  }
 
   return {
     start() {
@@ -513,13 +834,8 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         dirty = true;
       });
       timer = setInterval(tick, TICK_MS);
-      void deps
-        .brief()
-        .then((value) => {
-          brief = value;
-          tick();
-        })
-        .catch(() => undefined);
+      loadBrief();
+      tick();
     },
     stop() {
       if (stopped) return;
@@ -530,37 +846,70 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       abort?.abort();
       if (state.run > 0 || state.log.length > 0) save();
     },
-    panel: () =>
-      compassPanel(setup, state, {
+    panel() {
+      // Quiet while the user speaks, for every kind of meeting: the card never changes during their turn.
+      if (shown && !mustShow && on && !disabled && speaking()) {
+        // The hotkey's count is not part of what is read: it must arrive at once.
+        return shown.switchCount === switchCount ? shown : (shown = { ...shown, switchCount });
+      }
+      mustShow = false;
+      shown = compassPanel(setup, state, {
         status: status(),
         minutesUsed: minutesUsed(),
         calm,
+        stage: stage(),
+        wrappingUp: wrappingUp(),
+        plan: notice,
         canContinue: offered !== null,
         practice,
         switchCount,
-      }),
-    snapshot: () => (on && !disabled ? compassSnapshot(setup, state, minutesUsed()) : ''),
+      });
+      return shown;
+    },
+    snapshot: () =>
+      on && !disabled ? compassSnapshot(setup, state, minutesUsed(), stage()?.title ?? '') : '',
     state: () => state,
-    used(text) {
-      const next = markAsk(state, 'used', now(), text);
-      if (next === state) return;
-      state = next;
-      acted('user-action');
-    },
+    setup: () => setup,
+    signals: (edited = true) => callSignals(setup, state, counts, edited),
     skip() {
+      const ask = state.askNext;
       const next = markAsk(state, 'skipped', now());
+      if (!ask || next === state) return;
+      state = next;
+      waitingAsk = null;
+      count(ask.goalId, 'skip');
+      replaceAsk(ask.alternatives, ask.text);
+      acted();
+    },
+    choose(text) {
+      const ask = state.askNext;
+      const other = ask?.alternatives.find((one) => one.text === text);
+      if (!ask || !other) return;
+      const rest = ask.alternatives.filter((one) => one !== other);
+      state = rotateAsk(state, now());
+      show({
+        ...other,
+        confidence: 1,
+        alternatives: [...rest, { text: ask.text, goalId: ask.goalId, why: ask.why }],
+      });
+      mustShow = true;
+      save();
+      deps.onChange();
+    },
+    tick(id) {
+      const next = tickGoal(state, id, now());
       if (next === state) return;
       state = next;
-      acted('user-action');
+      count(id, 'tick');
+      if (state.askNext?.goalId === id) state = { ...state, askNext: null };
+      acted();
     },
-    undo(id) {
-      const goal = setup.goals.find((one) => one.id === id);
+    untick(id) {
+      const goal = goalOf(id);
       if (!goal) return;
-      state = undoGoal(state, id, goal.kind, now());
-      acted('user-action');
-    },
-    refresh() {
-      if (!disabled) acted('refresh');
+      state = untickGoal(state, id, goal.kind, now());
+      count(id, 'untick');
+      acted();
     },
     setOn(next) {
       if (on === next) return;
@@ -570,6 +919,26 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         waitingAsk = null;
       }
       dirty = true;
+      mustShow = true;
+      ensureAsk();
+      deps.onChange();
+    },
+    setPlan(next, say) {
+      setup = next;
+      state = withPlanGoals(state, next.goals);
+      waitingAsk = null;
+      notice = say;
+      noticeAt = now();
+      mustShow = true;
+      ensureAsk();
+      loadBrief();
+      save();
+      deps.onChange();
+    },
+    planNotice(say) {
+      notice = say;
+      noticeAt = now();
+      mustShow = true;
       deps.onChange();
     },
     offer(previous) {
@@ -579,11 +948,12 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     answerOffer(accept) {
       const previous = offered;
       offered = null;
+      mustShow = true;
       if (accept && previous) {
         // What this call has already shown wins over what is carried on.
         const base = continueCompassState(previous, deps.callId, setup.goals);
         const own = state;
-        const goals = applyGoalChanges(
+        const carried = applyGoalChanges(
           base,
           own.goals
             .filter((goal) => goal.status !== 'missing')
@@ -593,23 +963,24 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
               correction: false,
               evidence: goal.evidence,
               note: goal.note ?? '',
+              answer: goal.answer ?? '',
             })),
           now(),
         ).state;
         state = {
-          ...goals,
+          ...carried,
           run: own.run,
           lastLineId: own.lastLineId,
           facts: [
-            ...goals.facts.filter(
+            ...carried.facts.filter(
               (fact) => !own.facts.some((one) => one.key.toLowerCase() === fact.key.toLowerCase()),
             ),
             ...own.facts,
           ],
           askNext: own.askNext,
           warning: own.warning,
-          summary: own.summary || goals.summary,
-          log: [...goals.log, ...own.log],
+          summary: own.summary || carried.summary,
+          log: [...carried.log, ...own.log],
         };
         save();
       }

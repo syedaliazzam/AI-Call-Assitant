@@ -1,24 +1,30 @@
 /**
  * File: apps/web/src/core/compass/panel.ts
- * Purpose: What the Compass card shows (ADR-0166): one plain object built from the setup and the running state, sent
- *          to the overlay as its own message, and the commands the overlay sends back.
+ * Purpose: What the Compass card shows (ADR-0166, ADR-0171): one plain object built from the plan and the running state,
+ *          sent to the overlay as its own message, and the commands the overlay sends back.
  * Used by: src/core/compass/loop.ts, src/core/live/liveChannel.ts, src/features/compass/CompassCard.tsx,
  *          src/features/live/*
- * Depends on: @kite/shared, ./state.ts
- * Architecture: docs/decisions/ADR-0166-compass-overlay-panel.md
+ * Depends on: @kite/shared, ./state.ts, ./stages.ts
+ * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md
  *
  * Pure. Stays inside this browser profile (the overlay's BroadcastChannel); text is never logged.
  */
-import type {
-  CompassAskNext,
-  CompassGoalKind,
-  CompassGoalStatus,
-  CompassSetup,
-  CompassState,
-  CompassWarning,
+import {
+  activeGoals,
+  type CompassAskNext,
+  type CompassGoal,
+  type CompassGoalKind,
+  type CompassGoalStatus,
+  type CompassMode,
+  type CompassSetup,
+  type CompassStage,
+  type CompassState,
+  type CompassTalkingPoint,
+  type CompassWarning,
 } from '@kite/shared';
 import type { CalmState } from './calm';
-import { goalProgress } from './state';
+import { headsUp } from './stages';
+import { callGoals, goalProgress } from './state';
 
 /**
  * Where Compass stands in a call.
@@ -30,20 +36,27 @@ import { goalProgress } from './state';
  */
 export type CompassStatus = 'listening' | 'thinking' | 'paused' | 'off' | 'disabled';
 
+/** Where the plan stands: being drafted, ready a moment ago, or nothing to say. */
+export type CompassPlanNotice = 'drafting' | 'ready' | null;
+
 /** A goal as the card shows it. */
 export interface CompassPanelGoal {
   /** Its id. */
   id: string;
-  /** Its label. */
-  label: string;
+  /** Its title. */
+  title: string;
   /** Learn or say. */
   kind: CompassGoalKind;
   /** Where it stands. */
   status: CompassGoalStatus;
+  /** The captured answer ('' for none). */
+  answer: string;
   /** The words that showed it ('' for none). */
   quote: string;
   /** A short note ('' for none). */
   note: string;
+  /** Found in the call. */
+  isNew: boolean;
 }
 
 /** A fact as the card shows it. */
@@ -56,18 +69,48 @@ export interface CompassPanelFact {
   quote: string;
 }
 
+/** An action as the card shows it (tracker mode). */
+export interface CompassPanelAction {
+  /** What. */
+  text: string;
+  /** Who ('' for nobody). */
+  owner: string;
+  /** By when ('' for no date). */
+  due: string;
+}
+
+/** A person as the card shows them (tracker mode). */
+export interface CompassPanelPerson {
+  /** Their name. */
+  name: string;
+  /** They gave their update. */
+  update: boolean;
+  /** What blocks them ('' for nothing). */
+  blocker: string;
+  /** Their actions. */
+  actions: CompassPanelAction[];
+}
+
 /** Everything the Compass card shows. */
 export interface CompassPanel {
   /** Where Compass stands. */
   status: CompassStatus;
+  /** How it behaves in this kind of meeting. */
+  mode: CompassMode;
   /** The meeting goal. */
   goal: string;
-  /** Goals, in order. */
+  /** Active goals, in order. */
   goals: CompassPanelGoal[];
-  /** Goals achieved. */
+  /** The "Nice to have" goals. */
+  nice: CompassPanelGoal[];
+  /** Active goals achieved. */
   done: number;
-  /** Goals in all. */
+  /** Active goals in all. */
   total: number;
+  /** Titles of the active goals not achieved, the most important first. */
+  missing: string[];
+  /** The stage's name ('' for none). */
+  stage: string;
   /** Whole minutes used. */
   minutesUsed: number;
   /** The planned length, minutes. */
@@ -76,52 +119,29 @@ export interface CompassPanel {
   askNext: CompassAskNext | null;
   /** The goal it fills ('' for none). */
   askGoal: string;
+  /** The talking point ("Say this"), or null. */
+  say: Pick<CompassTalkingPoint, 'kind' | 'text' | 'file'> | null;
   /** Points not made yet, the most useful first. */
   points: string[];
   /** Facts, newest first. */
   facts: CompassPanelFact[];
-  /** The warning line. */
+  /** The people (tracker mode). */
+  people: CompassPanelPerson[];
+  /** The heads-up line. */
   warning: CompassWarning | null;
   /** Calm mode applies, and the user is answering: points replace the question. */
   calm: boolean;
+  /** Where the plan stands. */
+  plan: CompassPlanNotice;
   /** "Continue" is offered (the session's last call ended a short while ago). */
   canContinue: boolean;
   /** Nobody but the user has been heard (a conversation with the assistant). */
   practice: boolean;
-  /** Grows each time the transcript hotkey is pressed, so the overlay switches its left tab. */
+  /** Grows each time the transcript hotkey is pressed, so the overlay shows or hides its left side. */
   switchCount: number;
 }
 
-/** Time warnings are shown in this last part of the planned time, minutes. */
-const WARN_MINUTES = 10;
-
-/**
- * The warning to show: the model's, else (near the planned end, with goals open) the time.
- *
- * @param state The state.
- * @param left  Minutes left, or null without a planned length.
- * @param open  Goals not achieved.
- * @returns The warning, or null.
- * Called from: compassPanel(); tests
- */
-export function shownWarning(
-  state: Pick<CompassState, 'warning'>,
-  left: number | null,
-  open: number,
-): CompassWarning | null {
-  if (state.warning) return state.warning;
-  if (left === null || open === 0 || left > WARN_MINUTES) return null;
-  const goals = `${open} ${open === 1 ? 'goal' : 'goals'} still open`;
-  return {
-    kind: 'time',
-    text:
-      left <= 0
-        ? `The planned time is over, ${goals}`
-        : `${left} ${left === 1 ? 'minute' : 'minutes'} left, ${goals}`,
-  };
-}
-
-/** What compassPanel() needs besides the setup and the state. */
+/** What compassPanel() needs besides the plan and the state. */
 export interface CompassPanelInput {
   /** Where Compass stands. */
   status: CompassStatus;
@@ -129,6 +149,12 @@ export interface CompassPanelInput {
   minutesUsed: number;
   /** Calm mode now. */
   calm: CalmState;
+  /** The stage now. */
+  stage: CompassStage | undefined;
+  /** Somebody is wrapping up. */
+  wrappingUp: boolean;
+  /** Where the plan stands. */
+  plan: CompassPlanNotice;
   /** "Continue" is offered. */
   canContinue: boolean;
   /** Nobody but the user has been heard. */
@@ -140,7 +166,7 @@ export interface CompassPanelInput {
 /**
  * Builds the card's contents.
  *
- * @param setup The session's setup.
+ * @param setup The plan in force.
  * @param state The running state.
  * @param input See CompassPanelInput.
  * @returns The contents.
@@ -152,38 +178,61 @@ export function compassPanel(
   input: CompassPanelInput,
 ): CompassPanel {
   const byId = new Map(state.goals.map((goal) => [goal.id, goal]));
-  const labels = new Map(setup.goals.map((goal) => [goal.id, goal.label]));
-  const { done, total } = goalProgress(state);
+  const all = callGoals(setup.goals, state);
+  const titles = new Map(all.map((goal) => [goal.id, goal.title]));
+  const { done, total } = goalProgress(state, all);
   const planned = setup.plannedMinutes;
-  const left = planned === undefined ? null : planned - input.minutesUsed;
+  const open = activeGoals(all).filter((goal) => byId.get(goal.id)?.status !== 'achieved');
+  const row = (goal: CompassGoal): CompassPanelGoal => {
+    const progress = byId.get(goal.id);
+    return {
+      id: goal.id,
+      title: goal.title,
+      kind: goal.kind,
+      status: progress?.status ?? 'missing',
+      answer: progress?.answer ?? '',
+      quote: progress?.evidence[0]?.quote ?? '',
+      note: progress?.note ?? '',
+      isNew: goal.isNew === true,
+    };
+  };
+  const point = state.say
+    ? setup.plan?.talkingPoints.find((one) => one.id === state.say!.pointId)
+    : undefined;
   return {
     status: input.status,
+    mode: setup.playbook?.mode ?? 'lead',
     goal: setup.goal,
-    goals: [...setup.goals]
-      .sort((a, b) => (a.kind === b.kind ? a.priority - b.priority : a.kind === 'learn' ? -1 : 1))
-      .map((goal) => {
-        const progress = byId.get(goal.id);
-        return {
-          id: goal.id,
-          label: goal.label,
-          kind: goal.kind,
-          status: progress?.status ?? 'missing',
-          quote: progress?.evidence[0]?.quote ?? '',
-          note: progress?.note ?? '',
-        };
-      }),
+    goals: activeGoals(all).map(row),
+    nice: all.filter((goal) => goal.nice).map(row),
     done,
     total,
+    missing: open.map((goal) => goal.title),
+    stage: input.stage?.title ?? '',
     minutesUsed: input.minutesUsed,
     ...(planned === undefined ? {} : { plannedMinutes: planned }),
     askNext: state.askNext,
-    askGoal: state.askNext ? (labels.get(state.askNext.goalId) ?? '') : '',
-    points: state.pointsNotMade.map((id) => labels.get(id) ?? '').filter((label) => label !== ''),
+    askGoal: state.askNext ? (titles.get(state.askNext.goalId) ?? '') : '',
+    say: point ? { kind: point.kind, text: point.text, file: point.file } : null,
+    points: state.pointsNotMade.map((id) => titles.get(id) ?? '').filter((title) => title !== ''),
     facts: [...state.facts]
       .reverse()
       .map(({ key, value, evidence }) => ({ key, value, quote: evidence.quote })),
-    warning: shownWarning(state, left, total - done),
+    people: state.people.map((person) => ({
+      name: person.name,
+      update: person.update,
+      blocker: person.blocker,
+      actions: person.actions.map(({ text, owner, due }) => ({ text, owner, due })),
+    })),
+    warning: headsUp({
+      drift: state.warning,
+      wrappingUp: input.wrappingUp,
+      minutesUsed: input.minutesUsed,
+      plannedMinutes: planned,
+      open,
+    }),
     calm: input.calm.calm && input.calm.answering,
+    plan: input.plan,
     canContinue: input.canContinue,
     practice: input.practice,
     switchCount: input.switchCount,
@@ -195,24 +244,37 @@ export interface CompassCommand {
   /** Command type. */
   type: 'compass';
   /**
-   * 'used' / 'skip': the question on screen; 'undo': a goal (id); 'refresh': look again now; 'on' / 'off': Compass
-   * for this call; 'continue' / 'continue-dismiss': the offer to carry on from the last call.
+   * 'skip': the question on screen, never again in this call; 'choose': another of its questions (text); 'tick' /
+   * 'untick': a goal by hand (id); 'on' / 'off': Compass for this call; 'edit-plan': open the plan in the call window;
+   * 'plan-seen': close "Plan ready"; 'continue' / 'continue-dismiss': the offer to carry on from the last call.
    */
-  action: 'used' | 'skip' | 'undo' | 'refresh' | 'on' | 'off' | 'continue' | 'continue-dismiss';
-  /** The goal ('undo'). */
+  action:
+    | 'skip'
+    | 'choose'
+    | 'tick'
+    | 'untick'
+    | 'on'
+    | 'off'
+    | 'edit-plan'
+    | 'plan-seen'
+    | 'continue'
+    | 'continue-dismiss';
+  /** The goal ('tick', 'untick'). */
   id?: string;
-  /** The wording used ('used'), when it was an alternative. Never logged. */
+  /** The question ('choose'). Never logged. */
   text?: string;
 }
 
 /** Every action of a CompassCommand. */
 const ACTIONS: readonly string[] = [
-  'used',
   'skip',
-  'undo',
-  'refresh',
+  'choose',
+  'tick',
+  'untick',
   'on',
   'off',
+  'edit-plan',
+  'plan-seen',
   'continue',
   'continue-dismiss',
 ];
@@ -229,12 +291,15 @@ export function isCompassCommand(value: unknown): value is CompassCommand {
   if (!command || command.type !== 'compass' || !ACTIONS.includes(String(command.action))) {
     return false;
   }
-  if (command.action === 'undo') {
+  if (command.action === 'tick' || command.action === 'untick') {
     return typeof command.id === 'string' && command.id.length > 0 && command.id.length <= 200;
   }
-  return (
-    command.text === undefined || (typeof command.text === 'string' && command.text.length <= 400)
-  );
+  if (command.action === 'choose') {
+    return (
+      typeof command.text === 'string' && command.text.length > 0 && command.text.length <= 400
+    );
+  }
+  return true;
 }
 
 /**
@@ -253,8 +318,11 @@ export function isCompassPanel(value: unknown): value is CompassPanel | null {
     typeof panel.status === 'string' &&
     typeof panel.goal === 'string' &&
     Array.isArray(panel.goals) &&
+    Array.isArray(panel.nice) &&
+    Array.isArray(panel.missing) &&
     Array.isArray(panel.facts) &&
     Array.isArray(panel.points) &&
+    Array.isArray(panel.people) &&
     typeof panel.switchCount === 'number'
   );
 }

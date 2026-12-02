@@ -1,8 +1,7 @@
 /**
- * Tests src/core/compass/{calm,lines,snapshot,panel}.ts (ADR-0165, ADR-0166): calm mode, which lines are settled and
- * new, practice, the assistant's snapshot and the time warning.
+ * Tests src/core/compass/{calm,lines,snapshot,panel}.ts (ADR-0165, ADR-0166, ADR-0171): calm mode, which lines are
+ * settled and new, practice, the panel and the assistant's snapshot.
  */
-import type { CompassSetup } from '@kite/shared';
 import { describe, expect, it } from 'vitest';
 import { asksForQuestions, asksSomething, calmState, isRealLine } from '@/core/compass/calm';
 import {
@@ -13,10 +12,11 @@ import {
   settledLines,
   SETTLE_ON_DEVICE_MS,
 } from '@/core/compass/lines';
-import { compassPanel, isCompassCommand, isCompassPanel, shownWarning } from '@/core/compass/panel';
+import { compassPanel, isCompassCommand, isCompassPanel } from '@/core/compass/panel';
 import { compassSnapshot } from '@/core/compass/snapshot';
 import { emptyCompassState } from '@/core/compass/state';
 import type { Utterance } from '@/core/transcript/transcript';
+import { goal, setup as makeSetup } from './helpers';
 
 const START = 1_000_000;
 
@@ -56,7 +56,7 @@ const line = (
  */
 const calm = (lines: Utterance[], now: number, planned?: number) =>
   calmState({
-    meetingType: 'interview-candidate',
+    mode: 'calm',
     lines,
     now: START + now,
     startedAt: START,
@@ -67,7 +67,7 @@ describe('calm mode', () => {
   it('is only for the candidate', () => {
     expect(
       calmState({
-        meetingType: 'sales',
+        mode: 'lead',
         lines: [line('u1', 'them', 'What do you do?', 1_000)],
         now: START + 1_500,
         startedAt: START,
@@ -203,51 +203,59 @@ describe('settled lines', () => {
 });
 
 describe('panel and snapshot', () => {
-  const setup: CompassSetup = {
-    enabled: true,
-    meetingType: 'sales',
-    goal: 'Agree on a pilot',
-    goals: [
-      { id: 'say', label: 'Support hours', kind: 'say', priority: 0 },
-      { id: 'budget', label: 'Budget', kind: 'learn', priority: 0 },
+  const setup = makeSetup(
+    [
+      goal('budget', 'Budget', { priority: 0 }),
+      goal('say', 'Support hours', { kind: 'say', priority: 1 }),
+      goal('extra', 'Extra', { priority: 2, nice: true }),
     ],
-    docIds: [],
-    plannedMinutes: 30,
-  };
+    { plannedMinutes: 30 },
+  );
   const state = emptyCompassState('c', setup.goals);
 
-  it('lists what to learn first, with the progress and the points', () => {
+  it('lists the active goals, with the progress, what is missing, the stage and the points', () => {
     const panel = compassPanel(setup, state, {
       status: 'listening',
       minutesUsed: 3,
       calm: { calm: false, answering: false, hold: false, closing: false },
+      stage: setup.playbook!.stages[1],
+      wrappingUp: false,
+      plan: 'ready',
       canContinue: false,
       practice: false,
       switchCount: 0,
     });
-    expect(panel.goals.map((goal) => goal.id)).toEqual(['budget', 'say']);
-    expect(panel).toMatchObject({ done: 0, total: 2, points: ['Support hours'], warning: null });
+    expect(panel.goals.map((one) => one.id)).toEqual(['budget', 'say']);
+    expect(panel.nice.map((one) => one.id)).toEqual(['extra']);
+    expect(panel).toMatchObject({
+      done: 0,
+      total: 2,
+      missing: ['Budget', 'Support hours'],
+      stage: 'Discovery',
+      plan: 'ready',
+      points: ['Support hours'],
+      warning: null,
+    });
     expect(isCompassPanel(panel)).toBe(true);
     expect(isCompassPanel(null)).toBe(true);
     expect(isCompassPanel({ status: 'x' })).toBe(false);
   });
 
-  it('warns about the time near the end while goals are open', () => {
-    expect(shownWarning({ warning: null }, 11, 2)).toBeNull();
-    expect(shownWarning({ warning: null }, 10, 2)?.text).toBe(
-      '10 minutes left, 2 goals still open',
-    );
-    expect(shownWarning({ warning: null }, -1, 1)?.text).toContain('planned time is over');
-    expect(shownWarning({ warning: null }, 1, 0)).toBeNull();
-    const own = { kind: 'off-track' as const, text: 'Back to pricing' };
-    expect(shownWarning({ warning: own }, 1, 2)).toBe(own);
-  });
-
-  it('tells the assistant the goals, the facts and the time in a few words', () => {
+  it('tells the assistant the stage, the goals with what counts as done, answers, the question and the time', () => {
     const text = compassSnapshot(
       setup,
       {
         ...state,
+        goals: state.goals.map((one) =>
+          one.id === 'say' ? { ...one, status: 'achieved', answer: 'eight to six' } : one,
+        ),
+        askNext: {
+          text: 'What range have you set aside?',
+          goalId: 'budget',
+          why: '',
+          alternatives: [],
+          shownAt: 1,
+        },
         facts: [
           {
             key: 'Budget',
@@ -258,9 +266,13 @@ describe('panel and snapshot', () => {
         ],
       },
       12,
+      'Discovery',
     );
-    expect(text).toContain('- Budget: missing');
-    expect(text).toContain('12 of 30 minutes used, 18 left');
+    expect(text).toContain('- Budget: open [done when: Somebody clearly says this: Budget.]');
+    expect(text).toContain('- Support hours: done: eight to six');
+    expect(text).toContain('12 of 30 minutes used, 18 left. Stage: Discovery.');
+    expect(text).toContain('Suggested next question: What range have you set aside?');
+    expect(text).not.toContain('Extra');
     expect(text).toContain('Budget: 40 thousand');
     const many = {
       ...state,
@@ -277,9 +289,14 @@ describe('panel and snapshot', () => {
   });
 
   it('accepts only well-formed commands', () => {
-    expect(isCompassCommand({ type: 'compass', action: 'used' })).toBe(true);
-    expect(isCompassCommand({ type: 'compass', action: 'undo', id: 'budget' })).toBe(true);
-    expect(isCompassCommand({ type: 'compass', action: 'undo' })).toBe(false);
+    expect(isCompassCommand({ type: 'compass', action: 'skip' })).toBe(true);
+    expect(isCompassCommand({ type: 'compass', action: 'untick', id: 'budget' })).toBe(true);
+    expect(isCompassCommand({ type: 'compass', action: 'tick' })).toBe(false);
+    expect(isCompassCommand({ type: 'compass', action: 'choose', text: 'Who decides?' })).toBe(
+      true,
+    );
+    expect(isCompassCommand({ type: 'compass', action: 'choose' })).toBe(false);
+    expect(isCompassCommand({ type: 'compass', action: 'refresh' })).toBe(false);
     expect(isCompassCommand({ type: 'compass', action: 'delete-everything' })).toBe(false);
   });
 });

@@ -224,6 +224,8 @@ describe('the key lists', () => {
       'kite.speakerLabels',
       // ADR-0167: the meeting types Compass starts on for (core/storage/compassPrefs.ts).
       'kite.compassAuto',
+      // ADR-0170: what the account tends to change in Compass plans (core/storage/compassHabits.ts).
+      'kite.compassHabits',
     ]);
     expect(ACCOUNT_TIED_SESSION_KEYS).toContain(RECONNECT_CLOSED_KEY);
   });

@@ -1,29 +1,30 @@
 /**
  * File: apps/web/src/core/compass/client.ts
  * Purpose: The browser's side of the /api/compass/* routes (ADR-0164): whether this account may use Compass, the
- *          company's templates, the streamed live run, "Draft goals for me", the documents' digest and the
- *          after-call results. Never throws: a failure comes back as a code.
- * Used by: src/features/live/useCompass.ts, src/features/compass/*, src/core/compass/digest.ts,
- *          src/core/compass/afterCall.ts
+ *          company's playbooks, the streamed live run, the planner, the documents' digest, the after-call results and
+ *          the learning signals. Never throws: a failure comes back as a code.
+ * Used by: src/features/live/useCompass.ts, src/features/compass/*, src/core/compass/{digest,planSession,afterCall}.ts
  * Depends on: @kite/shared (Compass types), the browser's fetch
  * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md; architecture §7.2
  *
  * Request and reply text is the user's content and is never logged.
  */
-import type {
-  AnswerUsage,
-  CompassAccessResponse,
-  CompassDigestRequest,
-  CompassDigestResponse,
-  CompassDraftRequest,
-  CompassDraftResponse,
-  CompassErrorBody,
-  CompassErrorCode,
-  CompassLiveRequest,
-  CompassResultsRequest,
-  CompassResultsResponse,
-  CompassTemplate,
-  CompassTemplatesResponse,
+import {
+  normaliseTemplate,
+  type AnswerUsage,
+  type CompassAccessResponse,
+  type CompassDigestRequest,
+  type CompassDigestResponse,
+  type CompassErrorBody,
+  type CompassErrorCode,
+  type CompassLiveRequest,
+  type CompassPlanRequest,
+  type CompassPlanResponse,
+  type CompassResultsRequest,
+  type CompassResultsResponse,
+  type CompassSignalsRequest,
+  type CompassTemplate,
+  type CompassTemplatesResponse,
 } from '@kite/shared';
 
 /** What a Compass request gave. */
@@ -71,7 +72,7 @@ async function codeOf(response: Response): Promise<CompassErrorCode> {
  * @param timeoutMs The longest wait, ms.
  * @param fetchImpl fetch (tests replace it).
  * @returns The reply, or why there is none.
- * Called from: draftGoals(), requestDigest(), requestResults()
+ * Called from: requestPlan(), requestDigest(), requestResults()
  */
 async function post<T>(
   path: string,
@@ -127,25 +128,51 @@ export async function fetchCompanyTemplates(
     const response = await fetchImpl('/api/compass/templates');
     if (!response.ok) return [];
     const body = (await response.json()) as Partial<CompassTemplatesResponse>;
-    return Array.isArray(body.templates) ? body.templates : [];
+    return Array.isArray(body.templates) ? body.templates.map(normaliseTemplate) : [];
   } catch {
     return [];
   }
 }
 
 /**
- * "Draft goals for me".
+ * Asks the planner.
  *
  * @param body      The request.
  * @param fetchImpl fetch (tests replace it).
- * @returns The suggested goal and goals, or why there are none.
- * Called from: features/compass/setup/*; tests
+ * @returns The plan as written (not checked yet), or why there is none.
+ * Called from: ./planSession.ts; tests
  */
-export function draftGoals(
-  body: CompassDraftRequest,
+export function requestPlan(
+  body: CompassPlanRequest,
   fetchImpl: typeof fetch = fetch,
-): Promise<CompassResult<CompassDraftResponse>> {
-  return post('/api/compass/draft', body, 45_000, fetchImpl);
+): Promise<CompassResult<CompassPlanResponse>> {
+  return post('/api/compass/plan', body, 50_000, fetchImpl);
+}
+
+/**
+ * Sends a finished call's learning signals (counts only). Never rejects; nothing waits for it.
+ *
+ * @param body      The counts.
+ * @param fetchImpl fetch (tests replace it).
+ * @returns When sent or given up.
+ * Called from: features/live/useCompass.ts (the call ended); tests
+ */
+export async function sendSignals(
+  body: CompassSignalsRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (body.signals.length === 0) return;
+  try {
+    await fetchImpl('/api/compass/signals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      // The call page may be closing.
+      keepalive: true,
+    });
+  } catch {
+    // Counts only: a lost one changes nothing for the call.
+  }
 }
 
 /**

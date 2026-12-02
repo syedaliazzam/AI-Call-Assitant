@@ -126,6 +126,21 @@ describe('"Wrong screen?" (Mac 1.8.1 / Windows 1.7.5)', () => {
   });
 });
 
+describe('Reconnect on the overlay’s "Transcription stopped" message (ADR-0151, ADR-0173)', () => {
+  it('reaches the live page, as every other button does', () => {
+    expect(isCommand({ type: 'reconnect' })).toBe(true);
+    const { open } = fakeNetwork();
+    const heard: string[] = [];
+    const page = openLiveChannel('s1', open);
+    page.onCommand((command) => heard.push(command.type));
+    const overlay = openLiveChannel('s1', open);
+    overlay.send({ type: 'reconnect' });
+    expect(heard).toEqual(['reconnect']);
+    page.close();
+    overlay.close();
+  });
+});
+
 describe('isCommand and isState', () => {
   it('accepts answer preferences only with known values', () => {
     const style = { format: 'bullets', length: 'short', tone: 'technical' };

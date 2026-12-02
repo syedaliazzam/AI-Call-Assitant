@@ -1,7 +1,7 @@
 /**
  * File: apps/web/src/core/compass/calm.ts
  * Purpose: Calm mode (ADR-0165): in an interview the user is being asked in, Compass never distracts them while they
- *          answer. Decides whether the user is answering, whether new suggestions are held, and whether the end has
+ *          answer. Also whether the user is speaking (every kind of meeting keeps the card still then, ADR-0171). Decides whether the user is answering, whether new suggestions are held, and whether the end has
  *          come, when "questions to ask them" may be suggested.
  * Used by: src/features/live/useCompass.ts
  * Depends on: src/core/transcript/transcript.ts (types)
@@ -9,7 +9,7 @@
  *
  * Pure. Text is never logged.
  */
-import type { MeetingType } from '@kite/shared';
+import type { CompassMode } from '@kite/shared';
 import type { Utterance } from '../transcript/transcript';
 
 /** The user counts as answering while one of their real lines changed this recently, ms. */
@@ -42,8 +42,8 @@ const QUESTION_START =
 
 /** What calm mode sees. */
 export interface CalmInput {
-  /** The kind of meeting (calm mode is for 'interview-candidate' only). */
-  meetingType: MeetingType;
+  /** How Compass behaves in the meeting (calm mode applies to 'calm' only). */
+  mode: CompassMode;
   /** The transcript's visible lines, grey ones too, in time order. */
   lines: readonly Pick<Utterance, 'speaker' | 'text' | 'tStart' | 'tEnd' | 'final' | 'gap'>[];
   /** The clock (Unix ms). */
@@ -86,6 +86,28 @@ export function isRealLine(text: string): boolean {
 }
 
 /**
+ * Whether the user is speaking: one of their real lines changed a moment ago. The card stays as it is meanwhile, in
+ * every kind of meeting (ADR-0171).
+ *
+ * @param lines The transcript's visible lines, grey ones too.
+ * @param now   The clock (Unix ms).
+ * @returns True while they speak.
+ * Called from: ./loop.ts; tests
+ */
+export function isUserSpeaking(
+  lines: readonly Pick<Utterance, 'speaker' | 'text' | 'tEnd' | 'gap'>[],
+  now: number,
+): boolean {
+  return lines.some(
+    (line) =>
+      line.speaker === 'you' &&
+      !line.gap &&
+      now - line.tEnd <= ANSWERING_MS &&
+      isRealLine(line.text),
+  );
+}
+
+/**
  * Whether a turn asks something.
  *
  * @param text The other side's last turn.
@@ -118,7 +140,7 @@ export function asksForQuestions(text: string): boolean {
  * Called from: features/live/useCompass.ts; tests
  */
 export function calmState(input: CalmInput): CalmState {
-  if (input.meetingType !== 'interview-candidate') {
+  if (input.mode !== 'calm') {
     return { calm: false, answering: false, hold: false, closing: false };
   }
   const lines = input.lines.filter((line) => !line.gap && isRealLine(line.text));

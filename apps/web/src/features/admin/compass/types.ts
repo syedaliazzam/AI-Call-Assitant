@@ -63,7 +63,7 @@ export interface CompassUsageRowView {
   email: string;
   /** Live runs. */
   liveRuns: number;
-  /** Drafts, digests and results. */
+  /** Plans, digests and results. */
   otherRuns: number;
   /** Input tokens, cached ones left out. */
   inputTokens: number;
@@ -73,6 +73,18 @@ export interface CompassUsageRowView {
   outputTokens: number;
   /** Estimated cost, dollars. */
   dollars: number;
+}
+
+/** One learning-signal counter (ADR-0173). */
+export interface CompassSignalView {
+  /** The playbook: 'built-in:<type>', 'company:<id>' or 'personal'. */
+  playbook: string;
+  /** The goal's id, or where it came from in brackets. */
+  goal: string;
+  /** What happened (COMPASS_SIGNAL_KINDS). */
+  kind: string;
+  /** How often. */
+  count: number;
 }
 
 /** The page's server actions. */
@@ -97,4 +109,6 @@ export interface CompassAdminData {
   templates: CompassTemplate[];
   /** Use per day and account, or null when the table cannot be read. */
   usage: CompassUsageRowView[] | null;
+  /** The learning signals, or null until migration 0013 has run. */
+  signals: CompassSignalView[] | null;
 }

@@ -822,6 +822,8 @@ export function isCommand(value: unknown): value is CompactCommand {
     'open-chat',
     // ADR-0123.
     'own-question',
+    // ADR-0151 (accepted since ADR-0173): Reconnect on "Transcription stopped".
+    'reconnect',
   ].includes(command.type);
 }
 

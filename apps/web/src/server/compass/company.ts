@@ -14,9 +14,12 @@
 import 'server-only';
 import {
   COMPASS_LIMITS,
+  COMPASS_MODES,
+  COMPASS_STAGE_IDS,
   MEETING_TYPES,
-  type CompassGoal,
+  normaliseTemplate,
   type CompassTemplate,
+  type MeetingType,
 } from '@kite/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -244,14 +247,32 @@ export async function saveCompanyInstructions(
   instructionsCache = null;
 }
 
-/** A goal as stored and as received (cut-off checks; COMPASS_LIMITS). */
-const goalSchema = z.object({
-  id: z.string().min(1).max(80),
-  label: z.string().trim().min(1).max(COMPASS_LIMITS.label),
-  kind: z.enum(['learn', 'say']),
-  description: z.string().max(COMPASS_LIMITS.description).optional(),
-  signals: z.array(z.string().max(COMPASS_LIMITS.signal)).max(COMPASS_LIMITS.signals).optional(),
-  priority: z.number().int().min(0).max(100),
+/** A goal as received (ADR-0169; its source is set when it is read). */
+const goalSchema = z
+  .object({
+    id: z.string().min(1).max(80),
+    title: z.string().trim().min(1).max(COMPASS_LIMITS.title),
+    kind: z.enum(['learn', 'say']),
+    doneWhen: z.string().trim().min(COMPASS_LIMITS.doneWhenMin).max(COMPASS_LIMITS.doneWhen),
+    completedBy: z.enum(['them', 'you', 'either']),
+    notCount: z
+      .array(z.string().max(COMPASS_LIMITS.notCountText))
+      .max(COMPASS_LIMITS.notCount)
+      .optional(),
+    questions: z
+      .array(z.string().max(COMPASS_LIMITS.readyQuestion))
+      .max(COMPASS_LIMITS.questions)
+      .optional(),
+    priority: z.number().int().min(0).max(100),
+    nice: z.boolean().optional(),
+  })
+  .refine((goal) => goal.kind === 'learn' || (goal.questions ?? []).length === 0);
+
+/** A stage as received. */
+const stageSchema = z.object({
+  id: z.enum(COMPASS_STAGE_IDS),
+  title: z.string().trim().min(1).max(40),
+  until: z.number().gt(0).max(1),
 });
 
 /** A company template as the admin page sends it (a new one has no id). */
@@ -262,9 +283,17 @@ export const companyTemplateInput = z.object({
     .optional(),
   name: z.string().trim().min(1).max(COMPASS_LIMITS.templateName),
   meetingType: z.enum(MEETING_TYPES),
+  mode: z.enum(COMPASS_MODES),
   goal: z.string().trim().max(COMPASS_LIMITS.goal),
   goals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
   playbook: z.string().trim().max(COMPASS_LIMITS.playbook),
+  questionStyle: z.string().trim().max(COMPASS_LIMITS.style),
+  triggers: z.string().trim().max(COMPASS_LIMITS.style),
+  stages: z.array(stageSchema).min(1).max(COMPASS_STAGE_IDS.length),
+  wrapUpCues: z.array(z.string().trim().min(1).max(COMPASS_LIMITS.cue)).max(COMPASS_LIMITS.cues),
+  closingGoalIds: z.array(z.string().max(80)).max(COMPASS_LIMITS.goals),
+  /** It is the playbook of its whole meeting type (in place of the built-in one). */
+  forType: z.boolean().optional(),
   plannedMinutes: z
     .number()
     .int()
@@ -275,6 +304,17 @@ export const companyTemplateInput = z.object({
 
 /** A company template as the admin page sends it. */
 export type CompanyTemplateInput = z.infer<typeof companyTemplateInput>;
+
+/** What the goals column holds besides the goals (ADR-0169: it all fits the first version's table). */
+interface StoredPlaybook extends Partial<
+  Pick<
+    CompassTemplate,
+    'mode' | 'stages' | 'questionStyle' | 'triggers' | 'wrapUpCues' | 'closingGoalIds' | 'forType'
+  >
+> {
+  /** The goals. */
+  goals: unknown[];
+}
 
 /** A stored template row. */
 type TemplateRow = typeof compassTemplates.$inferSelect;
@@ -287,33 +327,30 @@ type TemplateRow = typeof compassTemplates.$inferSelect;
  * Called from: listCompanyTemplates(), companyTemplate()
  */
 function toTemplate(row: TemplateRow): CompassTemplate | null {
-  let goals: CompassGoal[];
+  // The goals column holds the goals' list (first version) or an object with the playbook's other parts too.
+  let stored: StoredPlaybook;
   try {
-    const parsed = z.array(goalSchema).parse(JSON.parse(row.goals));
-    goals = parsed.map((goal) => ({
-      id: goal.id,
-      label: goal.label,
-      kind: goal.kind,
-      priority: goal.priority,
-      ...(goal.description ? { description: goal.description } : {}),
-      ...(goal.signals ? { signals: goal.signals } : {}),
-    }));
+    const parsed = JSON.parse(row.goals) as unknown;
+    stored = Array.isArray(parsed) ? { goals: parsed } : (parsed as StoredPlaybook);
   } catch {
     return null;
   }
-  const meetingType = MEETING_TYPES.find((type) => type === row.meetingType);
-  if (!meetingType) return null;
-  return {
+  if (!stored || !Array.isArray(stored.goals)) return null;
+  // 'technical' is the first version's name of 'project'.
+  if (row.meetingType !== 'technical' && !MEETING_TYPES.some((type) => type === row.meetingType)) {
+    return null;
+  }
+  return normaliseTemplate({
     id: `company:${row.templateId}`,
     scope: 'company',
     version: row.version,
     name: row.name,
-    meetingType,
+    meetingType: row.meetingType as MeetingType,
     goal: row.goal,
-    goals,
     playbook: row.playbook,
     ...(row.plannedMinutes === null ? {} : { plannedMinutes: row.plannedMinutes }),
-  };
+    ...stored,
+  } as CompassTemplate);
 }
 
 /**
@@ -440,6 +477,13 @@ export async function saveCompanyTemplate(
   const checked = companyTemplateInput.safeParse(input);
   if (!checked.success) throw new Error('INVALID');
   const value = checked.data;
+  // A playbook for a meeting type is its only one: the next version of the one that exists.
+  if (value.forType && !value.id) {
+    const before = (await listCompanyTemplates(database)).find(
+      (one) => one.forType === true && one.meetingType === value.meetingType,
+    );
+    if (before) value.id = before.id;
+  }
   return writing(async () => {
     let templateId: string = crypto.randomUUID();
     let version = 1;
@@ -455,7 +499,16 @@ export async function saveCompanyTemplate(
       name: value.name,
       meetingType: value.meetingType,
       goal: value.goal,
-      goals: JSON.stringify(value.goals),
+      goals: JSON.stringify({
+        goals: value.goals,
+        mode: value.mode,
+        stages: value.stages,
+        questionStyle: value.questionStyle,
+        triggers: value.triggers,
+        wrapUpCues: value.wrapUpCues,
+        closingGoalIds: value.closingGoalIds,
+        ...(value.forType ? { forType: true } : {}),
+      } satisfies StoredPlaybook),
       playbook: value.playbook,
       plannedMinutes: value.plannedMinutes ?? null,
       archived: false,

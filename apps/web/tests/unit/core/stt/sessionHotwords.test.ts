@@ -23,6 +23,7 @@ import {
   MAX_HOTWORDS,
   ROLE_SCORE,
   TECH_TERM_SCORE,
+  withExtraKeyterms,
   withNameKeyterm,
 } from '@/core/stt/sessionHotwords';
 
@@ -188,6 +189,23 @@ describe('buildHotwords with numbers in terms (ADR-0027)', () => {
   it('respects a typed score on a number term', () => {
     const hotwords = buildHotwords(session('BM25 :3'), []);
     expect(hotwords.find((h) => h.phrase === 'BM TWENTY FIVE')?.score).toBe(3);
+  });
+});
+
+describe('withExtraKeyterms (ADR-0170)', () => {
+  it('adds a call plan’s terms after the session’s own, inside the same limits', () => {
+    const own = ['Freshdesk', 'Toptal'];
+    expect(withExtraKeyterms(own, ['Harbour Lane', 'freshdesk', '42', 'x'.repeat(200)])).toEqual([
+      'Freshdesk',
+      'Toptal',
+      'Harbour Lane',
+    ]);
+    expect(withExtraKeyterms(own, [])).toBe(own);
+    const many = Array.from({ length: 200 }, (_, index) => `Harbour term ${index}`);
+    const full = withExtraKeyterms(own, many);
+    expect(full.slice(0, 2)).toEqual(own);
+    expect(full.length).toBeLessThanOrEqual(100);
+    expect(full.reduce((sum, term) => sum + term.length, 0)).toBeLessThanOrEqual(1_200);
   });
 });
 

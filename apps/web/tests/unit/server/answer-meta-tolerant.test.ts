@@ -39,14 +39,15 @@ async function* source(pieces: string[]): AsyncGenerator<string, null, undefined
 /**
  * Runs pieces through the tolerant live pipeline.
  *
- * @param pieces The model's pieces.
+ * @param pieces       The model's pieces.
+ * @param keepOnlyText ADR-0173: the second try of an empty reply.
  * @returns The text shown, the labels and questions sent, and the stats.
  */
-async function run(pieces: string[]) {
+async function run(pieces: string[], keepOnlyText = false) {
   const stats: ContractStats = { missingMeta: false, missingQuestion: false, strippedTags: 0 };
   const items: ReplyItem[] = [];
   for await (const item of withContractFallback<null>(
-    withAnswerMeta<null>(source(pieces), stats, { tolerant: true }),
+    withAnswerMeta<null>(source(pieces), stats, { tolerant: true, keepOnlyText }),
     FALLBACK,
     stats,
   ))
@@ -138,5 +139,33 @@ describe('mergedQuestionLine (ADR-0143)', () => {
 
   it('reads nothing from a copied template', () => {
     expect(mergedQuestionLine(['for', 'source'])).toEqual({ question: null, meta: null });
+  });
+});
+
+describe('the second try of an empty reply (ADR-0173)', () => {
+  const label = '[[sales|kite|call]]\n';
+  const last = '\n[[question|What does it cost?]]';
+
+  it('shows the reply’s only text, which had been taken for talk about the format', async () => {
+    // A person being played may really ask a question with its label, or speak of several questions.
+    for (const [said, shown] of [
+      ['Question: what does it cost per month?', 'what does it cost per month?'],
+      [
+        'Actually, we have several questions you would have to answer first.',
+        'Actually, we have several questions you would have to answer first.',
+      ],
+    ] as const) {
+      // This is how both tries came back empty before.
+      expect((await run([label, said, last])).text.trim()).toBe('');
+      expect((await run([label, said, last], true)).text.trim()).toBe(shown);
+    }
+  });
+
+  it('keeps talk about the hidden lines out, and changes nothing for a reply with other text', async () => {
+    expect(
+      (await run([label, 'Wait, the required format says a hidden line.', last], true)).text,
+    ).toBe('');
+    const more = [label, 'Question: what does it cost?\nAbout twenty thousand for us.', last];
+    expect((await run(more, true)).text).toBe((await run(more)).text);
   });
 });
