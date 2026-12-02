@@ -1,5 +1,5 @@
 /**
- * Tests for apps/web/src/platform/keymap.ts: the shared table's keys (ADR-0162) map to their actions with
+ * Tests for apps/web/src/platform/keymap.ts: the shared table's keys (ADR-0162, ADR-0174) map to their actions with
  * ⌘ on macOS and Ctrl elsewhere; the other platform's modifier, held-down repeats and keys typed in a text box are
  * not shortcuts; listenForHotkeys() calls the handler, prevents the browser's default and stops listening.
  * The overlay's Transcript key, Ctrl+Alt+T (v1.3.0, ADR-0056), only outside text boxes and never for AltGr letters.
@@ -41,10 +41,13 @@ describe('hotkeyFor (ADR-0162)', () => {
     expect(hotkeyFor(press('Backspace', ctrlShift), false)).toBe('clear-transcript');
     expect(hotkeyFor(press('k', ctrlAlt), false)).toBe('ask-kite');
     expect(hotkeyFor(press('S', ctrlAlt), false)).toBe('script-bar');
-    // The four moved groups.
+    // The moved groups (ADR-0174: previous / next).
     expect(hotkeyFor(press('Backspace', ctrlAlt), false)).toBe('clear');
-    expect(hotkeyFor(press(',', { ...ctrlAlt, code: 'Comma' }), false)).toBe('prev');
-    expect(hotkeyFor(press('.', { ...ctrlAlt, code: 'Period' }), false)).toBe('next');
+    expect(hotkeyFor(press('ArrowLeft', { ...ctrlAlt, code: 'ArrowLeft' }), false)).toBe('prev');
+    expect(hotkeyFor(press('ArrowRight', { ...ctrlAlt, code: 'ArrowRight' }), false)).toBe('next');
+    // ADR-0174: Ctrl+Alt+Up / Down and the nudge keys are not the page's.
+    expect(hotkeyFor(press('ArrowUp', ctrlAlt), false)).toBeNull();
+    expect(hotkeyFor(press('ArrowLeft', { ...ctrlAlt, shiftKey: true }), false)).toBeNull();
     expect(hotkeyFor(press(']', { ...ctrlAlt, code: 'BracketRight' }), false)).toBe('zoom-in');
     expect(hotkeyFor(press('[', { ...ctrlAlt, code: 'BracketLeft' }), false)).toBe('zoom-out');
     expect(hotkeyFor(press(';', { ...ctrlAlt, code: 'Semicolon' }), false)).toBe('zoom-reset');
@@ -60,7 +63,10 @@ describe('hotkeyFor (ADR-0162)', () => {
     }
   });
 
-  it('no longer reads ADR-0161’s keys', () => {
+  it('no longer reads ADR-0161’s keys, nor ADR-0162’s previous / next', () => {
+    const ctrlAlt = { ctrlKey: true, altKey: true };
+    expect(hotkeyFor(press(',', { ...ctrlAlt, code: 'Comma' }), false)).toBeNull();
+    expect(hotkeyFor(press('.', { ...ctrlAlt, code: 'Period' }), false)).toBeNull();
     expect(hotkeyFor(press("'", { ctrlKey: true, code: 'Quote' }), false)).toBeNull();
     expect(hotkeyFor(press('g', { ctrlKey: true, altKey: true }), false)).toBeNull();
     const shift = { ctrlKey: true, altKey: true, shiftKey: true };
@@ -76,8 +82,8 @@ describe('hotkeyFor (ADR-0162)', () => {
     expect(hotkeyFor(press('Enter', { ...cmdOpt, code: 'Enter' }), true)).toBe('screenshot-send');
     expect(hotkeyFor(press('˚', { ...cmdOpt, code: 'KeyK' }), true)).toBe('ask-kite');
     expect(hotkeyFor(press('ß', { ...cmdOpt, code: 'KeyS' }), true)).toBe('script-bar');
-    expect(hotkeyFor(press('≤', { ...cmdOpt, code: 'Comma' }), true)).toBe('prev');
-    expect(hotkeyFor(press('≥', { ...cmdOpt, code: 'Period' }), true)).toBe('next');
+    expect(hotkeyFor(press('ArrowLeft', { ...cmdOpt, code: 'ArrowLeft' }), true)).toBe('prev');
+    expect(hotkeyFor(press('ArrowRight', { ...cmdOpt, code: 'ArrowRight' }), true)).toBe('next');
     expect(hotkeyFor(press('‘', { ...cmdOpt, code: 'BracketRight' }), true)).toBe('zoom-in');
     expect(hotkeyFor(press('Backspace', { ...cmdOpt, code: 'Backspace' }), true)).toBe('clear');
     // ⌃ (Mac 1.8.1 and 1.8.2) is no shortcut, with or without ⌘.
@@ -103,7 +109,7 @@ describe('hotkeyFor (ADR-0162)', () => {
   });
 
   it('reads punctuation by its character where the place is unknown', () => {
-    expect(hotkeyFor(press(',', { ctrlKey: true, altKey: true }), false)).toBe('prev');
+    expect(hotkeyFor(press(';', { ctrlKey: true, altKey: true }), false)).toBe('zoom-reset');
   });
 });
 
@@ -124,7 +130,7 @@ describe('hotkeyFor in the chat bar (spec S14)', () => {
     expect(hotkeyFor(press('Enter', { ctrlKey: true, target: input }), false)).toBeNull();
     const alt = { ctrlKey: true, altKey: true, target: input };
     expect(hotkeyFor(press('k', alt), false)).toBeNull();
-    expect(hotkeyFor(press(',', { ...alt, code: 'Comma' }), false)).toBeNull();
+    expect(hotkeyFor(press('ArrowLeft', { ...alt, code: 'ArrowLeft' }), false)).toBeNull();
   });
 });
 

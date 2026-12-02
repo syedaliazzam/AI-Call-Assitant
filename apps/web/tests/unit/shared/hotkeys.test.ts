@@ -4,8 +4,8 @@
  * cannot shadow another Kite shortcut; every global shortcut has a Settings row, and the script
  * bar is a page action the shell forwards (like Answer), not an overlay action. ADR-0110 (amended 27 Nov 2026,
  * Mac 1.8.1; ADR-0139, Mac 1.8.3): the Mac keys are the Windows keys with Command (⌘); the whole table pinned on both systems;
- * ADR-0162: the final table (the keys from before ADR-0161 but four groups), which defaults share a meeting app's key on
- * purpose, and Settings' rows written from the registered keys; which keys the page handles. ADR-0139: the rows are grouped by purpose with an icon and a description; keyCombos() and spokenKeys().
+ * ADR-0162, ADR-0174: the final table (the keys from before ADR-0161 but three groups), which defaults share a meeting
+ * app's key on purpose, the notes on the two rows ADR-0174 moved, and Settings' rows written from the registered keys; which keys the page handles. ADR-0139: the rows are grouped by purpose with an icon and a description; keyCombos() and spokenKeys().
  */
 import {
   ASK_KITE_HOTKEY,
@@ -25,6 +25,7 @@ import {
   keyClashes,
   keyCombos,
   HOTKEY_ROWS,
+  HOTKEYS_0162,
   HOTKEYS_BEFORE_0161,
   MAC_GLOBAL_HOTKEYS,
   macKeys,
@@ -50,11 +51,8 @@ describe('key-cap chips (spec §4)', () => {
     expect(keycapParts(hotkeyAccelerator('screenshot'), false)).toEqual(['Ctrl', '⇧', '↵']);
     expect(keycapParts(hotkeyAccelerator('chat'), false)).toEqual(['Ctrl', '⇧', '␣']);
     expect(keycapParts(hotkeyAccelerator('clear'), false)).toEqual(['Ctrl', 'Alt', '⌫']);
-    expect(keycapParts(hotkeyAccelerator('overlay-row-top'), false)).toEqual([
-      'Ctrl',
-      'Alt',
-      'PgUp',
-    ]);
+    expect(keycapParts(hotkeyAccelerator('overlay-row-top'), false)).toEqual(['Ctrl', '⇧', '↑']);
+    expect(keycapParts('CommandOrControl+Alt+PageUp', false)).toEqual(['Ctrl', 'Alt', 'PgUp']);
   });
 
   it('shows ⌘ and ⌥ on macOS', () => {
@@ -79,8 +77,8 @@ describe('Kite shortcuts', () => {
       screenshot: 'CommandOrControl+Shift+Enter',
       chat: 'CommandOrControl+Shift+Space',
       'screenshot-send': 'CommandOrControl+Alt+Enter',
-      prev: 'CommandOrControl+Alt+,',
-      next: 'CommandOrControl+Alt+.',
+      prev: 'CommandOrControl+Alt+Left',
+      next: 'CommandOrControl+Alt+Right',
       clear: 'CommandOrControl+Alt+Backspace',
       'clear-transcript': 'CommandOrControl+Shift+Backspace',
       'zoom-in': 'CommandOrControl+Alt+]',
@@ -136,14 +134,14 @@ describe('Kite shortcuts', () => {
   });
 });
 
-describe('moving the overlay (ADR-0162)', () => {
-  it('jumps between positions with Ctrl+Alt+Home / End / Page Up / Page Down, and nudges with Ctrl+Alt+Shift+Arrows', () => {
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-left']).toBe('CommandOrControl+Alt+Home');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-right']).toBe('CommandOrControl+Alt+End');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-top']).toBe('CommandOrControl+Alt+PageUp');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-bottom']).toBe('CommandOrControl+Alt+PageDown');
+describe('moving the overlay (ADR-0174)', () => {
+  it('jumps between positions with Ctrl+Shift+Arrows, and nudges with Ctrl+Alt+Shift+Arrows', () => {
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-left']).toBe('CommandOrControl+Shift+Left');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-right']).toBe('CommandOrControl+Shift+Right');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-top']).toBe('CommandOrControl+Shift+Up');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-bottom']).toBe('CommandOrControl+Shift+Down');
     expect(DEFAULT_GLOBAL_HOTKEYS['overlay-up']).toBe('CommandOrControl+Alt+Shift+Up');
-    expect(Object.values(DEFAULT_GLOBAL_HOTKEYS)).not.toContain('CommandOrControl+Alt+Left');
+    expect(Object.values(DEFAULT_GLOBAL_HOTKEYS)).not.toContain('CommandOrControl+Alt+Home');
   });
 
   it('never shares keys between two shortcuts', () => {
@@ -153,7 +151,7 @@ describe('moving the overlay (ADR-0162)', () => {
 
   it('lists the move row with its new keys', () => {
     const row = HOTKEY_ROWS.find((candidate) => candidate.actions.includes('overlay-spot-left'));
-    expect(row?.keysOverride).toBe('CommandOrControl+Alt+Home / End / PageUp / PageDown');
+    expect(row?.keysOverride).toBe('CommandOrControl+Shift+Arrows');
   });
 });
 
@@ -185,13 +183,14 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
 
   it('shows ⌘ and ⌥ on a Mac and Ctrl elsewhere, in chips, labels and spoken words', () => {
     expect(keycapParts(hotkeyAccelerator('answer', true), true)).toEqual(['⌘', '↵']);
-    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '⌥', ',']);
+    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '⌥', '←']);
     expect(keycapParts(hotkeyAccelerator('overlay-toggle', true), true)).toEqual(['⌘', '⌥', 'Y']);
     expect(hotkeyLabel(hotkeyAccelerator('clear-transcript', true), true)).toBe('⌘ ⇧ ⌫');
     expect(hotkeyLabel(hotkeyAccelerator('ask-kite', true), true)).toBe('⌘ ⌥ K');
     expect(hotkeyLabel(hotkeyAccelerator('clear'), false)).toBe('Ctrl+Alt+⌫');
-    expect(hotkeyLabel(hotkeyAccelerator('overlay-row-bottom'), false)).toBe('Ctrl+Alt+PgDn');
-    expect(focusedHotkeys(true).next).toBe('Command+Alt+.');
+    expect(hotkeyLabel(hotkeyAccelerator('overlay-row-bottom'), false)).toBe('Ctrl+Shift+↓');
+    expect(hotkeyLabel('CommandOrControl+Alt+PageDown', false)).toBe('Ctrl+Alt+PgDn');
+    expect(focusedHotkeys(true).next).toBe('Command+Alt+Right');
     expect(focusedHotkeys(false)).toEqual(FOCUSED_HOTKEYS);
     // An older Mac app's ⌃ keys still read as ⌃ (Settings shows what it holds).
     expect(keycapParts('Control+Enter', true)).toEqual(['⌃', '↵']);
@@ -201,9 +200,9 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const mac = hotkeyRows(true);
     expect(mac.map((row) => row.id)).toEqual(HOTKEY_ROWS.map((row) => row.id));
     const row = (action: string) => mac.find((one) => one.actions.includes(action as never))!;
-    expect(row('prev').keysOverride).toBe('Command+Alt+, / .');
+    expect(row('prev').keysOverride).toBe('Command+Alt+Left / Right');
     expect(row('zoom-in').keysOverride).toBe('Command+Alt+] / [ / ;');
-    expect(row('overlay-row-top').keysOverride).toBe('Command+Alt+Home / End / PageUp / PageDown');
+    expect(row('overlay-row-top').keysOverride).toBe('Command+Shift+Arrows');
     expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Arrows');
     expect(row('answer').accelerator).toBe('Command+Enter');
     expect(row('screenshot-send').accelerator).toBe('Command+Alt+Enter');
@@ -216,11 +215,9 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     // The Windows rows' group keys are unchanged.
     const windows = (action: string) =>
       HOTKEY_ROWS.find((one) => one.actions.includes(action as never))!;
-    expect(windows('prev').keysOverride).toBe('CommandOrControl+Alt+, / .');
+    expect(windows('prev').keysOverride).toBe('CommandOrControl+Alt+Left / Right');
     expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+Alt+] / [ / ;');
-    expect(windows('overlay-row-top').keysOverride).toBe(
-      'CommandOrControl+Alt+Home / End / PageUp / PageDown',
-    );
+    expect(windows('overlay-row-top').keysOverride).toBe('CommandOrControl+Shift+Arrows');
   });
 
   it('ADR-0139: holds Ask AI outside a call on Windows only, and its row says so', () => {
@@ -304,7 +301,7 @@ describe('Settings rows by purpose (ADR-0139)', () => {
   });
 });
 
-describe('the key table, Windows and Mac (ADR-0162)', () => {
+describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
   /** Every call shortcut: Windows, then Mac (Mac 1.8.3 and the web app on a Mac). */
   const TABLE: Readonly<Record<string, readonly [string, string]>> = {
     answer: ['CommandOrControl+Enter', 'Command+Enter'],
@@ -313,8 +310,8 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
     'screenshot-send': ['CommandOrControl+Alt+Enter', 'Command+Alt+Enter'],
     'clear-transcript': ['CommandOrControl+Shift+Backspace', 'Command+Shift+Backspace'],
     clear: ['CommandOrControl+Alt+Backspace', 'Command+Alt+Backspace'],
-    prev: ['CommandOrControl+Alt+,', 'Command+Alt+,'],
-    next: ['CommandOrControl+Alt+.', 'Command+Alt+.'],
+    prev: ['CommandOrControl+Alt+Left', 'Command+Alt+Left'],
+    next: ['CommandOrControl+Alt+Right', 'Command+Alt+Right'],
     'zoom-in': ['CommandOrControl+Alt+]', 'Command+Alt+]'],
     'zoom-out': ['CommandOrControl+Alt+[', 'Command+Alt+['],
     'zoom-reset': ['CommandOrControl+Alt+;', 'Command+Alt+;'],
@@ -322,10 +319,10 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
     'script-bar': ['CommandOrControl+Alt+S', 'Command+Alt+S'],
     'click-through': ['CommandOrControl+Alt+X', 'Command+Alt+X'],
     record: ['CommandOrControl+Alt+R', 'Command+Alt+R'],
-    'overlay-spot-left': ['CommandOrControl+Alt+Home', 'Command+Alt+Home'],
-    'overlay-spot-right': ['CommandOrControl+Alt+End', 'Command+Alt+End'],
-    'overlay-row-top': ['CommandOrControl+Alt+PageUp', 'Command+Alt+PageUp'],
-    'overlay-row-bottom': ['CommandOrControl+Alt+PageDown', 'Command+Alt+PageDown'],
+    'overlay-spot-left': ['CommandOrControl+Shift+Left', 'Command+Shift+Left'],
+    'overlay-spot-right': ['CommandOrControl+Shift+Right', 'Command+Shift+Right'],
+    'overlay-row-top': ['CommandOrControl+Shift+Up', 'Command+Shift+Up'],
+    'overlay-row-bottom': ['CommandOrControl+Shift+Down', 'Command+Shift+Down'],
     'overlay-up': ['CommandOrControl+Alt+Shift+Up', 'Command+Alt+Shift+Up'],
     'overlay-down': ['CommandOrControl+Alt+Shift+Down', 'Command+Alt+Shift+Down'],
     'overlay-left': ['CommandOrControl+Alt+Shift+Left', 'Command+Alt+Shift+Left'],
@@ -343,31 +340,39 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
     expect(TRANSCRIPT_HOTKEY).toBe('CommandOrControl+Alt+T');
   });
 
-  it('is the table from before ADR-0161 but for four groups (ADR-0162)', () => {
+  it('is the table from before ADR-0161 but for three groups (ADR-0174: move is back)', () => {
     const changed = GLOBAL_HOTKEYS.filter(
       (action) => DEFAULT_GLOBAL_HOTKEYS[action] !== HOTKEYS_BEFORE_0161[action],
+    );
+    expect([...changed].sort()).toEqual(
+      ['prev', 'next', 'clear', 'zoom-in', 'zoom-out', 'zoom-reset'].sort(),
+    );
+    expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_BEFORE_0161['ask-kite']);
+  });
+
+  it('is ADR-0162’s table but for move and previous / next (ADR-0174)', () => {
+    const changed = GLOBAL_HOTKEYS.filter(
+      (action) => DEFAULT_GLOBAL_HOTKEYS[action] !== HOTKEYS_0162[action],
     );
     expect([...changed].sort()).toEqual(
       [
         'prev',
         'next',
-        'clear',
-        'zoom-in',
-        'zoom-out',
-        'zoom-reset',
         'overlay-spot-left',
         'overlay-spot-right',
         'overlay-row-top',
         'overlay-row-bottom',
       ].sort(),
     );
-    expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_BEFORE_0161['ask-kite']);
+    expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_0162['ask-kite']);
   });
 
   it('the moved ones clash with nothing published; the others’ clashes are the accepted ones', () => {
-    /** The defaults that share a key with Teams, Meet or Zoom, kept on purpose (ADR-0162). */
+    /** The defaults that share a key with Teams, Meet or Zoom, kept on purpose (ADR-0162, ADR-0174: prev, next). */
     const KEPT = {
       windows: [
+        'prev',
+        'next',
         'answer',
         'screenshot',
         'chat',
@@ -380,6 +385,8 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
         'ask-kite',
       ],
       mac: [
+        'prev',
+        'next',
         'answer',
         'screenshot',
         'chat',
@@ -404,9 +411,29 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
             : HOTKEYS_BEFORE_0161[action as 'answer'])
         )
           continue;
+        if (action === 'prev' || action === 'next') continue;
         expect(keyClashes(accelerator, mac), action).toEqual([]);
       }
     }
+  });
+
+  it('knows who else uses ADR-0174’s keys, and both rows say so in a note', () => {
+    const owners = (action: 'prev' | 'next' | 'overlay-spot-left', mac: boolean) =>
+      keyClashes(hotkeyAccelerator(action, mac), mac).map((clash) => clash.owner);
+    for (const action of ['prev', 'next'] as const) {
+      expect(owners(action, false)).toEqual(['Microsoft Teams', 'Windows']);
+      expect(owners(action, true)).toEqual(['Microsoft Teams', 'Chrome and Edge']);
+    }
+    expect(owners('overlay-spot-left', false)).toEqual(['Windows']);
+    expect(owners('overlay-spot-left', true)).toEqual(['macOS']);
+    const notes = (mac: boolean) =>
+      Object.fromEntries(hotkeyRows(mac).flatMap((row) => (row.note ? [[row.id, row.note]] : [])));
+    expect(Object.keys(notes(false))).toEqual(['prev-next', 'move']);
+    expect(Object.keys(notes(true))).toEqual(['prev-next', 'move']);
+    expect(notes(false)['prev-next']).toContain('rotate the screen');
+    expect(notes(true)['prev-next']).toContain('switch tabs');
+    expect(notes(false).move).toContain('Ctrl+Shift + arrows select text');
+    expect(notes(true).move).toContain('⌘ ⇧ + arrows select text');
   });
 
   it('Settings’ rows show exactly the registered keys, on both systems (ADR-0162)', () => {
@@ -423,7 +450,7 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
     }
   });
 
-  it('marks the four changed rows with what they were, and no other (ADR-0162)', () => {
+  it('marks the changed rows with what they last were, and no other (ADR-0162, ADR-0174)', () => {
     const was = (mac: boolean) =>
       Object.fromEntries(
         hotkeyRows(mac).flatMap((row) =>
@@ -431,16 +458,16 @@ describe('the key table, Windows and Mac (ADR-0162)', () => {
         ),
       );
     expect(was(false)).toEqual({
-      'prev-next': 'Ctrl+← / →',
+      'prev-next': 'Ctrl+Alt+, / .',
       clear: 'Ctrl+⌫',
       zoom: 'Ctrl+= / - / 0',
-      move: 'Ctrl+Shift+Arrows',
+      move: 'Ctrl+Alt+Home / End / PgUp / PgDn',
     });
     expect(was(true)).toEqual({
-      'prev-next': '⌘ ← / →',
+      'prev-next': '⌘ ⌥ , / .',
       clear: '⌘ ⌫',
       zoom: '⌘ = / - / 0',
-      move: '⌘ ⇧ Arrows',
+      move: '⌘ ⌥ Home / End / PgUp / PgDn',
     });
   });
 

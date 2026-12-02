@@ -80,15 +80,15 @@ describe('createDesktopPlatform', () => {
     const onWindows = vi.fn();
     const stops = [mac.onHotkey(onMac), windows.onHotkey(onWindows)];
     /**
-     * A keydown of Ctrl+Alt+, (the previous answer) with one modifier.
+     * A keydown of Ctrl+Alt+Left (the previous answer) with one modifier.
      *
      * @param meta True for ⌘ (the Windows key), false for Ctrl.
      * @returns The event.
      */
     const left = (meta: boolean) =>
       Object.assign(new Event('keydown'), {
-        key: ',',
-        code: 'Comma',
+        key: 'ArrowLeft',
+        code: 'ArrowLeft',
         ctrlKey: !meta,
         metaKey: meta,
         shiftKey: false,

@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.88.0"
+version: "4.89.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-03"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.88.0, **Current**: the only document to build from |
+| Version | 4.89.0, **Current**: the only document to build from |
+| Changes in 4.89.0 | **Arrow keys for moving the overlay and for previous / next answer** (ADR-0174, updates ADR-0162; web, desktop Windows 1.7.12 and Mac 1.8.8). §7.3: the jumps are back on Ctrl+Shift+arrows (⌘ ⇧) and previous / next is on Ctrl+Alt+← / → (⌘ ⌥); every other key is unchanged. Earlier defaults move by themselves; the one-time notice lists the two; Settings → Hotkeys says on both rows who else uses the keys. |
 | Changes in 4.88.0 | **Compass v2** (ADR-0169 to ADR-0173; web only). §6.4: one goal format and seven playbooks (admin-editable, in the first version's tables); an automatic, checked plan (`/api/compass/plan`, replaces `/draft`) on one card in the wizard's "Call plan" step, drafted at Connect when none is confirmed; live automation (never an empty question, auto-used, auto-move-on, side and "does not count" checks, talking points, stages, heads-up, discovered goals, tracker mode, a still card while the user speaks); actions, a follow-up draft and carry-over after the call; learning signals (`/api/compass/signals`, migration 0013). §5: the overlay's transcript button and key show or hide the whole left side with Compass; the overlay's Reconnect works. §6.1: the second try of an empty reply, on one's own with the assistant, says a reply is waited for (`mustReply`). With Compass on, the session's own documents go to OpenAI for the plan. |
 | Changes in 4.87.0 | **Compass** (ADR-0164 to ADR-0168; web, desktop Windows 1.7.11 and Mac 1.8.7): an optional second AI (OpenAI) that reads the live transcript, tracks the meeting's goals, keeps facts, suggests the next question and writes results after the call. §6.4 is new; §7.2 `/api/compass/*`; §7.4 database version 14; §7.3 the Transcript key is held while Compass is on; §8.1 and §10.1 the data sent and the `KITE_COMPASS_*` variables. Off by default, per session; behind a kill switch, for admins at first. The answers are unchanged except `extraContext`, sent only with a question to the assistant while Compass is on. |
 | Changes in 4.86.0 | **The GPT models are retired from the call assistant** (ADR-0163; web only, no prompt or desktop change). §5 / §6.1 / §7.2: GPT-5.6 Luna and Terra are in no model list; a session or default set to one moves to Claude Haiku, and the server answers a request for one with Claude Haiku. No answer path (live answers, chat, Ask AI, voice questions, screenshots, warm-ups), script or admin page reads `OPENAI_API_KEY` any more: the key is Compass's alone (a unit test reads the source for it). Admin → Usage has no OpenAI switch or column; `usage_day.openai_requests` keeps its old counts. `KITE_MODEL_OPENAI_FAST` and `KITE_MODEL_OPENAI_SMART` are gone. The lines handed to the notes at End keep the other side's voices. |
@@ -504,15 +505,17 @@ Default hotkeys (ADR-0029). The page's keys are in `platform/keymap.ts` and do n
 
 4.85.0 (ADR-0162): the keys from before ADR-0161, except previous / next, Clear answers, move and zoom. Windows 1.7.9 and Mac 1.8.5 hold ADR-0161's keys (`HOTKEYS_0161`), older apps the earlier ones (`HOTKEYS_BEFORE_0161`), until they update.
 
+4.89.0 (ADR-0174): the jumps and previous / next moved. Windows 1.7.10 and 1.7.11 and Mac 1.8.6 and 1.8.7 hold ADR-0162's keys (`HOTKEYS_0162`) until they update.
+
 ADR-0166 (Windows 1.7.11, Mac 1.8.7): Transcript (Ctrl+Alt+T, ⌘⌥T) is held from any app only during a call with Compass on, while the page asks (`setTranscriptHotkey`), so it works with Click-through on (since 4.88.0 it shows or hides the overlay's whole left side); it is released when the page asks, at End and on quit, and tried again like the other taken keys. Without Compass it works only while the bars have focus, as before. The press arrives as the `transcript` action.
 
-| Action | macOS (1.8.6, and the web app on a Mac) | Windows (1.7.10) | Works |
+| Action | macOS (1.8.8, and the web app on a Mac) | Windows (1.7.12) | Works |
 |---|---|---|---|
 | Answer (4.61.0, ADR-0123: on a call the other person, on your own what you said since your last answer; 4.65.0: greetings included) | ⌘ Enter | Ctrl+Enter | Any app, during a call |
 | Screenshot (4.66.0: the screen under the mouse pointer) | ⌘ Shift Enter | Ctrl+Shift+Enter | Any app, during a call |
 | What you said since your last answer (4.61.0, ADR-0123, 4.65.0; it was the voice question, 4.22.0) | ⌘ Shift Space | Ctrl+Shift+Space | Any app, during a call |
 | Screenshot and voice question (4.22.0) | ⌘ ⌥ Enter | Ctrl+Alt+Enter | Any app, during a call |
-| Previous / next answer | ⌘ ⌥ , / . | Ctrl+Alt+, / . | Any app, during a call (desktop 1.6.4; before: Kite focused only) |
+| Previous / next answer (4.89.0) | ⌘ ⌥ ← / → | Ctrl+Alt+← / → | Any app, during a call (desktop 1.6.4; before: Kite focused only) |
 | Clear answers (4.22.0: clears them from the screen) | ⌘ ⌥ Backspace | Ctrl+Alt+Backspace | Any app, during a call (desktop 1.6.4) |
 | Clear transcript | ⌘ Shift Backspace | Ctrl+Shift+Backspace | Any app, during a call (desktop 1.6.4) |
 | Zoom in / out / reset (4.22.0) | ⌘ ⌥ ] / [ / ; | Ctrl+Alt+] / [ / ; | Any app, during a call (desktop 1.6.4) |
@@ -520,7 +523,7 @@ ADR-0166 (Windows 1.7.11, Mac 1.8.7): Transcript (Ctrl+Alt+T, ⌘⌥T) is held f
 | Show or hide overlay (4.66.0, ADR-0127; Ctrl+Alt+H before Windows 1.7.5 / Mac 1.8.1) | ⌘ ⌥ Y | Ctrl+Alt+Y | Any app, during a call |
 | Start or stop recording (asks first unless consent was ticked at Connect; ADR-0068, ADR-0082) | ⌘ ⌥ R | Ctrl+Alt+R | Any app, during a call (desktop 1.5.0) |
 | Click-through, Transcript, Script bar, Ask AI (4.60.0: during an overlay call Ask AI's key opens the chat bar) | ⌘ ⌥ X / T / S / K | Ctrl+Alt+X / T / S / K | As before (Transcript: while the bars have focus; Ask AI: Windows any time, Mac 1.8.3 during a call only) |
-| Jump between the six positions (ADR-0095) / nudge | ⌘ ⌥ Home, End, Page Up, Page Down / ⌘ ⌥ Shift Arrows | Ctrl+Alt+Home, End, Page Up, Page Down / Ctrl+Alt+Shift+Arrows | Any app, during a call |
+| Jump between the six positions (ADR-0095; 4.89.0) / nudge | ⌘ Shift Arrows / ⌘ ⌥ Shift Arrows | Ctrl+Shift+Arrows / Ctrl+Alt+Shift+Arrows | Any app, during a call |
 
 ### 7.4 Data model (IndexedDB, Dexie)
 

@@ -11,6 +11,8 @@
  *          ADR-0162 (Windows 1.7.10, Mac 1.8.6): the keys from before ADR-0161, except four groups that took common
  *          text-editing or zoom keys (previous / next, Clear answers, move the overlay, zoom). migrateHotkey() moves an
  *          earlier default and keeps a key the user chose; meetingKeys.ts holds the other apps' shortcuts.
+ *          ADR-0174 (Windows 1.7.12, Mac 1.8.8): moving the overlay is back on Ctrl+Shift+arrows, and previous / next is
+ *          on Ctrl+Alt+Left / Right; both rows carry a note on who else uses those keys.
  * Used by: apps/web/src/platform (types.ts, desktop.ts, keymap.ts), apps/web/src/features/live,
  *          apps/web/src/features/settings, apps/desktop/src/hotkeys.ts, apps/desktop/src/preload.ts
  * Depends on: nothing (types and constants only)
@@ -101,7 +103,8 @@ export type OverlayJump =
  * Something the shell does to the overlay window itself, without the page: show or hide it, jump
  * between positions, or nudge it a little (`overlay-up` and so on). Until 1.2.0 the nudge was on
  * Ctrl+Alt+Arrows and a bigger nudge (`-big`) on Ctrl+Alt+Shift+Arrows; 1.3.0 has no bigger nudge. The jumps
- * were on Ctrl+Alt+Arrows from 1.3.0 to 1.6.5 and are on Ctrl+Shift+Arrows from desktop 1.7.0 (ADR-0095).
+ * were on Ctrl+Alt+Arrows from 1.3.0 to 1.6.5 and are on Ctrl+Shift+Arrows from desktop 1.7.0 (ADR-0095), except in
+ * Windows 1.7.9 to 1.7.11 and Mac 1.8.5 to 1.8.7 (ADR-0161, ADR-0162: Ctrl+Alt+Home and the like; back in ADR-0174).
  */
 export type OverlayAction = 'overlay-toggle' | `overlay-${OverlayDirection}` | OverlayJump;
 
@@ -188,9 +191,9 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   'clear-transcript': 'CommandOrControl+Shift+Backspace',
   // ADR-0162: Ctrl+Backspace (⌘⌫) deletes a word, or the line, in every text box.
   clear: 'CommandOrControl+Alt+Backspace',
-  // ADR-0162: Ctrl+← / → (⌘← / →) move the cursor in every text box. These are the keys marked < and >.
-  prev: 'CommandOrControl+Alt+,',
-  next: 'CommandOrControl+Alt+.',
+  // ADR-0174: Ctrl+Alt+, / . until Windows 1.7.11 and Mac 1.8.7 (ADR-0162); Ctrl+← / → (⌘← / →) move the cursor.
+  prev: 'CommandOrControl+Alt+Left',
+  next: 'CommandOrControl+Alt+Right',
   // ADR-0162: Ctrl+= / - / 0 (⌘) zoom Teams, Zoom's chat and the browser Meet runs in.
   'zoom-in': 'CommandOrControl+Alt+]',
   'zoom-out': 'CommandOrControl+Alt+[',
@@ -203,12 +206,12 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   'click-through': 'CommandOrControl+Alt+X',
   // Desktop 1.5.0 (ADR-0068): the live page asks for consent first.
   record: 'CommandOrControl+Alt+R',
-  // v1.3.0 (ADR-0056): the jumps between the six positions. ADR-0162: Ctrl+Shift+Arrows select text in every text box.
-  // On a laptop Home, End, Page Up and Page Down are Fn with the arrow keys, so they still point the way it moves.
-  'overlay-spot-left': 'CommandOrControl+Alt+Home',
-  'overlay-spot-right': 'CommandOrControl+Alt+End',
-  'overlay-row-top': 'CommandOrControl+Alt+PageUp',
-  'overlay-row-bottom': 'CommandOrControl+Alt+PageDown',
+  // v1.3.0 (ADR-0056): the jumps between the six positions. ADR-0174: back on Ctrl+Shift+Arrows (Ctrl+Alt+Home and the
+  // like in ADR-0162). They select text in other apps, which those lose during a call: the developer's choice.
+  'overlay-spot-left': 'CommandOrControl+Shift+Left',
+  'overlay-spot-right': 'CommandOrControl+Shift+Right',
+  'overlay-row-top': 'CommandOrControl+Shift+Up',
+  'overlay-row-bottom': 'CommandOrControl+Shift+Down',
   // The small nudge.
   'overlay-up': 'CommandOrControl+Alt+Shift+Up',
   'overlay-down': 'CommandOrControl+Alt+Shift+Down',
@@ -218,7 +221,7 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
 
 /**
  * The defaults before Windows 1.7.9 and Mac 1.8.5 (a Mac: with Command for Ctrl), with Ask AI's: the keys people know.
- * ADR-0162 keeps all of them but four groups; Settings and the one-time notice show what those were.
+ * ADR-0162 kept all of them but four groups, ADR-0174 all but three (move is back).
  */
 export const HOTKEYS_BEFORE_0161: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
   answer: 'CommandOrControl+Enter',
@@ -279,6 +282,24 @@ export const HOTKEYS_0161: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
 };
 
 /**
+ * ADR-0174: the defaults of ADR-0162 (Windows 1.7.10 and 1.7.11, Mac 1.8.6 and 1.8.7). Apps that have not updated hold
+ * them; migrateHotkey() moves them, and the one-time notice lists what differs from them.
+ */
+export const HOTKEYS_0162: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
+  ...HOTKEYS_BEFORE_0161,
+  clear: 'CommandOrControl+Alt+Backspace',
+  prev: 'CommandOrControl+Alt+,',
+  next: 'CommandOrControl+Alt+.',
+  'zoom-in': 'CommandOrControl+Alt+]',
+  'zoom-out': 'CommandOrControl+Alt+[',
+  'zoom-reset': 'CommandOrControl+Alt+;',
+  'overlay-spot-left': 'CommandOrControl+Alt+Home',
+  'overlay-spot-right': 'CommandOrControl+Alt+End',
+  'overlay-row-top': 'CommandOrControl+Alt+PageUp',
+  'overlay-row-bottom': 'CommandOrControl+Alt+PageDown',
+};
+
+/**
  * A Windows key as a Mac holds it (ADR-0139, Mac 1.8.3): Command (⌘) for Ctrl and Option (⌥) for Alt, as ParakeetAI
  * does on a Mac. Written out as "Command" (not "CommandOrControl") so a Mac key can never be read as Ctrl, and so a
  * Mac 1.8.1 / 1.8.2 app's reported "Control+…" keys differ from the table's (Settings then shows what it holds).
@@ -299,6 +320,7 @@ export function macKeys(accelerator: string): string {
  *
  * Older Mac apps hold other keys until they update (each reports what it holds, and the screens show that:
  * heldAccelerator(), heldRowKeys()):
+ * - Mac 1.8.6 and 1.8.7: HOTKEYS_0162 with Command;
  * - Mac 1.8.5: HOTKEYS_0161 with Command;
  * - Mac 1.8.3 and 1.8.4: HOTKEYS_BEFORE_0161 with Command;
  * - Mac 1.8.1 and 1.8.2 (ADR-0110 amended 27 Nov 2026): the same keys with Control (⌃) for Ctrl;
@@ -489,10 +511,12 @@ export interface HotkeyRow {
   /** The global shortcuts this row stands for (to report conflicts). */
   actions: readonly (GlobalHotkey | 'transcript')[];
   /**
-   * ADR-0162: the keys it had before ADR-0161 (an accelerator, or a group in words), only where they changed: Settings
-   * shows "Changed" and what they were.
+   * ADR-0162: the keys it had before (an accelerator, or a group in words), only where they changed: Settings shows
+   * "Changed" and what they were. ADR-0174: the last release's keys where those differ, else the ones before ADR-0161.
    */
   changedFrom?: string;
+  /** ADR-0174: who else uses the default keys, in one line; Settings shows it under the row. */
+  note?: string;
   /**
    * Which desktop apps the row is for (v1.3.0, ADR-0056): 'positions' for one with the six positions
    * (1.3.0 and later, and the browser's list), 'classic' only for an older desktop app. Absent: all.
@@ -542,6 +566,10 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       accelerator: keys.prev,
       scope: 'global',
       actions: ['prev', 'next'],
+      // ADR-0174: a Mac browser may keep its tab keys from the page (the desktop app takes them during a call).
+      note: mac
+        ? 'Chrome and Edge switch tabs with these keys. The desktop app takes them during a call; in a browser the tab may switch instead.'
+        : 'Some graphics drivers rotate the screen with Ctrl+Alt+arrows. If yours does, turn that off in the driver’s settings.',
     },
     {
       id: 'clear',
@@ -598,15 +626,16 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       actions: ['script-bar'],
     },
     {
-      // ADR-0162: Ctrl+Alt+Home / End / Page Up / Page Down; Settings shows an older app's own keys.
+      // ADR-0174: Ctrl+Shift+arrows; Settings shows an older app's own keys.
       id: 'move',
       group: 'overlay',
       icon: 'move',
       label: 'Move the overlay',
-      description: 'Home or End along its row, Page Up or Page Down between the rows.',
+      description: 'Left or right along its row, up or down between the rows.',
       accelerator: keys['overlay-spot-left'],
       scope: 'global',
       actions: ['overlay-spot-left', 'overlay-spot-right', 'overlay-row-top', 'overlay-row-bottom'],
+      note: `${mac ? '⌘ ⇧' : 'Ctrl+Shift'} + arrows select text in other apps. During a call they move the overlay instead.`,
       shells: 'positions',
     },
     {
@@ -722,16 +751,19 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
 }
 
 /**
- * ADR-0162: a shortcut's keys before ADR-0161.
+ * ADR-0162, ADR-0174: what a shortcut's keys were before today's: ADR-0162's where they differ, otherwise the ones
+ * before ADR-0161 (the same as today's for a shortcut that never moved).
  *
  * @param action The shortcut.
  * @param mac    True on macOS.
  * @returns The keys, or null for one that has no earlier default (Transcript, Escape).
- * Called from: hotkeyRows(), movedHotkeys()
+ * Called from: hotkeyRows()
  */
 function keyBefore(action: string, mac: boolean): string | null {
   if (!(action in HOTKEYS_BEFORE_0161)) return null;
-  const keys = HOTKEYS_BEFORE_0161[action as MovableHotkey];
+  const movable = action as MovableHotkey;
+  const last = HOTKEYS_0162[movable];
+  const keys = last === hotkeyAccelerator(movable) ? HOTKEYS_BEFORE_0161[movable] : last;
   return mac ? macKeys(keys) : keys;
 }
 
@@ -909,8 +941,8 @@ export function groupKeys(accelerators: readonly string[]): string {
 export type MovableHotkey = keyof typeof HOTKEYS_BEFORE_0161;
 
 /**
- * ADR-0161, ADR-0162: the keys a shortcut has now, given the keys it had: one on an earlier default (from before
- * ADR-0161, or ADR-0161's) moves to today's default, and any other (a key the user chose) is kept.
+ * ADR-0161, ADR-0162, ADR-0174: the keys a shortcut has now, given the keys it had: one on an earlier default (from
+ * before ADR-0161, ADR-0161's or ADR-0162's) moves to today's default, and any other (a key the user chose) is kept.
  *
  * @param action The shortcut.
  * @param had    The keys it had (an Electron accelerator).
@@ -919,7 +951,7 @@ export type MovableHotkey = keyof typeof HOTKEYS_BEFORE_0161;
  * Called from: movedHotkeys(); tests
  */
 export function migrateHotkey(action: MovableHotkey, had: string, mac: boolean): string {
-  const earlier = [HOTKEYS_BEFORE_0161[action], HOTKEYS_0161[action]];
+  const earlier = [HOTKEYS_BEFORE_0161[action], HOTKEYS_0161[action], HOTKEYS_0162[action]];
   return earlier.some((keys) => had === (mac ? macKeys(keys) : keys))
     ? hotkeyAccelerator(action, mac)
     : had;
@@ -938,11 +970,12 @@ export interface MovedHotkey {
 }
 
 /**
- * ADR-0161: what the one-time notice lists: each row whose keys moved with the new defaults. A shortcut the user had
- * set to other keys (there is no way to in the app yet) is not moved and not listed.
+ * ADR-0161: what the one-time notice lists: each row whose keys moved with the new defaults, against the last release's
+ * (ADR-0174: ADR-0162's). A shortcut the user had set to other keys (there is no way to in the app yet) is not moved and
+ * not listed.
  *
  * @param mac True on macOS.
- * @param had The keys the user had for some shortcuts (the earlier defaults for the others).
+ * @param had The keys the user had for some shortcuts (the last release's defaults for the others).
  * @returns The rows, most used first.
  * Called from: apps/web/src/features/notices/HotkeysMovedNotice.tsx; tests
  */
@@ -954,7 +987,8 @@ export function movedHotkeys(
     const moves = row.actions.flatMap((action) => {
       if (!(action in HOTKEYS_BEFORE_0161)) return [];
       const movable = action as MovableHotkey;
-      const from = had[movable] ?? keyBefore(movable, mac)!;
+      const last = HOTKEYS_0162[movable];
+      const from = had[movable] ?? (mac ? macKeys(last) : last);
       const to = migrateHotkey(movable, from, mac);
       return from === to ? [] : [{ from, to }];
     });

@@ -369,7 +369,7 @@ test('KeyCap reads the hotkey map: Ctrl on Windows, ⌘ on macOS', async () => {
   await expect(page.locator('kbd').nth(0)).toHaveText('Ctrl↵');
   await expect(page.locator('kbd').nth(1)).toHaveText('Ctrl⇧↵');
   await expect(page.locator('kbd').nth(2)).toHaveText('Ctrl⇧⌫');
-  await expect(page.locator('kbd').nth(3)).toHaveText('CtrlAlt,');
+  await expect(page.locator('kbd').nth(3)).toHaveText('CtrlAlt←');
 
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });

@@ -310,11 +310,11 @@ test('Cancel stops a streaming answer', async () => {
 test('Previous and Next move between answers', async () => {
   const selected = page.locator('article[aria-current="true"]');
   await page.locator('body').click();
-  await page.keyboard.press('Control+Alt+Comma');
+  await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(
     selected.getByRole('list', { name: 'Answer details' }).getByRole('listitem'),
   ).toHaveText(BULLETS);
-  await page.keyboard.press('Control+Alt+Period');
+  await page.keyboard.press('Control+Alt+ArrowRight');
   await expect(selected.getByText('Stopped.')).toBeVisible();
 });
 

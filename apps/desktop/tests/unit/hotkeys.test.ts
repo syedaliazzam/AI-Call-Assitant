@@ -81,10 +81,16 @@ describe('createHotkeys', () => {
     expect(statuses.every((status) => status.registered)).toBe(true);
     expect([...callbacks.keys()].sort()).toEqual(Object.values(DEFAULT_GLOBAL_HOTKEYS).sort());
     press('CommandOrControl+Enter');
-    // ADR-0095 (1.7.0): Ctrl+Shift+Left jumps a spot (Ctrl+Alt+Left from 1.3.0 to 1.6.5); the nudge is Ctrl+Alt+Shift+Left.
-    press('CommandOrControl+Alt+Home');
+    // ADR-0174: Ctrl+Shift+Left jumps a spot and Ctrl+Alt+Left is the previous answer; the nudge is Ctrl+Alt+Shift+Left.
+    press('CommandOrControl+Shift+Left');
+    press('CommandOrControl+Alt+Left');
     press('CommandOrControl+Alt+Shift+Left');
-    expect(send.mock.calls).toEqual([['answer'], ['overlay-spot-left'], ['overlay-left']]);
+    expect(send.mock.calls).toEqual([
+      ['answer'],
+      ['overlay-spot-left'],
+      ['prev'],
+      ['overlay-left'],
+    ]);
     expect(hotkeys.enabled()).toBe(true);
   });
 
@@ -207,7 +213,7 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
     press('CommandOrControl+Enter');
     press('CommandOrControl+Alt+Y');
     press('CommandOrControl+Alt+Shift+Up');
-    press('CommandOrControl+Alt+PageDown');
+    press('CommandOrControl+Shift+Down');
     // v1.0.2 (ADR-0035): the script bar goes to the page, which decides what the overlay shows.
     press('CommandOrControl+Alt+S');
     // v1.3.2: Click-through goes to the page too: the live page holds the switch.
@@ -268,15 +274,15 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
     void callbacks;
   });
 
-  it('holds the jump keys only during a call, and releases them at End (ADR-0162)', () => {
+  it('holds the jump keys only during a call, and releases them at End (ADR-0174)', () => {
     const { globalShortcut, callbacks } = fakeGlobalShortcut();
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
-    const jumps = ['Home', 'End', 'PageUp', 'PageDown'].map((key) => `CommandOrControl+Alt+${key}`);
+    const jumps = ['Left', 'Right', 'Up', 'Down'].map((key) => `CommandOrControl+Shift+${key}`);
     for (const key of jumps) expect(callbacks.has(key)).toBe(false);
     hotkeys.enable();
     for (const key of jumps) expect(callbacks.has(key)).toBe(true);
-    // The text-selection keys they were on before are other apps' again.
-    expect(callbacks.has('CommandOrControl+Shift+Left')).toBe(false);
+    // ADR-0162's keys are other apps' again.
+    expect(callbacks.has('CommandOrControl+Alt+Home')).toBe(false);
     hotkeys.disable();
     for (const key of jumps) expect(callbacks.has(key)).toBe(false);
   });
@@ -318,8 +324,8 @@ describe('the call keys added in 1.6.4 (ADR-0082)', () => {
     SCREENSHOT_SEND_HOTKEY,
     'CommandOrControl+Alt+Backspace',
     'CommandOrControl+Shift+Backspace',
-    'CommandOrControl+Alt+,',
-    'CommandOrControl+Alt+.',
+    'CommandOrControl+Alt+Left',
+    'CommandOrControl+Alt+Right',
     'CommandOrControl+Alt+]',
     'CommandOrControl+Alt+[',
     'CommandOrControl+Alt+;',
@@ -638,7 +644,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     );
     for (const key of callbacks.keys()) expect(key, key).toMatch(/^Command\+/);
     for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Control/);
-    press('Command+Alt+,');
+    press('Command+Alt+Left');
     press('Command+Alt+Backspace');
     press('Command+Alt+]');
     press('Command+Enter');
@@ -651,13 +657,15 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
       'ask-kite',
     ]);
     press('Command+Alt+Y');
-    press('Command+Alt+PageUp');
+    press('Command+Shift+Up');
     expect(overlayAction.mock.calls.map((call) => call[0])).toEqual([
       'overlay-toggle',
       'overlay-row-top',
     ]);
     const statuses = controller.check();
-    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Command+Alt+,');
+    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe(
+      'Command+Alt+Left',
+    );
     expect(statuses.find((status) => status.action === 'transcript')?.accelerator).toBe(
       'Command+Alt+T',
     );

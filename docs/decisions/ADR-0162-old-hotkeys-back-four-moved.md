@@ -3,7 +3,7 @@
 - **Status:** Accepted (2 Dec 2026, the developer's brief: "Go back to the old hotkeys, except real clashes")
 - **Date:** 2026-12-02
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.3 (hotkeys), §5 (Settings) (version 4.85.0)
-- **Supersedes / superseded by:** replaces ADR-0161's key choices (its clash lists, migration rule and page key reading stay). Restores the keys of ADR-0082, ADR-0123, ADR-0127 and ADR-0139 for everything else; ADR-0095's and ADR-0082's for the moved four are gone.
+- **Supersedes / superseded by:** updated by ADR-0174 (move the overlay, previous / next answer). Replaces ADR-0161's key choices (its clash lists, migration rule and page key reading stay). Restores the keys of ADR-0082, ADR-0123, ADR-0127 and ADR-0139 for everything else; ADR-0095's and ADR-0082's for the moved four are gone.
 
 ## Context
 

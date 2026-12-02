@@ -1133,8 +1133,8 @@ test('S15: the panels sit side by side when wide, stack when narrow; bubbles and
   await expect(next.locator('kbd')).toHaveCount(0);
   // ADR-0085: no title (a native tooltip is a separate window Private does not cover); the same words
   // are the buttons' description.
-  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Alt+,)');
-  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Alt+.)');
+  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Alt+Left)');
+  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Alt+Right)');
   await expect(previous).not.toHaveAttribute('title');
   await expect(answer.getByRole('button', { name: /^Auto answer / })).toHaveCount(0);
   await expect(answer.getByRole('switch', { name: 'Auto answer' })).toHaveCount(0);
@@ -1771,7 +1771,7 @@ function barControls(clickThrough: boolean): readonly BarControl[] {
     // ADR-0094: the model chip.
     { role: 'button', name: 'Model: Haiku', tip: 'Model: Claude Haiku (Recommended)' },
     ...(clickThrough ? [CLICK_THROUGH_CONTROL] : []),
-    { role: 'img', name: 'Drag here to move', tip: 'Drag to move · Ctrl+Alt+Home / End' },
+    { role: 'img', name: 'Drag here to move', tip: 'Drag to move · Ctrl+Shift+Arrows' },
     { role: 'button', name: 'Shrink to an icon', tip: 'Shrink to an icon' },
     { role: 'button', name: 'Overlay menu', tip: 'Menu' },
     { role: 'button', name: 'Exit: end call', tip: 'Exit: end the call' },

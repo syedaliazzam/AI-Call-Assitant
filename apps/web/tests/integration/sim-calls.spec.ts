@@ -342,9 +342,9 @@ test('a) interview: only real questions are answered, once each', async () => {
   // The arrows move between this call's questions.
   const selected = page.locator('article[aria-current="true"]');
   await expect(selected).toContainText('Answer 5');
-  await page.keyboard.press('Control+Alt+Comma');
+  await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(selected).toContainText('Answer 3');
-  await page.keyboard.press('Control+Alt+Period');
+  await page.keyboard.press('Control+Alt+ArrowRight');
   await expect(selected).toContainText('Answer 5');
 
   // The transcript reads well: oldest first, named, questions marked, the noise out of the way.
@@ -481,7 +481,7 @@ test('c) screens: each kind in its own shape, never merged', async () => {
   expect(received.map((request) => request.mode)).toEqual(new Array(4).fill('screenshot'));
   // The code error's corrected code is there; the unreadable screen is one line with nothing guessed.
   await expect(cards().first().getByRole('list', { name: 'Answer details' })).toHaveCount(0);
-  await page.keyboard.press('Control+Alt+Comma');
+  await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(cards().nth(1).locator('pre')).toContainText('if values else 0');
   await expect(page.locator('article[aria-current="true"]')).toContainText('divides by zero');
 });
