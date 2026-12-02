@@ -23,6 +23,9 @@
  * the same way, if it is missing or the documents changed, so the notes at the end of the call do
  * not have to wait for it.
  *
+ * ADR-0160: the desktop app may open this page before Connect, unseen, to have it ready (?prepare=1). Nothing that
+ * costs money runs then: the prompt-cache warm-up and the documents summary wait for the Connect click.
+ *
  * Batch C (P1-3, P2-1): while the screen is open, the session and its documents are watched. A change made
  * elsewhere (key terms edited, a document added) updates the call's keyterms (cloud transcription sends
  * them to Deepgram without reconnecting) and its documents (the parts that go with each question); a new
@@ -33,6 +36,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { warmSession } from '@/core/answer/warm';
 import { ensureDocumentsSummary } from '@/core/documents/summary';
+import { callStartWaiting, watchCallStart } from '@/core/live/callStart';
 import { loadActiveLessons } from '@/core/lessons/active';
 import { listDocuments, watchSessionDocuments } from '@/core/storage/documents';
 import { getSession } from '@/core/storage/sessions';
@@ -96,6 +100,16 @@ type Loaded =
 const subscribeNever = () => () => {};
 
 /**
+ * ADR-0160: whether the desktop app opened this page ahead of Connect (PREPARE_QUERY in the shell's main.ts).
+ *
+ * @returns True for a page opened to be ready.
+ * Called from: LiveSession (the loader)
+ */
+function openedAhead(): boolean {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('prepare') === '1';
+}
+
+/**
  * Loads a session and shows its live screen, or the "live calls need a computer" message on a
  * phone or tablet.
  *
@@ -118,6 +132,8 @@ export function LiveSession({
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   // Batch C: the latest loaded state, for the watcher below (it compares against it).
   const loadedRef = useRef<Loaded>(loaded);
+  // ADR-0160: a page opened ahead of Connect follows every change to the session until the Connect click.
+  const begun = useRef(false);
   useEffect(() => {
     loadedRef.current = loaded;
   });
@@ -126,6 +142,8 @@ export function LiveSession({
     // Nothing to load, and no warm-up, where a call cannot run.
     if (!getPlatform().supportsLiveCalls()) return;
     let cancelled = false;
+    // ADR-0160: stops waiting for the Connect click of a page opened ahead of it.
+    let stopWaiting: (() => void) | null = null;
     (async () => {
       const session = await getSession(sessionId);
       if (!session) return { state: 'not-found' } as const;
@@ -138,10 +156,24 @@ export function LiveSession({
       // Not awaited: warmSession() never throws, and the screen does not wait for Claude. 1.5.1
       // (ADR-0069): the summary the notes and Ask AI read (kept on the session) is asked for after the
       // warm-up, so the two large uploads do not compete with each other at the start of a call.
-      if (!cancelled) {
+      const warm = () =>
         void warmSession(session, documents, { lessons }).then(() =>
           ensureDocumentsSummary(session, documents),
         );
+      if (!cancelled) {
+        if (!openedAhead()) {
+          begun.current = true;
+          warm();
+        } else {
+          // ADR-0160: at the Connect click (heard now, or already left as a note while this page loaded).
+          const begin = () => {
+            stopWaiting?.();
+            begun.current = true;
+            warm();
+          };
+          stopWaiting = watchCallStart(sessionId, 'start', begin);
+          if (callStartWaiting(sessionId)) begin();
+        }
       }
       const hotwords = buildHotwords(session, documents);
       return {
@@ -163,6 +195,7 @@ export function LiveSession({
       });
     return () => {
       cancelled = true;
+      stopWaiting?.();
     };
   }, [sessionId, accountFirstName]);
 
@@ -186,6 +219,21 @@ export function LiveSession({
       // engine with setHotwords, never by rebuilding it, so the call keeps going).
       const hotwords = buildHotwords(session, documents);
       const sameHotwords = hotwordsText(hotwords) === current.hotwords;
+      // ADR-0160: before the Connect click of a page opened ahead, the whole session is followed, so a call never
+      // starts with settings from when the card was opened.
+      if (!begun.current && JSON.stringify(session) !== JSON.stringify(current.session)) {
+        const fresh = {
+          ...current,
+          session,
+          documents,
+          keyterms,
+          hotwords: hotwordsText(hotwords),
+          hotwordCount: hotwords.length,
+        };
+        loadedRef.current = fresh;
+        setLoaded(fresh);
+        return;
+      }
       if (sameTerms && sameDocuments && sameSummary && sameHotwords) return;
       // Only what the call follows changes: the summary on the session, the documents, the keyterms and
       // hotwords. ADR-0151: LivePage reads all of them without stopping a running call.

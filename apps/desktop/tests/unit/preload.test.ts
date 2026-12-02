@@ -103,6 +103,8 @@ describe('the exposed bridge', () => {
       'openPagesWindow',
       'os',
       'placeOverlay',
+      // ADR-0160: the call window opened ahead of Connect.
+      'prepareCallWindow',
       'recordingClose',
       'recordingDelete',
       'recordingList',
@@ -112,6 +114,7 @@ describe('the exposed bridge', () => {
       'recordingShowInFolder',
       'recordingWrite',
       'relaunchApp',
+      'releaseCallWindow',
       // v1.3.2: the keyboard back to the app behind the overlay.
       'releaseOverlayFocus',
       'renameDevice',

@@ -429,7 +429,7 @@ async function main(): Promise<void> {
       await wait(300);
     }
     // ADR-0082: bar 1 has no Answer button; Ctrl+Enter with the overlay focused asks.
-    await overlay.keyboard.press('Control+Enter');
+    await overlay.keyboard.press('Control+Quote');
     await overlay
       .getByLabel('Latest answer')
       .getByText('Regional deployment', { exact: false })

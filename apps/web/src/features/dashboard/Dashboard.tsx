@@ -49,6 +49,7 @@ import { getPlatform } from '@/platform';
 import { Tabs } from '@/ui/Tabs';
 import { SessionCard } from './SessionCard';
 import { SessionSearch } from './SessionSearch';
+import { HotkeysMovedNotice } from '@/features/notices/HotkeysMovedNotice';
 import { LegacyUploadCard } from '@/features/sync/LegacyUploadCard';
 import { onSyncApplied } from '@/core/sync/events';
 import { answerModelAccess } from '@/core/session/modelAccess';
@@ -359,6 +360,8 @@ export function Dashboard() {
           </p>
         )}
 
+        {/* ADR-0161: once, for people who knew the earlier keys. */}
+        <HotkeysMovedNotice sessions={sessions} />
         {sessions && active.length > 0 && (
           <Section title="Active sessions" count={active.length}>
             {cards(active)}

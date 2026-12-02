@@ -818,7 +818,7 @@ test('S13: bar 1 in order, 44 tall, nothing cut off; ADR-0082: no Answer or Scre
   await expect(bar.getByRole('button', { name: 'Chat', exact: true })).toContainText('Chat');
   await expect(bar.getByRole('button', { name: 'Chat', exact: true })).toHaveAttribute(
     'aria-keyshortcuts',
-    'Ctrl+Alt+K',
+    'Ctrl+Alt+Shift+K',
   );
   await shot(watched, BARS_SIZE, 'call-bars');
   // ADR-0082: where clicks can pass (a desktop shell from 1.3.0), the Click-through switch follows Auto
@@ -889,7 +889,7 @@ test('S13 (ADR-0118): bar 2 is the transcript bar, under bar 1; the level and ex
   await expect(page.getByRole('button', { name: /^Answer language/ })).toHaveCount(0);
   await expect(
     region.getByRole('button', { name: 'Clear transcript' }).locator('kbd'),
-  ).toContainText('⌫');
+  ).toContainText('W');
   await expect(region.getByRole('button', { name: 'Clear transcript' })).toContainText('Clear');
   // 1.6.3 (ADR-0075): no floating Auto answer pill beside it; the toggle is on bar 1, and toggles.
   await expect(page.getByRole('button', { name: /^Auto answer / })).toHaveCount(0);
@@ -1132,15 +1132,15 @@ test('S15: the panels sit side by side when wide, stack when narrow; bubbles and
   await expect(next.locator('kbd')).toHaveCount(0);
   // ADR-0085: no title (a native tooltip is a separate window Private does not cover); the same words
   // are the buttons' description.
-  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Left)');
-  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Right)');
+  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Alt+,)');
+  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Alt+.)');
   await expect(previous).not.toHaveAttribute('title');
   await expect(answer.getByRole('button', { name: /^Auto answer / })).toHaveCount(0);
   await expect(answer.getByRole('switch', { name: 'Auto answer' })).toHaveCount(0);
   // ADR-0082: Clear clears the answers (Ctrl+Backspace); it sends 'clear' to the live page.
   const clear = answer.getByRole('button', { name: 'Clear answers' });
   await expect(clear.locator('kbd')).toContainText('⌫');
-  await expect(clear).toHaveAttribute('aria-description', 'Clear answers (Ctrl+Backspace)');
+  await expect(clear).toHaveAttribute('aria-description', 'Clear answers (Ctrl+Alt+Backspace)');
   // The card: the question with a 2 px accent bar, then the bold line. ADR-0115: a muted "Question:" label
   // starts the question (it had none from the call UI's rebuild until ADR-0115), lighter than the question.
   const question = answer.getByLabel('Question', { exact: true });
@@ -1746,7 +1746,7 @@ interface BarControl {
 const CLICK_THROUGH_CONTROL: BarControl = {
   role: 'switch',
   name: 'Click-through',
-  tip: 'Click-through: On (clicks go to the app behind) · Ctrl+Alt+X',
+  tip: 'Click-through: On (clicks go to the app behind) · Ctrl+Alt+Shift+X',
 };
 
 /**
@@ -1762,12 +1762,12 @@ function barControls(clickThrough: boolean): readonly BarControl[] {
     { role: 'img', name: /^Screen audio:/, tip: 'Screen audio: capturing' },
     { role: 'button', name: 'Choose microphone', tip: 'Choose microphone' },
     { role: 'img', name: /^Microphone:/, tip: 'Microphone: capturing' },
-    { role: 'button', name: /^Recording, /, tip: 'Stop recording · Ctrl+Alt+R' },
+    { role: 'button', name: /^Recording, /, tip: 'Stop recording · Ctrl+Alt+Shift+E' },
     { role: 'switch', name: 'Auto answer', tip: 'Auto answer: Off' },
     // ADR-0094: the model chip.
     { role: 'button', name: 'Model: Haiku', tip: 'Model: Claude Haiku (Recommended)' },
     ...(clickThrough ? [CLICK_THROUGH_CONTROL] : []),
-    { role: 'img', name: 'Drag here to move', tip: 'Drag to move · Ctrl+Shift+Arrows' },
+    { role: 'img', name: 'Drag here to move', tip: 'Drag to move · Ctrl+Alt+Home / End' },
     { role: 'button', name: 'Shrink to an icon', tip: 'Shrink to an icon' },
     { role: 'button', name: 'Overlay menu', tip: 'Menu' },
     { role: 'button', name: 'Exit: end call', tip: 'Exit: end the call' },
@@ -1941,7 +1941,7 @@ test('ADR-0082: the default window keeps the "AA" and "W" labels in every state;
       if (zoom !== 1) continue;
       if (extra.includes('ct=on')) {
         await expect(page.locator('[data-click-through-hint]'), name).toHaveText(
-          'Click-through on — press Ctrl+Alt+X to turn off',
+          'Click-through on — press Ctrl+Alt+Shift+X to turn off',
         );
         continue;
       }
@@ -2127,7 +2127,7 @@ test('ADR-0082: bar 1 has a Click-through switch where clicks can pass, which tu
   await expect(toggle).toHaveText('W');
   await toggle.hover();
   await expect(page.getByRole('tooltip')).toHaveText(
-    'Click-through: Off (turn on to click the app behind the overlay) · Ctrl+Alt+X',
+    'Click-through: Off (turn on to click the app behind the overlay) · Ctrl+Alt+Shift+X',
   );
   await toggle.click();
   expect(await watched.log()).toContainEqual({ type: 'click-through', on: true });
@@ -2181,7 +2181,7 @@ test('ADR-0055 (amended 26 Nov 2026): Click-through on passes the whole overlay,
   expect(await through()).toEqual([true]);
   // Bar 1 says how to turn it off, in text that takes no clicks; W, Chat and AA are not offered.
   await expect(page.locator('[data-click-through-hint]')).toHaveText(
-    'Click-through on — press Ctrl+Alt+X to turn off',
+    'Click-through on — press Ctrl+Alt+Shift+X to turn off',
   );
   await expect(bar.getByRole('switch', { name: 'Click-through' })).toHaveCount(0);
   await expect(bar.getByRole('button', { name: 'Chat' })).toHaveCount(0);
@@ -2201,7 +2201,7 @@ test('ADR-0055 (amended 26 Nov 2026): Click-through on passes the whole overlay,
   // A Mac names its own key.
   await page.goto(overlayUrl('&position=top-center&ct=on&os=mac'));
   await expect(page.locator('[data-click-through-hint]')).toHaveText(
-    'Click-through on — press ⌘ ⌥ X to turn off',
+    'Click-through on — press ⌘ ⌥ ⇧ X to turn off',
   );
 
   // On while another app holds the key: the bars keep their clicks (W turns it off), the rest passes.

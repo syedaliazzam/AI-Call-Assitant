@@ -282,6 +282,17 @@ export interface Platform {
   openCallWindow(sessionId: string): void;
 
   /**
+   * ADR-0160: opens a session's call window ahead of Connect, unseen, so Connect finds it ready. A desktop app
+   * before Windows 1.7.9 / Mac 1.8.5, and a browser, do nothing (Connect then opens it, as before).
+   *
+   * @param sessionId The session on the Connect card.
+   */
+  prepareCallWindow(sessionId: string): void;
+
+  /** ADR-0160: lets a call window opened ahead go (the Connect card was left without a call). */
+  releaseCallWindow(): void;
+
+  /**
    * v1.3.0 (ADR-0055): asks for the home panel's size. Nothing happens where it is not supported.
    *
    * @param width  Width, CSS px.

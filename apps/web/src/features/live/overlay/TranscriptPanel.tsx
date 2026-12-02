@@ -83,7 +83,8 @@ export function TranscriptPanel(props: TranscriptPanelProps) {
             startedAt={state?.startedAt}
             answeredIds={answeredIds}
             onAnswerThis={(group) => onCommand({ type: 'answer-this', groupId: group.id })}
-            emptyText="Listening… Lines appear here as you and the other person speak."
+            // ADR-0160: "Listening" only while a channel's audio is really captured.
+            emptyText={`${state && !state.ended && (state.audio.you || state.audio.them) ? 'Listening…' : 'Connecting…'} Lines appear here as you and the other person speak.`}
           />
         </div>
         {paused && (

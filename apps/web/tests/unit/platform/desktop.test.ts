@@ -80,25 +80,26 @@ describe('createDesktopPlatform', () => {
     const onWindows = vi.fn();
     const stops = [mac.onHotkey(onMac), windows.onHotkey(onWindows)];
     /**
-     * A keydown of ← with one modifier.
+     * A keydown of Ctrl+Alt+, (the previous answer) with one modifier.
      *
      * @param meta True for ⌘ (the Windows key), false for Ctrl.
      * @returns The event.
      */
     const left = (meta: boolean) =>
       Object.assign(new Event('keydown'), {
-        key: 'ArrowLeft',
+        key: ',',
+        code: 'Comma',
         ctrlKey: !meta,
         metaKey: meta,
         shiftKey: false,
-        altKey: false,
+        altKey: true,
         repeat: false,
       });
-    // Ctrl+← on Windows; on a Mac ⌃← stays Mission Control's (Mac 1.8.1 and 1.8.2 used it).
+    // With Ctrl on Windows; ⌃ is no shortcut on a Mac (Mac 1.8.1 and 1.8.2 used it).
     target.dispatchEvent(left(false));
     expect(onWindows).toHaveBeenCalledWith('prev', 'page');
     expect(onMac).not.toHaveBeenCalled();
-    // ⌘← on a Mac; with the Windows key on Windows it is no shortcut.
+    // With ⌘ on a Mac; with the Windows key on Windows it is no shortcut.
     target.dispatchEvent(left(true));
     expect(onMac).toHaveBeenCalledWith('prev', 'page');
     expect(onMac).toHaveBeenCalledTimes(1);

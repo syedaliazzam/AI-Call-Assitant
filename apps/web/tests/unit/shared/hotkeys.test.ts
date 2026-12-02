@@ -1,11 +1,10 @@
 /**
  * Tests packages/shared/src/hotkeys.ts (v1.0.2, ADR-0035): no two Kite shortcuts share keys — the
- * call shortcuts, the focused ones and Ask Kite together — so adding the script bar (Ctrl+Alt+S)
+ * call shortcuts, the focused ones and Ask Kite together — so adding the script bar (Ctrl+Alt+Shift+S)
  * cannot shadow another Kite shortcut; every global shortcut has a Settings row, and the script
  * bar is a page action the shell forwards (like Answer), not an overlay action. ADR-0110 (amended 27 Nov 2026,
  * Mac 1.8.1; ADR-0139, Mac 1.8.3): the Mac keys are the Windows keys with Command (⌘); the whole table pinned on both systems;
- * show or hide is Ctrl+Alt+Y (ADR-0127), free in Zoom, Meet and Teams on both; the known clashes are pinned (macOS
- * and meeting-app keys with the notes Settings shows, ADR-0139; the Windows meeting keys found 27 Nov 2026); which keys the page
+ * ADR-0161: no default is a published shortcut of Teams, Meet, Zoom, Windows, macOS, Chrome or Edge; which keys the page
  * handles. ADR-0139: the rows are grouped by purpose with an icon and a description; keyCombos() and spokenKeys().
  */
 import {
@@ -23,12 +22,11 @@ import {
   hotkeyLabel,
   hotkeyRows,
   keycapParts,
+  keyClashes,
   keyCombos,
   HOTKEY_ROWS,
   MAC_GLOBAL_HOTKEYS,
-  MAC_SYSTEM_CLASHES,
   macKeys,
-  macSystemNotes,
   PAGE_HANDLED_HOTKEYS,
   SCREENSHOT_SEND_HOTKEY,
   spokenKeys,
@@ -46,16 +44,20 @@ describe('key-cap chips (spec §4)', () => {
   });
 
   it('draws the keys as the bars show them', () => {
-    expect(keycapParts(hotkeyAccelerator('answer'), false)).toEqual(['Ctrl', '↵']);
-    expect(keycapParts(hotkeyAccelerator('screenshot'), false)).toEqual(['Ctrl', '⇧', '↵']);
-    expect(keycapParts(hotkeyAccelerator('chat'), false)).toEqual(['Ctrl', '⇧', '␣']);
-    expect(keycapParts(hotkeyAccelerator('clear-transcript'), false)).toEqual(['Ctrl', '⇧', '⌫']);
-    expect(keycapParts(hotkeyAccelerator('prev'), false)).toEqual(['Ctrl', '←']);
+    expect(keycapParts(hotkeyAccelerator('answer'), false)).toEqual(['Ctrl', "'"]);
+    expect(keycapParts(hotkeyAccelerator('screenshot'), false)).toEqual(['Ctrl', 'Alt', 'G']);
+    expect(keycapParts(hotkeyAccelerator('chat'), false)).toEqual(['Ctrl', '⇧', "'"]);
+    expect(keycapParts(hotkeyAccelerator('clear'), false)).toEqual(['Ctrl', 'Alt', '⌫']);
+    expect(keycapParts(hotkeyAccelerator('overlay-row-top'), false)).toEqual([
+      'Ctrl',
+      'Alt',
+      'PgUp',
+    ]);
   });
 
   it('shows ⌘ and ⌥ on macOS', () => {
-    expect(keycapParts(hotkeyAccelerator('answer'), true)).toEqual(['⌘', '↵']);
-    expect(keycapParts(hotkeyAccelerator('ask-kite'), true)).toEqual(['⌘', '⌥', 'K']);
+    expect(keycapParts(hotkeyAccelerator('answer'), true)).toEqual(['⌘', "'"]);
+    expect(keycapParts(hotkeyAccelerator('ask-kite'), true)).toEqual(['⌘', '⌥', '⇧', 'K']);
   });
 });
 
@@ -69,22 +71,22 @@ describe('Kite shortcuts', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it('ADR-0082: holds the ParakeetAI keys during a call; the focused ones are the same keys', () => {
+  it('ADR-0082, ADR-0161: holds the keys during a call; the focused ones are the same keys', () => {
     expect(DEFAULT_GLOBAL_HOTKEYS).toMatchObject({
-      answer: 'CommandOrControl+Enter',
-      screenshot: 'CommandOrControl+Shift+Enter',
-      chat: 'CommandOrControl+Shift+Space',
-      'screenshot-send': 'CommandOrControl+Alt+Enter',
-      prev: 'CommandOrControl+Left',
-      next: 'CommandOrControl+Right',
-      clear: 'CommandOrControl+Backspace',
-      'clear-transcript': 'CommandOrControl+Shift+Backspace',
-      'zoom-in': 'CommandOrControl+=',
-      'zoom-out': 'CommandOrControl+-',
-      'zoom-reset': 'CommandOrControl+0',
-      record: 'CommandOrControl+Alt+R',
-      'click-through': 'CommandOrControl+Alt+X',
-      'overlay-toggle': 'CommandOrControl+Alt+Y',
+      answer: "CommandOrControl+'",
+      screenshot: 'CommandOrControl+Alt+G',
+      chat: "CommandOrControl+Shift+'",
+      'screenshot-send': "CommandOrControl+Alt+'",
+      prev: 'CommandOrControl+Alt+,',
+      next: 'CommandOrControl+Alt+.',
+      clear: 'CommandOrControl+Alt+Backspace',
+      'clear-transcript': 'CommandOrControl+Alt+Shift+W',
+      'zoom-in': 'CommandOrControl+Alt+]',
+      'zoom-out': 'CommandOrControl+Alt+[',
+      'zoom-reset': 'CommandOrControl+Alt+;',
+      record: 'CommandOrControl+Alt+Shift+E',
+      'click-through': 'CommandOrControl+Alt+Shift+X',
+      'overlay-toggle': 'CommandOrControl+Alt+/',
     });
     for (const [action, keys] of Object.entries(FOCUSED_HOTKEYS)) {
       expect(DEFAULT_GLOBAL_HOTKEYS[action as keyof typeof FOCUSED_HOTKEYS]).toBe(keys);
@@ -101,8 +103,8 @@ describe('Kite shortcuts', () => {
     expect(HOTKEY_ROWS.find((row) => row.actions.includes('clear'))?.label).toBe('Clear answers');
   });
 
-  it('give the script bar Ctrl+Alt+S, as a page action with a Settings row', () => {
-    expect(DEFAULT_GLOBAL_HOTKEYS['script-bar']).toBe('CommandOrControl+Alt+S');
+  it('give the script bar Ctrl+Alt+Shift+S, as a page action with a Settings row', () => {
+    expect(DEFAULT_GLOBAL_HOTKEYS['script-bar']).toBe('CommandOrControl+Alt+Shift+S');
     expect(GLOBAL_HOTKEYS).toContain('script-bar');
     expect(HOTKEY_ACTIONS).toContain('script-bar');
     expect(HOTKEY_ROWS.find((row) => row.id === 'script-bar')).toMatchObject({
@@ -122,9 +124,9 @@ describe('Kite shortcuts', () => {
   });
 
   it('the chat bar has its key-caps from the map, and Settings lists the new shortcut', () => {
-    expect(hotkeyAccelerator('screenshot-send')).toBe('CommandOrControl+Alt+Enter');
+    expect(hotkeyAccelerator('screenshot-send')).toBe("CommandOrControl+Alt+'");
     expect(hotkeyAccelerator('chat-send')).toBe('Enter');
-    expect(keycapParts(hotkeyAccelerator('screenshot-send'), false)).toEqual(['Ctrl', 'Alt', '↵']);
+    expect(keycapParts(hotkeyAccelerator('screenshot-send'), false)).toEqual(['Ctrl', 'Alt', "'"]);
     expect(keycapParts(hotkeyAccelerator('chat-send'), false)).toEqual(['↵']);
     const row = HOTKEY_ROWS.find((one) => one.actions.includes('screenshot-send'));
     expect(row?.accelerator).toBe(SCREENSHOT_SEND_HOTKEY);
@@ -132,13 +134,13 @@ describe('Kite shortcuts', () => {
   });
 });
 
-describe('moving the overlay (ADR-0095)', () => {
-  it('jumps between positions with Ctrl+Shift+Arrows, and nudges with Ctrl+Alt+Shift+Arrows', () => {
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-left']).toBe('CommandOrControl+Shift+Left');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-right']).toBe('CommandOrControl+Shift+Right');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-top']).toBe('CommandOrControl+Shift+Up');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-bottom']).toBe('CommandOrControl+Shift+Down');
-    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-up']).toBe('CommandOrControl+Alt+Shift+Up');
+describe('moving the overlay (ADR-0161)', () => {
+  it('jumps between positions with Ctrl+Alt+Home / End / Page Up / Page Down, and nudges with Shift too', () => {
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-left']).toBe('CommandOrControl+Alt+Home');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-spot-right']).toBe('CommandOrControl+Alt+End');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-top']).toBe('CommandOrControl+Alt+PageUp');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-row-bottom']).toBe('CommandOrControl+Alt+PageDown');
+    expect(DEFAULT_GLOBAL_HOTKEYS['overlay-up']).toBe('CommandOrControl+Alt+Shift+PageUp');
     expect(Object.values(DEFAULT_GLOBAL_HOTKEYS)).not.toContain('CommandOrControl+Alt+Left');
   });
 
@@ -149,7 +151,7 @@ describe('moving the overlay (ADR-0095)', () => {
 
   it('lists the move row with its new keys', () => {
     const row = HOTKEY_ROWS.find((candidate) => candidate.actions.includes('overlay-spot-left'));
-    expect(row?.keysOverride).toBe('CommandOrControl+Shift+Arrows');
+    expect(row?.keysOverride).toBe('CommandOrControl+Alt+Home / End / PageUp / PageDown');
   });
 });
 
@@ -160,11 +162,11 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
       expect(MAC_GLOBAL_HOTKEYS[action], action).toMatch(/^Command\+/);
       expect(MAC_GLOBAL_HOTKEYS[action], action).not.toMatch(/Control/);
     }
-    expect(macKeys('CommandOrControl+Alt+K')).toBe('Command+Alt+K');
+    expect(macKeys('CommandOrControl+Alt+Shift+K')).toBe('Command+Alt+Shift+K');
     expect(macKeys('Escape')).toBe('Escape');
     expect(globalHotkeys(false)).toBe(DEFAULT_GLOBAL_HOTKEYS);
     expect(globalHotkeys(true)).toBe(MAC_GLOBAL_HOTKEYS);
-    expect(hotkeyAccelerator('ask-kite', true)).toBe('Command+Alt+K');
+    expect(hotkeyAccelerator('ask-kite', true)).toBe('Command+Alt+Shift+K');
     expect(hotkeyAccelerator('transcript', true)).toBe('Command+Alt+T');
     expect(hotkeyAccelerator('voice-cancel', true)).toBe('Escape');
   });
@@ -180,13 +182,14 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
   });
 
   it('shows ⌘ and ⌥ on a Mac and Ctrl elsewhere, in chips, labels and spoken words', () => {
-    expect(keycapParts(hotkeyAccelerator('answer', true), true)).toEqual(['⌘', '↵']);
-    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '←']);
-    expect(keycapParts(hotkeyAccelerator('overlay-toggle', true), true)).toEqual(['⌘', '⌥', 'Y']);
-    expect(hotkeyLabel(hotkeyAccelerator('clear-transcript', true), true)).toBe('⌘ ⇧ ⌫');
-    expect(hotkeyLabel(hotkeyAccelerator('ask-kite', true), true)).toBe('⌘ ⌥ K');
-    expect(hotkeyLabel(hotkeyAccelerator('clear'), false)).toBe('Ctrl+⌫');
-    expect(focusedHotkeys(true).next).toBe('Command+Right');
+    expect(keycapParts(hotkeyAccelerator('answer', true), true)).toEqual(['⌘', "'"]);
+    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '⌥', ',']);
+    expect(keycapParts(hotkeyAccelerator('overlay-toggle', true), true)).toEqual(['⌘', '⌥', '/']);
+    expect(hotkeyLabel(hotkeyAccelerator('clear-transcript', true), true)).toBe('⌘ ⌥ ⇧ W');
+    expect(hotkeyLabel(hotkeyAccelerator('ask-kite', true), true)).toBe('⌘ ⌥ ⇧ K');
+    expect(hotkeyLabel(hotkeyAccelerator('clear'), false)).toBe('Ctrl+Alt+⌫');
+    expect(hotkeyLabel(hotkeyAccelerator('overlay-row-bottom'), false)).toBe('Ctrl+Alt+PgDn');
+    expect(focusedHotkeys(true).next).toBe('Command+Alt+.');
     expect(focusedHotkeys(false)).toEqual(FOCUSED_HOTKEYS);
     // An older Mac app's ⌃ keys still read as ⌃ (Settings shows what it holds).
     expect(keycapParts('Control+Enter', true)).toEqual(['⌃', '↵']);
@@ -196,13 +199,13 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const mac = hotkeyRows(true);
     expect(mac.map((row) => row.id)).toEqual(HOTKEY_ROWS.map((row) => row.id));
     const row = (action: string) => mac.find((one) => one.actions.includes(action as never))!;
-    expect(row('prev').keysOverride).toBe('Command+Left / Right');
-    expect(row('zoom-in').keysOverride).toBe('Command+= / - / 0');
-    expect(row('overlay-row-top').keysOverride).toBe('Command+Shift+Arrows');
-    expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Arrows');
-    expect(row('answer').accelerator).toBe('Command+Enter');
-    expect(row('screenshot-send').accelerator).toBe('Command+Alt+Enter');
-    expect(row('ask-kite').accelerator).toBe('Command+Alt+K');
+    expect(row('prev').keysOverride).toBe('Command+Alt+, / .');
+    expect(row('zoom-in').keysOverride).toBe('Command+Alt+] / [ / ;');
+    expect(row('overlay-row-top').keysOverride).toBe('Command+Alt+Home / End / PageUp / PageDown');
+    expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Home / End / PageUp / PageDown');
+    expect(row('answer').accelerator).toBe("Command+'");
+    expect(row('screenshot-send').accelerator).toBe("Command+Alt+'");
+    expect(row('ask-kite').accelerator).toBe('Command+Alt+Shift+K');
     expect(row('transcript').accelerator).toBe('Command+Alt+T');
     // No row on a Mac shows ⌃ (the 'classic' row is for desktop apps before 1.3.0, which never existed on a Mac).
     for (const one of mac.filter((candidate) => candidate.shells !== 'classic')) {
@@ -211,9 +214,11 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     // The Windows rows' group keys are unchanged.
     const windows = (action: string) =>
       HOTKEY_ROWS.find((one) => one.actions.includes(action as never))!;
-    expect(windows('prev').keysOverride).toBe('CommandOrControl+Left / Right');
-    expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+= / - / 0');
-    expect(windows('overlay-row-top').keysOverride).toBe('CommandOrControl+Shift+Arrows');
+    expect(windows('prev').keysOverride).toBe('CommandOrControl+Alt+, / .');
+    expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+Alt+] / [ / ;');
+    expect(windows('overlay-row-top').keysOverride).toBe(
+      'CommandOrControl+Alt+Home / End / PageUp / PageDown',
+    );
   });
 
   it('ADR-0139: holds Ask AI outside a call on Windows only, and its row says so', () => {
@@ -266,11 +271,16 @@ describe('Settings rows by purpose (ADR-0139)', () => {
 
   it('splits a group of keys into combinations sharing the first one’s modifiers', () => {
     expect(keyCombos('Command+Left / Right')).toEqual(['Command+Left', 'Command+Right']);
-    expect(keyCombos('CommandOrControl+= / - / 0')).toEqual([
-      'CommandOrControl+=',
-      'CommandOrControl+-',
-      'CommandOrControl+0',
+    expect(keyCombos('CommandOrControl+Alt+] / [ / ;')).toEqual([
+      'CommandOrControl+Alt+]',
+      'CommandOrControl+Alt+[',
+      'CommandOrControl+Alt+;',
     ]);
+    expect(keyCombos('CommandOrControl+Alt+, / .')).toEqual([
+      'CommandOrControl+Alt+,',
+      'CommandOrControl+Alt+.',
+    ]);
+    expect(keyCombos('CommandOrControl+Alt+/')).toEqual(['CommandOrControl+Alt+/']);
     expect(keyCombos('Command+Shift+Arrows')).toEqual(['Command+Shift+Arrows']);
     expect(keyCombos('Command+-')).toEqual(['Command+-']);
     expect(keyCombos('Escape')).toEqual(['Escape']);
@@ -278,9 +288,11 @@ describe('Settings rows by purpose (ADR-0139)', () => {
 
   it('names every key for a screen reader, with the Mac’s names on a Mac', () => {
     expect(spokenKeys('Command+Enter', true)).toBe('Command, Enter');
-    expect(spokenKeys('CommandOrControl+Enter', false)).toBe('Control, Enter');
+    expect(spokenKeys("CommandOrControl+'", false)).toBe('Control, Quote');
     expect(spokenKeys('Command+Alt+Shift+Left', true)).toBe('Command, Option, Shift, Left arrow');
     expect(spokenKeys('CommandOrControl+Alt+K', false)).toBe('Control, Alt, K');
+    expect(spokenKeys('CommandOrControl+Alt+PageDown', false)).toBe('Control, Alt, Page Down');
+    expect(spokenKeys('CommandOrControl+Alt+[', false)).toBe('Control, Alt, Left bracket');
     expect(spokenKeys('Command+Backspace', true)).toBe('Command, Delete');
     expect(spokenKeys('CommandOrControl+Backspace', false)).toBe('Control, Backspace');
     expect(spokenKeys('Command+=', true)).toBe('Command, Equals');
@@ -290,49 +302,33 @@ describe('Settings rows by purpose (ADR-0139)', () => {
   });
 });
 
-describe('the key table, Windows and Mac (ADR-0139, ADR-0127)', () => {
+describe('the key table, Windows and Mac (ADR-0161)', () => {
   /** Every call shortcut: Windows, then Mac (Mac 1.8.3 and the web app on a Mac). */
   const TABLE: Readonly<Record<string, readonly [string, string]>> = {
-    answer: ['CommandOrControl+Enter', 'Command+Enter'],
-    screenshot: ['CommandOrControl+Shift+Enter', 'Command+Shift+Enter'],
-    chat: ['CommandOrControl+Shift+Space', 'Command+Shift+Space'],
-    'screenshot-send': ['CommandOrControl+Alt+Enter', 'Command+Alt+Enter'],
-    'clear-transcript': ['CommandOrControl+Shift+Backspace', 'Command+Shift+Backspace'],
-    clear: ['CommandOrControl+Backspace', 'Command+Backspace'],
-    prev: ['CommandOrControl+Left', 'Command+Left'],
-    next: ['CommandOrControl+Right', 'Command+Right'],
-    'zoom-in': ['CommandOrControl+=', 'Command+='],
-    'zoom-out': ['CommandOrControl+-', 'Command+-'],
-    'zoom-reset': ['CommandOrControl+0', 'Command+0'],
-    'overlay-toggle': ['CommandOrControl+Alt+Y', 'Command+Alt+Y'],
-    'script-bar': ['CommandOrControl+Alt+S', 'Command+Alt+S'],
-    'click-through': ['CommandOrControl+Alt+X', 'Command+Alt+X'],
-    record: ['CommandOrControl+Alt+R', 'Command+Alt+R'],
-    'overlay-spot-left': ['CommandOrControl+Shift+Left', 'Command+Shift+Left'],
-    'overlay-spot-right': ['CommandOrControl+Shift+Right', 'Command+Shift+Right'],
-    'overlay-row-top': ['CommandOrControl+Shift+Up', 'Command+Shift+Up'],
-    'overlay-row-bottom': ['CommandOrControl+Shift+Down', 'Command+Shift+Down'],
-    'overlay-up': ['CommandOrControl+Alt+Shift+Up', 'Command+Alt+Shift+Up'],
-    'overlay-down': ['CommandOrControl+Alt+Shift+Down', 'Command+Alt+Shift+Down'],
-    'overlay-left': ['CommandOrControl+Alt+Shift+Left', 'Command+Alt+Shift+Left'],
-    'overlay-right': ['CommandOrControl+Alt+Shift+Right', 'Command+Alt+Shift+Right'],
+    answer: ["CommandOrControl+'", "Command+'"],
+    screenshot: ['CommandOrControl+Alt+G', 'Command+Alt+G'],
+    chat: ["CommandOrControl+Shift+'", "Command+Shift+'"],
+    'screenshot-send': ["CommandOrControl+Alt+'", "Command+Alt+'"],
+    'clear-transcript': ['CommandOrControl+Alt+Shift+W', 'Command+Alt+Shift+W'],
+    clear: ['CommandOrControl+Alt+Backspace', 'Command+Alt+Backspace'],
+    prev: ['CommandOrControl+Alt+,', 'Command+Alt+,'],
+    next: ['CommandOrControl+Alt+.', 'Command+Alt+.'],
+    'zoom-in': ['CommandOrControl+Alt+]', 'Command+Alt+]'],
+    'zoom-out': ['CommandOrControl+Alt+[', 'Command+Alt+['],
+    'zoom-reset': ['CommandOrControl+Alt+;', 'Command+Alt+;'],
+    'overlay-toggle': ['CommandOrControl+Alt+/', 'Command+Alt+/'],
+    'script-bar': ['CommandOrControl+Alt+Shift+S', 'Command+Alt+Shift+S'],
+    'click-through': ['CommandOrControl+Alt+Shift+X', 'Command+Alt+Shift+X'],
+    record: ['CommandOrControl+Alt+Shift+E', 'Command+Alt+Shift+E'],
+    'overlay-spot-left': ['CommandOrControl+Alt+Home', 'Command+Alt+Home'],
+    'overlay-spot-right': ['CommandOrControl+Alt+End', 'Command+Alt+End'],
+    'overlay-row-top': ['CommandOrControl+Alt+PageUp', 'Command+Alt+PageUp'],
+    'overlay-row-bottom': ['CommandOrControl+Alt+PageDown', 'Command+Alt+PageDown'],
+    'overlay-up': ['CommandOrControl+Alt+Shift+PageUp', 'Command+Alt+Shift+PageUp'],
+    'overlay-down': ['CommandOrControl+Alt+Shift+PageDown', 'Command+Alt+Shift+PageDown'],
+    'overlay-left': ['CommandOrControl+Alt+Shift+Home', 'Command+Alt+Shift+Home'],
+    'overlay-right': ['CommandOrControl+Alt+Shift+End', 'Command+Alt+Shift+End'],
   };
-
-  /**
-   * An accelerator as the keys pressed, for comparing combinations: CommandOrControl is ⌘ on a Mac and Ctrl
-   * on Windows; the names are sorted, so the order of the modifiers does not matter.
-   *
-   * @param accelerator An Electron accelerator.
-   * @param mac         True for a Mac.
-   * @returns The sorted key names, joined with "+".
-   */
-  const pressed = (accelerator: string, mac: boolean) =>
-    accelerator
-      .replace('CommandOrControl', mac ? 'Command' : 'Control')
-      .split('+')
-      .map((part) => part.toLowerCase())
-      .sort()
-      .join('+');
 
   it('pins every call shortcut on both systems', () => {
     expect(Object.keys(TABLE).sort()).toEqual([...GLOBAL_HOTKEYS].sort());
@@ -341,175 +337,17 @@ describe('the key table, Windows and Mac (ADR-0139, ADR-0127)', () => {
       expect(DEFAULT_GLOBAL_HOTKEYS[action], action).toBe(windows);
       expect(MAC_GLOBAL_HOTKEYS[action], action).toBe(mac);
     }
-    expect(ASK_KITE_HOTKEY).toBe('CommandOrControl+Alt+K');
+    expect(ASK_KITE_HOTKEY).toBe('CommandOrControl+Alt+Shift+K');
     expect(TRANSCRIPT_HOTKEY).toBe('CommandOrControl+Alt+T');
   });
 
-  /**
-   * ADR-0139: the published Mac shortcuts the ⌘ keys were checked against (Apple's "Mac keyboard shortcuts",
-   * Chrome's, Google Meet's, Zoom Workplace's and Microsoft Teams' Mac lists, read 29 Nov 2026), and the macOS system
-   * keys checked since ADR-0110.
-   */
-  const MAC_RESERVED: Readonly<Record<string, string>> = {
-    'Command+Space': 'Spotlight',
-    'Control+Space': 'previous input source',
-    'Alt+Control+Space': 'next input source',
-    'Command+Control+Space': 'Character Viewer',
-    'Alt+Command+Space': 'Spotlight in a Finder window',
-    'Control+Up': 'Mission Control',
-    'Control+Down': 'application windows',
-    'Control+Left': 'Mission Control: move a space left',
-    'Control+Right': 'Mission Control: move a space right',
-    'Command+Control+F': 'full screen',
-    'Command+Control+Q': 'lock screen',
-    'Command+Shift+3': 'screenshot',
-    'Command+Shift+4': 'screenshot',
-    'Command+Shift+5': 'screenshot',
-    'Alt+Command+H': 'Hide Others',
-    'Command+Left': 'text: line start / Chrome: Back',
-    'Command+Right': 'text: line end / Chrome: Forward',
-    'Command+Backspace': 'Finder: Move to Trash / text: delete to line start',
-    'Command+Shift+Backspace': 'Finder: Empty Trash / Chrome: Delete browsing data',
-    'Command+=': 'zoom in (Chrome, Teams, Zoom chat)',
-    'Command+-': 'zoom out (Chrome, Teams, Zoom chat)',
-    'Command+0': 'actual size (Chrome)',
-    'Command+Shift+Left': 'text: select to line start',
-    'Command+Shift+Right': 'text: select to line end',
-    'Command+Shift+Up': 'text: select to document start',
-    'Command+Shift+Down': 'text: select to document end',
-    'Command+Enter': 'Teams: send from expanded box / Gmail: send',
-    'Command+Shift+Space': 'Teams: sharing toolbar',
-    'Alt+Command+S': 'Teams: start audio call',
-    'Alt+Command+R': 'Teams: react to last message',
-    'Alt+Command+Left': 'Chrome: previous tab',
-    'Alt+Command+Right': 'Chrome: next tab',
-    'Alt+Command+=': 'Teams: zoom shared content / macOS Zoom',
-    'Alt+Command+-': 'Teams: zoom shared content / macOS Zoom',
-    'Alt+Command+I': 'Chrome: developer tools / Zoom',
-    'Alt+Command+J': 'Chrome: console',
-    'Command+D': 'Meet: microphone',
-    'Command+E': 'Meet: camera',
-    'Command+Control+H': 'Meet: raise hand',
-    'Command+Control+C': 'Meet: chat',
-    'Command+Control+K': 'Meet: more tiles',
-    'Alt+Command+Control+H': 'Zoom: floating meeting controls',
-    'Alt+Y': 'Zoom: raise hand',
-    'Command+Shift+A': 'Zoom: mute',
-    'Command+Shift+V': 'Zoom: video',
-    'Alt+Space': 'Teams: hold to unmute',
-    'Command+Shift+M': 'Teams: mute',
-    'Command+Shift+K': 'Teams: raise hand',
-  };
-
-  /**
-   * The Mac keys that take one of those during a call, each with the Settings note that says so (MAC_SYSTEM_CLASHES).
-   * ADR-0139 keeps them (the developer's brief: the same keys as Windows with ⌘, as ParakeetAI).
-   */
-  const KNOWN_MAC_CLASHES: Readonly<Record<string, string>> = {
-    answer: 'Command+Enter',
-    chat: 'Command+Shift+Space',
-    prev: 'Command+Left',
-    next: 'Command+Right',
-    clear: 'Command+Backspace',
-    'clear-transcript': 'Command+Shift+Backspace',
-    'zoom-in': 'Command+=',
-    'zoom-out': 'Command+-',
-    'zoom-reset': 'Command+0',
-    'script-bar': 'Command+Alt+S',
-    record: 'Command+Alt+R',
-    'overlay-spot-left': 'Command+Shift+Left',
-    'overlay-spot-right': 'Command+Shift+Right',
-    'overlay-row-top': 'Command+Shift+Up',
-    'overlay-row-bottom': 'Command+Shift+Down',
-  };
-
-  it('on a Mac takes only the known keys, and Settings notes each one', () => {
-    const reserved = new Set(Object.keys(MAC_RESERVED).map((key) => pressed(key, true)));
-    const taken = Object.entries(MAC_GLOBAL_HOTKEYS)
-      .concat([['ask-kite', hotkeyAccelerator('ask-kite', true)]])
-      .filter(([, keys]) => reserved.has(pressed(keys, true)));
-    expect(Object.fromEntries(taken)).toEqual(KNOWN_MAC_CLASHES);
-    for (const action of Object.keys(KNOWN_MAC_CLASHES)) {
-      expect(macSystemNotes({ actions: [action as never] }).length, action).toBeGreaterThan(0);
+  it('ADR-0161: none is a published shortcut of Teams, Meet, Zoom, the system or the browser', () => {
+    for (const mac of [false, true]) {
+      const keys = { ...globalHotkeys(mac), 'ask-kite': hotkeyAccelerator('ask-kite', mac) };
+      for (const [action, accelerator] of Object.entries(keys)) {
+        expect(keyClashes(accelerator, mac), `${action} (${mac ? 'Mac' : 'Windows'})`).toEqual([]);
+      }
     }
-    // Show or hide, Click-through, the nudges and Ask AI share no published key.
-    for (const action of ['overlay-toggle', 'click-through', 'overlay-up', 'ask-kite'] as const) {
-      expect(macSystemNotes({ actions: [action] }), action).toEqual([]);
-    }
-    // No note names ⌃ keys or VoiceOver any more (that was Mac 1.8.1's ⌃ ⌥).
-    for (const clash of MAC_SYSTEM_CLASHES) expect(clash.note).not.toMatch(/⌃|VoiceOver/);
-  });
-
-  /**
-   * The meeting apps' Windows shortcuts as their makers publish them (Zoom Workplace, Google Meet in Chrome,
-   * Microsoft Teams; read 27 Nov 2026).
-   */
-  const WINDOWS_MEETING_KEYS: Readonly<Record<string, string>> = {
-    'Alt+A': 'Zoom: mute',
-    'Alt+V': 'Zoom: video',
-    'Alt+S': 'Zoom: share',
-    'Alt+H': 'Zoom: chat',
-    'Alt+R': 'Zoom: record',
-    'Alt+Control+Shift+H': 'Zoom: floating meeting controls',
-    'Alt+Control+I': 'Zoom: add to chat / Meet: room info',
-    'Control+=': 'Zoom and Teams: zoom in',
-    'Control+-': 'Zoom and Teams: zoom out',
-    'Control+0': 'Teams: reset zoom',
-    'Control+D': 'Meet: microphone',
-    'Control+E': 'Meet: camera',
-    'Alt+Control+H': 'Meet: raise hand',
-    'Alt+Control+C': 'Meet: chat / Teams: chats',
-    'Alt+Control+P': 'Meet: people',
-    'Alt+Control+T': 'Meet: present / Teams: toast',
-    'Alt+Control+K': 'Meet: more tiles / Teams: mark read',
-    'Alt+Control+J': 'Meet: fewer tiles',
-    'Alt+Control+M': 'Meet: minimise video / Teams: mentions',
-    'Alt+Control+S': 'Meet: announce speaker (screen reader)',
-    'Alt+Control+X': 'Meet: announce reactions / Teams: strikethrough',
-    'Alt+Control+R': 'Teams: react',
-    'Alt+Control+Enter': 'Teams (chat)',
-    'Control+Space': 'Teams: hold to unmute',
-    'Control+Shift+Space': 'Teams: sharing toolbar',
-    'Control+Shift+M': 'Teams: mute',
-    'Control+Shift+O': 'Teams: video',
-    'Control+Shift+E': 'Teams: share',
-    'Control+Shift+K': 'Teams: raise hand',
-    'Control+Shift+H': 'Teams: end call',
-  };
-
-  /**
-   * Clashes on Windows that are already known (found 27 Nov 2026; keys unchanged since ADR-0082 / ADR-0095, the
-   * developer's call). ADR-0127 removed the one with Google Meet's raise hand (Ctrl+Alt+H → Ctrl+Alt+Y).
-   */
-  const KNOWN_WINDOWS_CLASHES = [
-    'CommandOrControl+Shift+Space',
-    'CommandOrControl+Alt+Enter',
-    'CommandOrControl+=',
-    'CommandOrControl+-',
-    'CommandOrControl+0',
-    'CommandOrControl+Alt+S',
-    'CommandOrControl+Alt+X',
-    'CommandOrControl+Alt+R',
-    'CommandOrControl+Alt+K',
-  ]
-    .map((key) => pressed(key, false))
-    .sort();
-
-  it('on Windows takes only the known meeting keys; show or hide (Ctrl+Alt+Y) takes none', () => {
-    const meeting = new Set(Object.keys(WINDOWS_MEETING_KEYS).map((key) => pressed(key, false)));
-    const held = [...Object.values(DEFAULT_GLOBAL_HOTKEYS), ASK_KITE_HOTKEY].map((key) =>
-      pressed(key, false),
-    );
-    expect(held.filter((key) => meeting.has(key)).sort()).toEqual(KNOWN_WINDOWS_CLASHES);
-    expect(meeting.has(pressed(DEFAULT_GLOBAL_HOTKEYS['overlay-toggle'], false))).toBe(false);
-    expect(meeting.has(pressed(macKeys(DEFAULT_GLOBAL_HOTKEYS['overlay-toggle']), true))).toBe(
-      false,
-    );
-    expect(
-      new Set(Object.keys(MAC_RESERVED).map((key) => pressed(key, true))).has(
-        pressed(MAC_GLOBAL_HOTKEYS['overlay-toggle'], true),
-      ),
-    ).toBe(false);
   });
 
   it('knows which shortcuts the page also handles (they still work with Paramount AI in front)', () => {

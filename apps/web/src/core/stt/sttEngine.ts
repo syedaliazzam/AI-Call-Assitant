@@ -146,6 +146,12 @@ export interface SttEngineOptions {
  */
 export const DRAIN_TIMEOUT_MS = 1_000;
 
+/**
+ * ADR-0160: the most handed-over audio kept per engine until its model is loaded, seconds (both channels together;
+ * the oldest goes first). A cloud call no longer waits for the model, so its fallback may be asked before that.
+ */
+export const PENDING_MAX_SECONDS = 120;
+
 /** What createSttEngine() returns. */
 export interface SttEngine {
   /** Resolves when the model is loaded; rejects with an EngineError-shaped Error on failure. */
@@ -263,6 +269,26 @@ export function createSttEngine(
   let workletReady: Promise<void> | null = null;
   const attached = new Map<ChannelId, AttachedChannel>();
   let hotwordsWaiter: (() => void) | null = null;
+  /** ADR-0160: audio handed over (and channels stopped) before the model was loaded, in order. */
+  let pending: (
+    | {
+        /** A chunk. */
+        type: 'accept';
+        /** Which channel. */
+        channel: ChannelId;
+        /** Its samples (our own copy). */
+        samples: Float32Array;
+        /** Its capture time. */
+        endTime: number;
+      }
+    | {
+        /** A channel stopped. */
+        type: 'detach';
+        /** Which channel. */
+        channel: ChannelId;
+      }
+  )[] = [];
+  let pendingSamples = 0;
   /** Waiting drain() calls, by ping number. */
   const pongWaiters = new Map<number, () => void>();
   let nextPing = 1;
@@ -290,6 +316,13 @@ export function createSttEngine(
         break;
       case 'ready':
         loaded = true;
+        // ADR-0160: what was said while the model loaded is decoded now, in order (late, never lost).
+        for (const item of pending) {
+          if (item.type === 'detach') post({ type: 'detach', channel: item.channel });
+          else post({ ...item, replay: true }, [item.samples.buffer]);
+        }
+        pending = [];
+        pendingSamples = 0;
         resolveReady(message.load);
         break;
       case 'hotwords-set':
@@ -431,7 +464,10 @@ export function createSttEngine(
 
     detach(channel) {
       disconnect(channel);
-      if (!ending) post({ type: 'detach', channel });
+      if (ending) return;
+      // ADR-0160: after the audio that still waits for the model.
+      if (!loaded && pending.length > 0) pending.push({ type: 'detach', channel });
+      else post({ type: 'detach', channel });
     },
 
     async setHotwords(text) {
@@ -447,6 +483,16 @@ export function createSttEngine(
       if (ending) return;
       // A copy is moved to the worker: the caller's 10 s store keeps its own.
       const copy = new Float32Array(samples);
+      if (!loaded) {
+        // ADR-0160: the worker drops audio until its model is loaded: it waits here, bounded.
+        pending.push({ type: 'accept', channel, samples: copy, endTime });
+        pendingSamples += copy.length;
+        while (pendingSamples > PENDING_MAX_SECONDS * TARGET_SAMPLE_RATE) {
+          const oldest = pending.shift();
+          if (oldest?.type === 'accept') pendingSamples -= oldest.samples.length;
+        }
+        return;
+      }
       post({ type: 'accept', channel, samples: copy, endTime, ...(replay ? { replay } : {}) }, [
         copy.buffer,
       ]);
@@ -476,6 +522,7 @@ export function createSttEngine(
     stop() {
       if (ending) return;
       ending = true;
+      pending = [];
       for (const channel of [...attached.keys()]) disconnect(channel);
       post({ type: 'stop' });
       void context?.close();

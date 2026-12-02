@@ -82,6 +82,15 @@ export const LINK_CODE_CHANNEL = 'kite:link-code';
 export const OPEN_CALL_WINDOW_CHANNEL = 'kite:open-call-window';
 
 /**
+ * ADR-0160 (Windows 1.7.9, Mac 1.8.5): opens the call window on a session's live page ahead of Connect, unseen
+ * (invoke; a session id, checked to be a UUID).
+ */
+export const PREPARE_CALL_WINDOW_CHANNEL = 'kite:prepare-call-window';
+
+/** ADR-0160: closes a call window opened ahead (invoke; no argument). */
+export const RELEASE_CALL_WINDOW_CHANNEL = 'kite:release-call-window';
+
+/**
  * v1.3.0 (ADR-0055): the overlay's page lets clicks pass through its transparent gaps, or takes them again
  * (invoke; a boolean). Only the overlay window's own page.
  */

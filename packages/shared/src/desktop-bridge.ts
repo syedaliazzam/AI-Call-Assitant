@@ -296,6 +296,22 @@ export interface KiteDesktopApi {
    */
   openCallWindow?: (sessionId: string) => Promise<void>;
   /**
+   * ADR-0160 (Windows 1.7.9, Mac 1.8.5): opens the call window on a session's live page ahead of Connect, without
+   * showing it, so the page, the on-device model and the Deepgram token are ready when Connect is clicked. It
+   * captures nothing. openCallWindow() for the same session then uses it. Optional: an older shell opens the window
+   * at Connect.
+   *
+   * @param sessionId The session (a UUID).
+   * @returns Resolves when it is opening (or nothing was to be done).
+   */
+  prepareCallWindow?: (sessionId: string) => Promise<void>;
+  /**
+   * ADR-0160: closes a call window opened ahead (the Connect card was left without a call).
+   *
+   * @returns Resolves when done.
+   */
+  releaseCallWindow?: () => Promise<void>;
+  /**
    * v1.3.0 (ADR-0055): asks for the home panel's size (the desktop cards are about 560 wide). The shell
    * keeps it inside the screen. Optional: older shells keep their size.
    *

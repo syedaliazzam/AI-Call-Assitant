@@ -21,6 +21,10 @@
  *             src/ui (ProgressBar, Select), src/features/shell/MacInstall.tsx (ADR-0109),
  *             src/features/permissions/MacPermissions.tsx (ADR-0111: on a Mac, Connect checks the two
  *             macOS permissions first and shows the card when one is missing)
+ *          ADR-0160: while the card is open the call window is opened ahead, unseen (desktop apps that can), so
+ *          Connect does not wait for the page, the on-device model or the Deepgram token; and both sides are captured
+ *          from the click itself (core/live/earlyAudio.ts), so nothing said while the call window opens is lost. A
+ *          cloud call does not wait for the on-device model. "Listening" shows only once audio is really arriving.
  *          ADR-0098: a start refused because the session is live on another device of the account shows
  *          that with Take over, which asks first, then connects again taking the call over.
  *          (src/core/live/liveLock.ts, src/features/live/TakeOver.tsx)
@@ -31,11 +35,13 @@
 import type { MacPermissionState } from '@kite/shared';
 import { ArrowLeft, Play, ShieldCheck, TriangleAlert, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { requestCallStart, watchCallStart } from '@/core/live/callStart';
+import { clearCallStart, requestCallStart, watchCallStart } from '@/core/live/callStart';
+import { serveEarlyAudio, type EarlyAudioServer } from '@/core/live/earlyAudio';
 import { leaveTakeOver } from '@/core/live/liveLock';
 import { TakeOverDialog } from '@/features/live/TakeOver';
 import { leaveRecordConsent } from '@/core/recording/handoff';
 import { NO_STEREO_WARNING } from '@/features/live/overlay/RecordControls';
+import { getMicDevice } from '@/core/storage/overlayPrefs';
 import { speechModelPrefetch, type PrefetchState } from '@/core/stt/prefetch';
 import {
   MacPermissionsCard,
@@ -56,6 +62,13 @@ export interface LauncherConnectProps {
   sessionId: string;
   /** Desktop 1.5.0 (ADR-0068): whether the session saves its transcript (the stereo file needs it). */
   saveTranscript?: boolean;
+  /**
+   * ADR-0160: the session is on this computer (a session just made in the browser may still be on its way): only then
+   * is its call window opened ahead. Default true.
+   */
+  sessionHere?: boolean;
+  /** ADR-0160: calls use cloud transcription (they do not wait for the on-device model). */
+  cloudStt?: boolean;
   /** Back to "Your sessions" (ADR-0082: there is no Start card before this one). */
   onBack: () => void;
   /** The call is running (the shell hides this window; the card goes back to the sessions). */
@@ -133,6 +146,8 @@ function Tip({
 export function LauncherConnect({
   sessionId,
   saveTranscript = true,
+  cloudStt = false,
+  sessionHere = true,
   onBack,
   onConnected,
 }: LauncherConnectProps) {
@@ -153,10 +168,38 @@ export function LauncherConnect({
   const model = useSyncExternalStore(prefetch.subscribe, prefetch.state, () => IDLE);
   const mounted = useRef(true);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ADR-0160: the capture running since the click, whether its audio is really arriving, and whether the call was
+  // handed to the call window (it then ends the capture itself).
+  const early = useRef<EarlyAudioServer | null>(null);
+  const [listening, setListening] = useState(false);
+  const handedOver = useRef(false);
   const connectedRef = useRef(onConnected);
   useEffect(() => {
     connectedRef.current = onConnected;
   });
+
+  // ADR-0160: the call window opens ahead while the card is open, and is let go when the card is left without a
+  // call. A note left by an earlier start is removed first: it must never start a call in that window.
+  useEffect(() => {
+    clearCallStart();
+    return () => {
+      if (handedOver.current) return;
+      getPlatform().releaseCallWindow();
+      early.current?.stop();
+    };
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (sessionHere) getPlatform().prepareCallWindow(sessionId);
+  }, [sessionId, sessionHere]);
+
+  /** ADR-0160: a start that did not work: what was captured for it is forgotten. */
+  const stopEarly = () => {
+    early.current?.stop();
+    early.current = null;
+    handedOver.current = false;
+    setListening(false);
+  };
 
   // The main window's live page reports how the start went.
   useEffect(
@@ -168,6 +211,7 @@ export function LauncherConnect({
           connectedRef.current();
         } else if (message.state === 'failed') {
           if (timeout.current) clearTimeout(timeout.current);
+          stopEarly();
           setPhase('failed');
           setProblem(message.message ?? 'The call could not start. Try again.');
           setElsewhere(message.code === 'live-elsewhere');
@@ -191,10 +235,12 @@ export function LauncherConnect({
     setProblem(null);
     // ADR-0082: no call records from the start; the tick only carries the consent to the Rec pill.
     leaveRecordConsent(sessionId, canRecord && consent);
+    handedOver.current = true;
     requestCallStart(sessionId);
     getPlatform().openCallWindow(sessionId);
     if (timeout.current) clearTimeout(timeout.current);
     timeout.current = setTimeout(() => {
+      stopEarly();
       setPhase('failed');
       setProblem('The call did not start. Try again.');
     }, START_TIMEOUT_MS);
@@ -214,6 +260,21 @@ export function LauncherConnect({
     setPermissions(missing);
     if (missing) {
       setPhase('idle');
+      return;
+    }
+    if (cloudStt) {
+      // ADR-0160: both sides are captured from here on; the call window takes the audio over. The on-device model
+      // (the fallback) goes on getting ready by itself.
+      early.current?.stop();
+      setListening(false);
+      early.current = serveEarlyAudio(sessionId, {
+        micDeviceId: getMicDevice(),
+        onListening: () => {
+          if (mounted.current) setListening(true);
+        },
+      });
+      void prefetch.start();
+      start();
       return;
     }
     const ready = await prefetch.start();
@@ -376,6 +437,12 @@ export function LauncherConnect({
             {busy ? 'Connecting…' : 'Connect'}
           </button>
         </div>
+
+        {phase === 'connecting' && listening && (
+          <p role="status" className="text-center text-[13px] text-ui-muted">
+            Listening. Your call is opening…
+          </p>
+        )}
 
         {loading && (
           <div className="flex flex-col gap-1.5" data-testid="model-progress">

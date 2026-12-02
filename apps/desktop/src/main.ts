@@ -32,6 +32,11 @@
  * ADR-0150 (Windows 1.7.8): a development run uses its own AppUserModelID, and the installed app relabels a
  * Start-menu shortcut a development run left with its ID, so Windows shows "Paramount AI", not "Electron".
  *
+ * ADR-0160 (Windows 1.7.9, Mac 1.8.5): while the home panel shows a session's Connect card, the call window is
+ * opened ahead on that session's live page, not shown yet (src/callWindow.ts), so Connect does not wait for the page
+ * and its speech model. It captures nothing and holds no keys; at Connect it becomes the main window, minimised in
+ * the taskbar as before. It is closed when the card is left, with the panel, and after PREPARED_KEEP_MS.
+ *
  * Kite never hides from the taskbar, Dock or process lists, and does not try to evade
  * monitoring or proctoring software (CLAUDE.md).
  */
@@ -79,12 +84,15 @@ import {
   LINK_CODE_CHANNEL,
   OPEN_CALL_WINDOW_CHANNEL,
   OPEN_PAGES_CHANNEL,
+  PREPARE_CALL_WINDOW_CHANNEL,
+  RELEASE_CALL_WINDOW_CHANNEL,
   SIZE_PANEL_CHANNEL,
   WINDOW_CONTROL_CHANNEL,
 } from './channels';
 import { APP_NAME, loadConfig, pinnedDataFolder, type DesktopConfig } from './config';
 import { appUserModelId, relabelDevShortcuts, type ShortcutRepairDeps } from './appUserModel';
 import { linkFromArgv, routeDesktopLink, shouldRegisterProtocol } from './links';
+import { createCallWindowPreparer, preparedPage, samePage } from './callWindow';
 import { createHomeWindow, isPanelSize, type HomeWindow } from './home';
 import {
   manualCheckReply,
@@ -236,6 +244,9 @@ let earlyLink: DesktopLink | null = null;
  */
 let callWindowFromPanel = false;
 
+/** ADR-0160: the call window opened ahead of Connect, if any. */
+const prepared = createCallWindowPreparer<BrowserWindow>();
+
 /** True once the app is quitting: closing the main window then really closes it. */
 let quitting = false;
 
@@ -374,6 +385,7 @@ function enterBackground(): boolean {
   const keep = home?.window() ?? null;
   if (!keep || keep.isDestroyed()) return false;
   runningOn = true;
+  prepared.release();
   compact?.close();
   for (const window of BrowserWindow.getAllWindows()) {
     if (window !== keep && !window.isDestroyed()) window.close();
@@ -462,16 +474,17 @@ function ensureSingleInstance(): boolean {
  * @param page   The path to open.
  * @param throttle False for the window that runs a call: its timers must keep their normal speed
  *                 while it is minimised.
- * @param minimized True to open it minimised (v1.3.0: a call started from the home panel's Connect
- *                  card; the window is in the taskbar, out of the way).
+ * @param show     How it appears once painted: 'show'; 'minimize' (v1.3.0: a call started from the home panel's
+ *                 Connect card; the window is in the taskbar, out of the way); or 'not-yet' (ADR-0160: opened ahead
+ *                 of Connect, which shows it minimised).
  * @returns The new window.
- * Called from: createMainWindow(), openPages()
+ * Called from: createMainWindow(), openPages(), prepareCallWindow()
  */
 function createPagesWindow(
   config: DesktopConfig,
   page: string,
   throttle: boolean,
-  minimized = false,
+  show: 'show' | 'minimize' | 'not-yet' = 'show',
 ): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -488,7 +501,9 @@ function createPagesWindow(
   });
   protection?.attach(window);
   // Minimised, it still shows in the taskbar (never hidden: CLAUDE.md).
-  window.once('ready-to-show', () => (minimized ? window.minimize() : window.show()));
+  if (show !== 'not-yet') {
+    window.once('ready-to-show', () => (show === 'minimize' ? window.minimize() : window.show()));
+  }
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
     // Log the code only; the URL is known from the configuration.
     console.error('desktop: page failed to load', { errorCode, errorDescription });
@@ -508,7 +523,17 @@ function createPagesWindow(
  */
 function createMainWindow(config: DesktopConfig, page = '/', minimized = false): BrowserWindow {
   // This page runs the call while it is minimised (calls start in the overlay, ADR-0029).
-  const window = createPagesWindow(config, page, false, minimized);
+  return adoptMainWindow(createPagesWindow(config, page, false, minimized ? 'minimize' : 'show'));
+}
+
+/**
+ * Gives a window the main window's behaviour: the overlay beside it, closing during a call, and its keys.
+ *
+ * @param window The window (just created, or opened ahead of Connect: ADR-0160).
+ * @returns The same window.
+ * Called from: createMainWindow(), openCallWindow()
+ */
+function adoptMainWindow(window: BrowserWindow): BrowserWindow {
   // v1.0.4 (ADR-0040): one call view at a time. Bringing this window back (the taskbar, the Dock, or
   // the overlay's ⋮) hides the overlay, which would otherwise float over it; minimising it brings
   // the overlay back, so the user is never left with neither during a call.
@@ -620,11 +645,35 @@ function openCallWindow(config: DesktopConfig, sessionId: string): void {
   const url = new URL(page, config.kiteUrl).toString();
   callWindowFromPanel = true;
   if (!mainWindow) {
+    // ADR-0160: the window opened ahead for this session, if there is one: its page hears the start at once.
+    const ready = prepared.take(sessionId);
+    if (ready) {
+      mainWindow = adoptMainWindow(ready);
+      mainWindow.minimize();
+      return;
+    }
     mainWindow = createMainWindow(config, page, true);
     return;
   }
-  if (mainWindow.webContents.getURL() !== url) void mainWindow.loadURL(url);
+  prepared.release();
+  // ADR-0160: a window opened ahead has the same page with a query: it is not loaded again (Try again).
+  if (!samePage(mainWindow.webContents.getURL(), url)) void mainWindow.loadURL(url);
   if (!mainWindow.isMinimized()) mainWindow.minimize();
+}
+
+/**
+ * ADR-0160: opens the call window ahead of Connect on a session's live page, not shown. Not during a call, while the
+ * app is closing, or when the main window is already open (Connect then uses that one, as before).
+ *
+ * @param config    The Kite URL.
+ * @param sessionId The session, already checked to be a UUID.
+ * Called from: the PREPARE_CALL_WINDOW_CHANNEL handler in start()
+ */
+function prepareCallWindow(config: DesktopConfig, sessionId: string): void {
+  if (callActive || mainWindow || quitting || runningOn) return;
+  prepared.prepare(sessionId, () =>
+    createPagesWindow(config, preparedPage(sessionId), false, 'not-yet'),
+  );
 }
 
 /**
@@ -1098,6 +1147,21 @@ function start(): void {
       if (!isSessionId(sessionId)) throw new Error('Not a session');
       openCallWindow(config, sessionId);
     });
+    // ADR-0160: the call window opened ahead of Connect, and let go when the card is left. Only for the panel.
+    ipcMain.handle(PREPARE_CALL_WINDOW_CHANNEL, (event, sessionId: unknown) => {
+      if (!isKiteSender(event, config.allowedOrigin)) {
+        throw new Error('Only the Kite page can do this');
+      }
+      if (!isSessionId(sessionId)) throw new Error('Not a session');
+      if (BrowserWindow.fromWebContents(event.sender) !== home?.window()) return;
+      prepareCallWindow(config, sessionId);
+    });
+    ipcMain.handle(RELEASE_CALL_WINDOW_CHANNEL, (event) => {
+      if (!isKiteSender(event, config.allowedOrigin)) {
+        throw new Error('Only the Kite page can do this');
+      }
+      prepared.release();
+    });
     ipcMain.handle(SIZE_PANEL_CHANNEL, (event, size: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
         throw new Error('Only the Kite page can do this');
@@ -1148,6 +1212,10 @@ function start(): void {
             event.preventDefault();
           }
         });
+        // ADR-0160: a window opened ahead never outlives the Connect card it was opened for: the panel closing
+        // (it would keep the app running, unseen) or loading another page (a sign-out, a reload) ends it.
+        window.on('closed', () => prepared.release());
+        window.webContents.on('did-navigate', () => prepared.release());
         return window;
       },
       screen,
@@ -1202,6 +1270,7 @@ function start(): void {
   // Global shortcuts must be released before the app exits (Electron docs). 1.5.0: open recordings
   // are closed with what they hold; the next start finalises them.
   app.on('will-quit', () => {
+    prepared.release();
     hotkeys?.releaseAll();
     recordings?.manager.closeAllNow();
   });

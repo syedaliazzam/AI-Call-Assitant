@@ -18,6 +18,9 @@
  *            gets the audio since the open line's start from the store; a second one within a minute fails
  *            over as above. A fresh socket's first burst of audio is allowed for in the send-queue rule.
  *            alive() and deadChannel() let the page check that the call is really transcribed.
+ *          - ADR-0160: audio captured since the Connect click (expectEarly, early, earlyEnd) is joined in front of
+ *            this window's own by the audio worker and sent first; the store is longer while the call starts, and
+ *            a token fetched before Connect is used with its real age.
  *          - Key press (catchUp): waits until the channel is processed up to the press, at most the cap.
  *          - ADR-0101 voice stream: in English sessions the microphone's audio also goes to a second socket on
  *            Flux, for voice questions only. Its turn events (EagerEndOfTurn, EndOfTurn, TurnResumed) and turn
@@ -31,7 +34,6 @@
  *             audio.worker.ts, models.ts aecDownloads, sttEngine.ts types), src/core/audio/resampler.worklet.ts
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C1–C9; ADR-0076
  */
-import type { SttTokenResponse } from '@kite/shared';
 import { TARGET_SAMPLE_RATE } from '../audio/resample';
 import {
   CLOUD_CHUNK_SAMPLES,
@@ -54,17 +56,30 @@ import {
   type ChannelEngine,
   type FailoverReason,
 } from './failover';
+import { EARLY_MAX_SECONDS, type EarlyJoined } from './earlyJoin';
 import { aecDownloads } from './models';
 import type { ChannelId } from './protocol';
-import { RingBuffer } from './ringBuffer';
+import { RING_SECONDS, RingBuffer } from './ringBuffer';
 import type { SttEngine } from './sttEngine';
-import { fetchSttToken, SttTokenError } from './sttToken';
+import { fetchSttToken, SttTokenError, type FetchedSttToken } from './sttToken';
 
 /** Longest wait for a socket to open, ms (measured 0.22–0.93 s from Pakistan). */
 export const OPEN_TIMEOUT_MS = 5_000;
 
 /** A token is reused for both channels' handshakes for this long, ms (it lives 60 s). */
 export const TOKEN_REUSE_MS = 30_000;
+
+/** ADR-0160: a token with less than this left is not used for another handshake, ms. */
+export const TOKEN_MARGIN_MS = 10_000;
+
+/**
+ * ADR-0160: how much of each channel's audio is kept while the call starts, seconds: the early audio, and what is
+ * said while the first sockets open. START_RING_MS after the channel has an engine it is RING_SECONDS again.
+ */
+export const START_RING_SECONDS = EARLY_MAX_SECONDS + RING_SECONDS;
+
+/** ADR-0160: how long after a channel's first engine its store stays long, ms. */
+export const START_RING_MS = 30_000;
 
 /** How long End waits for each socket's last words, ms. */
 export const FINISH_TIMEOUT_MS = 1_000;
@@ -108,6 +123,8 @@ export interface CloudSttHandlers {
    * is opened (the page leaves it out when the user turned speaker labels off).
    */
   onLabels?: (event: Extract<CloudEvent, { type: 'labels' }>, socket: number) => void;
+  /** ADR-0160: the early audio was joined (how much each channel got, ms); the page tells the card it is done. */
+  onEarlyJoined?: (ms: EarlyJoined) => void;
 }
 
 /** ADR-0101: after the voice stream failed to open or dropped, how long until it is tried again, ms. */
@@ -121,8 +138,8 @@ export const VOICE_BACKLOG_S = 3;
 
 /** The browser objects and server calls cloud transcription uses (tests replace them). */
 export interface CloudSttDeps {
-  /** Asks /api/stt/token for a token. */
-  fetchToken: () => Promise<SttTokenResponse>;
+  /** Asks /api/stt/token for a token (ADR-0160: or hands over the one kept ready before Connect). */
+  fetchToken: () => Promise<FetchedSttToken>;
   /** Creates a socket (default: the browser's WebSocket). */
   createSocket?: (url: string, protocols: string[]) => SocketLike;
   /** Creates the audio worker. */
@@ -191,7 +208,7 @@ export interface CloudSttOptions {
   localIdle: (channel: ChannelId) => boolean;
   /** Callbacks. */
   handlers: CloudSttHandlers;
-  /** Browser objects (tests only). */
+  /** Browser objects (tests), and the page's kept token (ADR-0160). */
   deps?: Partial<CloudSttDeps>;
 }
 
@@ -202,6 +219,22 @@ export interface CloudStt {
    * the background (never waited for, never rejects for Deepgram): audio until it opens is sent first.
    */
   attach(channel: ChannelId, stream: MediaStream): Promise<void>;
+  /**
+   * ADR-0160: audio captured since the Connect click is coming (call it before the first attach): this window's own
+   * audio waits for it, briefly.
+   */
+  expectEarly(): void;
+  /**
+   * ADR-0160: a chunk of that audio.
+   *
+   * @param channel  Which channel.
+   * @param samples  16 kHz samples.
+   * @param endTime  Capture time of the last sample (the small window's audio clock, seconds).
+   * @param offsetMs That clock's Unix ms minus audio-clock ms.
+   */
+  early(channel: ChannelId, samples: Float32Array, endTime: number, offsetMs: number): void;
+  /** ADR-0160: no more of it is coming. */
+  earlyEnd(): void;
   /** Stops a channel (its socket ends gracefully). */
   detach(channel: ChannelId): void;
   /** Resolves once the sockets have sent their last words and the on-device engine is idle. */
@@ -267,8 +300,10 @@ interface ChannelState {
   opening: boolean;
   /** The failover rules. */
   failover: ChannelFailover;
-  /** The last 10 s of cleaned audio. */
+  /** The last 10 s of cleaned audio (ADR-0160: START_RING_SECONDS while the call starts). */
   ring: RingBuffer;
+  /** ADR-0160: when the store becomes RING_SECONDS again (Unix ms), or null (not decided, or already). */
+  ringShortAt: number | null;
   /** When this channel last had sound (Unix ms), or null. */
   lastSoundAt: number | null;
   /** Start (Unix ms) of the Deepgram line being spoken now, or null between lines. */
@@ -326,8 +361,8 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
   /** When the on-device engine was last given the capture clock (Unix ms). */
   let lastLocalClockAt = 0;
   let echoState: string | null = null;
-  /** The token in use and when it was fetched. */
-  let token: { value: Promise<SttTokenResponse>; at: number } | null = null;
+  /** The token in use, when it was handed to this object, and when it ends (null until it arrived). */
+  let token: { value: Promise<FetchedSttToken>; at: number; endsAt: number | null } | null = null;
   /** Sockets ending gracefully (End waits for them). */
   const finishing = new Set<Promise<void>>();
   /** Batch C (P1-3): the keyterms new sockets open with (setKeyterms() replaces them during a call). */
@@ -358,6 +393,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       opening: false,
       failover: new ChannelFailover(),
       ring: new RingBuffer(),
+      ringShortAt: null,
       lastSoundAt: null,
       openSince: null,
       bufferedMax: 0,
@@ -373,14 +409,24 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
    *
    * @returns The token reply.
    */
-  const getToken = (): Promise<SttTokenResponse> => {
+  const getToken = (): Promise<FetchedSttToken> => {
     const now = deps.now();
-    if (!token || now - token.at > TOKEN_REUSE_MS) {
+    const ending = token !== null && token.endsAt !== null && now > token.endsAt - TOKEN_MARGIN_MS;
+    if (!token || now - token.at > TOKEN_REUSE_MS || ending) {
       const startedAt = now;
       const value = deps.fetchToken();
-      token = { value, at: now };
+      const current = { value, at: now, endsAt: null as number | null };
+      token = current;
       value.then(
-        () => trace('token', { ok: true, ms: deps.now() - startedAt }),
+        (reply) => {
+          // ADR-0160: a token kept ready before Connect is older than this request.
+          current.endsAt = (reply.fetchedAt ?? startedAt) + reply.expiresIn * 1000;
+          trace('token', {
+            ok: true,
+            ms: deps.now() - startedAt,
+            ...(reply.fetchedAt !== undefined ? { ageMs: startedAt - reply.fetchedAt } : {}),
+          });
+        },
         (error: unknown) => {
           token = null;
           trace('token', {
@@ -544,6 +590,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     socket?.close();
     state.socket = null;
     state.failover.failed(now);
+    if (state.ringShortAt === null) state.ringShortAt = now + START_RING_MS;
     trace('failover', { channel, to: 'local', reason });
     handlers.onEngine(channel, 'local', reason);
     const local = options.local();
@@ -830,11 +877,9 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
           return;
         }
         if (labelSockets === 0 && clockOffset !== null) {
-          const newest = channels.them.ring.newestEnd();
-          const from = Math.max(
-            channels.them.attachedFrom ?? 0,
-            newest === null ? 0 : newest - VOICE_BACKLOG_S,
-          );
+          // ADR-0160: everything since the call's audio began (the early audio too), so the first lines have
+          // speaker labels like the rest. (Never more than the transcript's own socket is sent.)
+          const from = channels.them.attachedFrom ?? Number.POSITIVE_INFINITY;
           for (const kept of channels.them.ring.since(from)) {
             socket.send(toLinear16(kept.samples), kept.endTime);
           }
@@ -883,6 +928,11 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       if (state.bufferedMax > 0)
         trace('buffered', { channel, maxMs: Math.round(state.bufferedMax) });
       state.bufferedMax = 0;
+      // ADR-0160: the start is over: the store is RING_SECONDS again.
+      if (state.ringShortAt !== null && now >= state.ringShortAt) {
+        state.ringShortAt = null;
+        state.ring.keep(RING_SECONDS);
+      }
       if (state.failover.engine === 'deepgram') {
         if (!online) {
           toLocal(channel, 'offline');
@@ -946,12 +996,35 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       }
     }
     // ADR-0101: the microphone's audio also goes to the voice stream (whatever engine the transcript uses).
-    if (message.channel === 'you' && voiceSocket) voiceSocket.send(message.pcm, message.endTime);
+    // ADR-0160: never the early audio (a voice question is asked after the call window is up).
+    if (message.channel === 'you' && voiceSocket && message.early !== true) {
+      voiceSocket.send(message.pcm, message.endTime);
+    }
     // ADR-0138: the labeller hears the same "Them" audio as the transcript socket.
     if (message.channel === 'them' && labelSocket) labelSocket.send(message.pcm, message.endTime);
     if (state.failover.engine === 'local') {
-      options.local()?.accept(message.channel, message.samples, message.endTime);
+      // ADR-0160: early audio comes late by design, like a replay: it is not backlog.
+      const local = options.local();
+      if (message.early) local?.accept(message.channel, message.samples, message.endTime, true);
+      else local?.accept(message.channel, message.samples, message.endTime);
     }
+  }
+
+  /**
+   * ADR-0160: the early audio was joined and its chunks follow: an open socket is sent them in one burst, which the
+   * send-queue rule must allow for.
+   *
+   * @param ms How much each channel got, ms.
+   */
+  function onEarlyJoined(ms: EarlyJoined): void {
+    trace('early-audio', { themMs: ms.them, youMs: ms.you });
+    for (const channel of ['them', 'you'] as const) {
+      const state = channels[channel];
+      if (ms[channel] > 0 && state.socket) {
+        state.burst = { ms: ms[channel], until: deps.now() + BURST_GRACE_MS };
+      }
+    }
+    handlers.onEarlyJoined?.(ms);
   }
 
   /**
@@ -971,6 +1044,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
         if (stopped) return;
         const message = event.data;
         if (message.type === 'chunk') onChunk(message);
+        else if (message.type === 'early-joined') onEarlyJoined(message.ms);
         else if (message.type === 'echo' && message.state !== echoState) {
           echoState = message.state;
           handlers.onEcho?.(message.state);
@@ -1000,7 +1074,32 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
     worker?.postMessage(message);
   }
 
+  /**
+   * ADR-0160: sends the audio worker a message, starting it when needed (early audio can come before attach()).
+   *
+   * @param message  The message.
+   * @param transfer What moves with it.
+   */
+  function postEarly(message: ToAudioWorker, transfer: Transferable[] = []): void {
+    if (stopped) return;
+    // The worker exists as soon as this returns; a worklet that cannot load is reported by attach().
+    void ensureAudio().catch(() => undefined);
+    worker?.postMessage(message, transfer);
+  }
+
   return {
+    expectEarly() {
+      postEarly({ type: 'early-begin' });
+    },
+
+    early(channel, samples, endTime, offsetMs) {
+      postEarly({ type: 'early', channel, samples, endTime, offsetMs });
+    },
+
+    earlyEnd() {
+      postEarly({ type: 'early-end' });
+    },
+
     async attach(channel, stream) {
       if (stopped) throw new Error('Cloud transcription was stopped');
       const audio = await ensureAudio();
@@ -1021,6 +1120,9 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
       if (state.attached) return;
       state.attached = true;
       state.attachedFrom = null;
+      // ADR-0160: longer until the channel has had an engine for a while.
+      state.ring.keep(START_RING_SECONDS);
+      state.ringShortAt = null;
       state.failover = new ChannelFailover();
       state.opening = true;
       // ADR-0101: the microphone's voice stream opens alongside (English sessions).
@@ -1039,6 +1141,7 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
           if (state.attachedFrom !== null) sendKept(channel, socket, null);
           state.socket = socket;
           state.failover.opened(deps.now());
+          state.ringShortAt = deps.now() + START_RING_MS;
           handlers.onEngine(channel, 'deepgram', 'start');
         },
         (error: unknown) => {

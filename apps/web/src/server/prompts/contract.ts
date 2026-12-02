@@ -197,7 +197,7 @@ export function contractFor(block: AiInstructionBlock): ContractPart[] {
     { title: 'Every live answer', text: LIVE_CONTRACT },
     { title: 'Screenshots, next to the image', text: SCREENSHOT_TAIL },
     {
-      title: 'Screen-only screenshots (Ctrl+Shift+Enter), next to the image',
+      title: 'Screen-only screenshots, next to the image',
       text: SCREEN_ONLY_TAIL,
     },
   ];

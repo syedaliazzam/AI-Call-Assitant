@@ -6,7 +6,7 @@
  * Used by: Next.js App Router; loaded by apps/desktop/src/home.ts
  * Depends on: src/server/guard.ts (requireUser), src/features/home/HomePanel.tsx,
  *             src/features/shell/AccountName.tsx (v1.3.2),
- *             src/features/sync/SyncScope.tsx (ADR-0049)
+ *             src/features/sync/SyncScope.tsx (ADR-0049), src/server/deepgram.ts (ADR-0160)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5, §9.2 (thin routes); ADR-0041
  */
 import { DriveUploader } from '@/features/drive/DriveUploader';
@@ -14,6 +14,7 @@ import { AfterCallRunner } from '@/features/live/AfterCallRunner';
 import { HomePanel } from '@/features/home/HomePanel';
 import { AccountNameProvider } from '@/features/shell/AccountName';
 import { SyncScope } from '@/features/sync/SyncScope';
+import { cloudSttConfigured } from '@/server/deepgram';
 import { requireUser } from '@/server/guard';
 
 /**
@@ -39,6 +40,8 @@ export default async function HomeRoute({
       <AccountNameProvider name={user.name}>
         <HomePanel
           email={user.email}
+          // ADR-0160: Connect captures from the click and does not wait for the on-device model.
+          cloudStt={cloudSttConfigured()}
           {...(typeof session === 'string' ? { startSessionId: session } : {})}
         />
         {/* ADR-0077: a call's notes and Drive queueing finish here, also after its window closed. */}

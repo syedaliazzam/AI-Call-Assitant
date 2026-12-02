@@ -9,12 +9,12 @@
  *
  * The modifier is Ctrl, and on a Mac Command (⌘) from Mac 1.8.3 (ADR-0139, as ParakeetAI; ⌃ in Mac 1.8.1 and 1.8.2,
  * ADR-0110 amended 27 Nov 2026). The in-page keys are listened for only while a call's page is open (and Ask AI on
- * signed-in pages), so outside a call ⌘ keys keep their Mac meaning. While the user types in a text box, no
- * shortcut is taken: Ctrl+← / Ctrl+→ and Ctrl+Backspace (⌘← / ⌘→ / ⌘⌫ on a Mac) already move and delete there,
- * and Enter sends the chat question. Two exceptions (v1.2.0, spec S14), keys that edit nothing and are
- * meant for use from the chat box itself: Chat (pressed twice for the microphone) and Ctrl+Alt+Enter.
+ * signed-in pages). ADR-0161: the keys are read from the shared table (hotkeyAccelerator()), punctuation by its place
+ * on the keyboard, as the desktop app's global shortcuts are. While the user types in a text box no shortcut is taken,
+ * except two that edit nothing and are meant for use from the chat box itself (v1.2.0, spec S14): "Answer your own
+ * question", and the screenshot and voice question where its key types no letter (AltGr).
  */
-import type { HotkeyAction } from '@kite/shared';
+import { hotkeyAccelerator, type HotkeyAction, type KeycapHotkey } from '@kite/shared';
 
 /** The parts of a keyboard event the keymap reads (a KeyboardEvent has them all). */
 export interface KeyPress {
@@ -57,11 +57,22 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** ADR-0161: the punctuation the Mac reads from a key's place while Option is held. */
+const MAC_MARKS: Readonly<Record<string, string>> = {
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Semicolon: ';',
+  BracketLeft: '[',
+  BracketRight: ']',
+};
+
 /**
  * ADR-0139 (Mac 1.8.3): on a Mac the keys are the Windows keys with Command (⌘) for Ctrl, so a press is read as
  * Windows reads it with ⌘ in Ctrl's place (and Control in the Windows key's, so ⌃ with ⌘ is not a shortcut), except
- * that Option changes the character (⌥K types "˚", ⌥= types "≠"): with Option held, a letter, digit, = or - is read
- * from the key's place (e.code).
+ * that Option changes the character (⌥K types "˚", ⌥= types "≠"): with Option held, a letter, digit or punctuation
+ * mark is read from the key's place (e.code).
  *
  * @param press The key press.
  * @returns The same press as Windows would see it: ⌘ as Ctrl, the key read from its place when Option is held.
@@ -72,7 +83,7 @@ function macPress(press: KeyPress): KeyPress {
   const fromPlace =
     /^Key([A-Z])$/.exec(place)?.[1]?.toLowerCase() ??
     /^Digit([0-9])$/.exec(place)?.[1] ??
-    (place === 'Equal' ? '=' : place === 'Minus' ? '-' : undefined);
+    (place === 'Equal' ? '=' : place === 'Minus' ? '-' : MAC_MARKS[place]);
   // Copied field by field: a KeyboardEvent's fields are getters, which a spread would not copy.
   return {
     key: press.altKey && fromPlace !== undefined ? fromPlace : press.key,
@@ -87,61 +98,75 @@ function macPress(press: KeyPress): KeyPress {
   };
 }
 
+/** The shortcuts the page handles itself, in the order they are checked. */
+const PAGE_KEYS = [
+  'answer',
+  'screenshot',
+  'chat',
+  'screenshot-send',
+  'clear',
+  'clear-transcript',
+  'prev',
+  'next',
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
+  'script-bar',
+  'ask-kite',
+] as const satisfies readonly (HotkeyAction & KeycapHotkey)[];
+
+/** The place (e.code) of each punctuation key the table uses, and the character Shift types on a US keyboard. */
+const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> = {
+  "'": { code: 'Quote', shifted: '"' },
+  ',': { code: 'Comma', shifted: '<' },
+  '.': { code: 'Period', shifted: '>' },
+  '/': { code: 'Slash', shifted: '?' },
+  ';': { code: 'Semicolon', shifted: ':' },
+  '[': { code: 'BracketLeft', shifted: '{' },
+  ']': { code: 'BracketRight', shifted: '}' },
+};
+
+/**
+ * Whether a key press is a combination of the table.
+ *
+ * @param press       The press, as Windows sees it (macPress() on a Mac).
+ * @param accelerator The combination ("CommandOrControl+Alt+G").
+ * @returns True when exactly its modifiers and its key are pressed.
+ * Called from: hotkeyFor()
+ */
+function isCombination(press: KeyPress, accelerator: string): boolean {
+  // Ctrl with the Windows key (⌘ with ⌃ on a Mac) is never a shortcut.
+  if (!press.ctrlKey || press.metaKey) return false;
+  const parts = accelerator.split('+');
+  if (press.altKey !== parts.includes('Alt') || press.shiftKey !== parts.includes('Shift')) {
+    return false;
+  }
+  const key = parts.at(-1)!;
+  const mark = PUNCTUATION[key];
+  // Punctuation by its place, so Shift and other layouts change nothing; by character where the place is unknown.
+  if (mark) return press.code ? press.code === mark.code : [key, mark.shifted].includes(press.key);
+  // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that letter in the
+  // page is never taken as a shortcut.
+  return press.key.toLowerCase() === key.toLowerCase();
+}
+
 /**
  * The hotkey action for a key press, or null when it is not a Kite shortcut.
  *
  * @param pressed The key press.
  * @param mac     True on macOS (Command, with letters read by place while Option is held), false elsewhere.
- * @returns 'answer', 'screenshot', 'screenshot-send', 'chat', 'clear', 'clear-transcript', 'prev',
- *          'next', 'ask-kite', 'script-bar', or null.
+ * @returns One of PAGE_KEYS, or null.
  * Called from: listenForHotkeys(); tests
  */
 export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null {
   if (pressed.repeat) return null;
-  const typing = isTyping(pressed.target);
   // ADR-0139: the same keys on a Mac, with Command (⌘).
   const press = mac ? macPress(pressed) : pressed;
-  // The shortcuts with Alt: Ask Kite (ADR-0030) and the script bar (v1.0.2, ADR-0035). Every other
-  // Alt combination stays the browser's.
-  if (press.altKey) {
-    const held = press.ctrlKey && !press.metaKey;
-    if (!held || press.shiftKey) return null;
-    // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that
-    // letter in the page is never taken as a shortcut.
-    if (press.key === 'Enter') return 'screenshot-send';
-    if (typing) return null;
-    const key = press.key.toLowerCase();
-    if (key === 'k') return 'ask-kite';
-    return key === 's' ? 'script-bar' : null;
-  }
-  // Exactly Ctrl: Ctrl with the Windows key is not a shortcut.
-  const modifier = press.ctrlKey && !press.metaKey;
-  if (!modifier) return null;
-  if (typing) return press.key === ' ' && press.shiftKey ? 'chat' : null;
-  switch (press.key) {
-    case 'Enter':
-      return press.shiftKey ? 'screenshot' : 'answer';
-    case 'Backspace':
-      // v1.1.0: Ctrl+Shift+Backspace clears the transcript; Chat moved to Ctrl+Shift+Space.
-      // ADR-0082: Ctrl+Backspace clears the answers.
-      return press.shiftKey ? 'clear-transcript' : 'clear';
-    case ' ':
-      return press.shiftKey ? 'chat' : null;
-    case 'ArrowLeft':
-      return press.shiftKey ? null : 'prev';
-    case 'ArrowRight':
-      return press.shiftKey ? null : 'next';
-    // ADR-0082: the overlay's zoom, as in browsers. "+" is Shift+= on most layouts, so both count.
-    case '=':
-    case '+':
-      return 'zoom-in';
-    case '-':
-      return press.shiftKey ? null : 'zoom-out';
-    case '0':
-      return press.shiftKey ? null : 'zoom-reset';
-    default:
-      return null;
-  }
+  const action = PAGE_KEYS.find((one) => isCombination(press, hotkeyAccelerator(one))) ?? null;
+  if (!action || !isTyping(pressed.target)) return action;
+  if (action === 'chat') return action;
+  // With AltGr this key may type a character ("{" on a Spanish keyboard): then it is typing.
+  return action === 'screenshot-send' && press.key === "'" ? action : null;
 }
 
 /**

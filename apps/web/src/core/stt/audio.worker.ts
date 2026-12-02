@@ -5,10 +5,12 @@
  *          path), cleans the microphone with AEC3 and the coupling gate (audioCleaner.ts), stamps every
  *          chunk with the call's one capture clock (captureClock.ts), and posts each chunk to the page as
  *          16-bit PCM for Deepgram plus the cleaned samples for the on-device fallback. It decodes nothing.
- *          Audio and text are never logged.
+ *          Audio and text are never logged. ADR-0160: audio captured since the Connect click (handed over by the
+ *          page) goes first, joined to this window's own capture (earlyJoin.ts).
  * Used by: src/core/stt/cloudStt.ts (new Worker(new URL('./audio.worker.ts', import.meta.url)))
  * Depends on: src/core/stt/audioCleaner.ts, src/core/stt/captureClock.ts, src/core/stt/echoCanceller.ts,
- *             src/core/stt/download.ts (the checked AEC3 files), src/core/stt/audioProtocol.ts
+ *             src/core/stt/download.ts (the checked AEC3 files), src/core/stt/audioProtocol.ts,
+ *             src/core/stt/earlyJoin.ts
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C1, C5; ADR-0070, ADR-0076
  *
  * Only checked code runs: the AEC3 loader is executed from its checked bytes (a Blob URL), as in
@@ -18,6 +20,7 @@ import { AudioCleaner, toLinear16 } from './audioCleaner';
 import type { FromAudioWorker, ToAudioWorker } from './audioProtocol';
 import { CaptureClock } from './captureClock';
 import { downloadModelFiles } from './download';
+import { EarlyJoin } from './earlyJoin';
 import { AEC_RATE, EchoCanceller, type Aec3Instance } from './echoCanceller';
 import type { DownloadFile } from './models';
 import type { ChannelId } from './protocol';
@@ -57,18 +60,45 @@ let statsTimer: ReturnType<typeof setInterval> | null = null;
  * @param endTime Capture time of its last sample (audio clock, seconds).
  */
 function post(channel: ChannelId, samples: Float32Array, endTime: number): void {
+  // ADR-0160: a chunk that ends before this window's own capture began is early audio.
+  const early = endTime <= earlyUntil[channel];
   const pcm = toLinear16(samples);
   // A fresh copy for the fallback: the worklet's buffer may be the cleaner's input (shared by reference).
   const copy = new Float32Array(samples);
   scope.postMessage(
-    { type: 'chunk', channel, pcm, samples: copy, endTime, offsetMs: clock.offsetMs() ?? 0 },
+    {
+      type: 'chunk',
+      channel,
+      pcm,
+      samples: copy,
+      endTime,
+      offsetMs: clock.offsetMs() ?? 0,
+      ...(early ? { early } : {}),
+    },
     [pcm, copy.buffer],
   );
 }
 
+/** ADR-0160: where each channel's early audio ends (audio clock, seconds); nothing early by default. */
+const earlyUntil: Record<ChannelId, number> = {
+  you: Number.NEGATIVE_INFINITY,
+  them: Number.NEGATIVE_INFINITY,
+};
+
 const cleaner = new AudioCleaner(
   (chunk) => post(chunk.channel, chunk.samples, chunk.endTime),
   () => (aecModule ? new EchoCanceller(new aecModule.AEC3(AEC_RATE, 1, 1)) : null),
+);
+
+/** ADR-0160: puts the audio captured since the Connect click in front of this window's own. */
+const join = new EarlyJoin(
+  (channel, samples, endTime, early) => {
+    // The cleaner may hold a microphone chunk back, so "early" is told by its time, not by this call.
+    if (early) earlyUntil[channel] = endTime;
+    cleaner.push(channel, samples, endTime);
+  },
+  () => clock.offsetMs(),
+  (ms) => scope.postMessage({ type: 'early-joined', ms }),
 );
 
 /**
@@ -133,19 +163,40 @@ scope.onmessage = (event: MessageEvent<ToAudioWorker>) => {
       ports.set(channel, message.port);
       message.port.onmessage = (port: MessageEvent<{ samples: Float32Array; endTime: number }>) => {
         // One clock: the arrival of every chunk of either channel refines the same offset.
-        clock.observe(port.data.endTime, performance.timeOrigin + performance.now());
-        cleaner.push(channel, port.data.samples, port.data.endTime);
+        const arrivedAt = performance.timeOrigin + performance.now();
+        clock.observe(port.data.endTime, arrivedAt);
+        // ADR-0160: held while the early audio is being joined; otherwise straight to the cleaner.
+        join.own(channel, port.data.samples, port.data.endTime, arrivedAt);
       };
       break;
     }
+    case 'early-begin':
+      join.begin();
+      break;
+    case 'early':
+      join.early(
+        message.channel,
+        message.samples,
+        message.endTime,
+        message.offsetMs,
+        performance.timeOrigin + performance.now(),
+      );
+      break;
+    case 'early-end':
+      join.end(performance.timeOrigin + performance.now());
+      break;
     case 'detach':
       ports.get(message.channel)?.close();
       ports.delete(message.channel);
+      // ADR-0160: whatever waits for the early audio goes out now (the channel stopped).
+      join.release();
       cleaner.detach(message.channel);
       break;
     case 'stop':
       for (const port of ports.values()) port.close();
       ports.clear();
+      // ADR-0160: End clears any early audio still waiting.
+      join.clear();
       if (statsTimer) clearInterval(statsTimer);
       statsTimer = null;
       break;

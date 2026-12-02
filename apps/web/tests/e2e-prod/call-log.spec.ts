@@ -100,7 +100,7 @@ test('the call log: light trace with the switch off, downloaded from the overlay
     );
     // The second question ends about 41 s into the track: press 0.5 s after it.
     await page.waitForTimeout(Math.max(0, startWall + 41_700 - Date.now()));
-    await page.keyboard.press('Control+Enter');
+    await page.keyboard.press('Control+Quote');
     // Past two minute boundaries and several 30-second saves.
     await page.waitForTimeout(Math.max(0, startWall + 140_000 - Date.now()));
 

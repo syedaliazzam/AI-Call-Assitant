@@ -217,7 +217,7 @@ async function main(): Promise<void> {
   // ADR-0082: no chat bar; Ctrl+Shift+Space is the voice question, shown on the status bar ("Listening…").
   // Where the rig's live page has no dictation the bar stays as it is, and the picture shows that.
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Shift+Space');
+  await overlay.keyboard.press('Control+Shift+Quote');
   await overlay
     .locator('[data-status="listening"]')
     .waitFor({ timeout: 3_000 })
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
   await say(call, 'them', 'HOW WOULD YOU DESIGN A VOICE AGENT FOR A HOSPITAL');
   // ADR-0082: no Answer button on the overlay; its key (Ctrl+Enter) with the overlay focused.
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Enter');
+  await overlay.keyboard.press('Control+Quote');
   // At once: the mocked answer takes about a second.
   await overlay.getByRole('button', { name: 'Stop' }).waitFor({ timeout: 3_000 });
   await overlay.screenshot({ path: path.join(OUT, 'answer-thinking.png') });
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
   await say(call, 'them', 'CAN YOU WRITE A FUNCTION THAT COUNTS VOWELS IN A STRING');
   // ADR-0082: no Answer button on the overlay; its key (Ctrl+Enter) with the overlay focused.
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Enter');
+  await overlay.keyboard.press('Control+Quote');
   await overlay
     .getByLabel('Complexity')
     .waitFor({ timeout: 8_000 })

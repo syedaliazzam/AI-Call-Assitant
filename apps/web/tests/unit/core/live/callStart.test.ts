@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  callStartWaiting,
   CALL_START_KEY,
   CALL_START_TTL_MS,
+  clearCallStart,
   reportCallStart,
   reportLiveElsewhere,
   requestCallStart,
@@ -135,5 +137,27 @@ describe('reportCallStart', () => {
     expect(() => requestCallStart('s1', deps)).not.toThrow();
     expect(takeCallStart('s1', deps)).toBe(false);
     expect(watchCallStart('s1', 'status', () => undefined, deps)).toBeTypeOf('function');
+  });
+});
+
+describe('a page opened ahead of Connect (ADR-0160)', () => {
+  it('sees a waiting start without using it up, and only within its time', () => {
+    const { deps, clock } = fakes();
+    expect(callStartWaiting('s1', deps)).toBe(false);
+    requestCallStart('s1', deps);
+    expect(callStartWaiting('s1', deps)).toBe(true);
+    expect(callStartWaiting('s2', deps)).toBe(false);
+    expect(takeCallStart('s1', deps)).toBe(true);
+    expect(callStartWaiting('s1', deps)).toBe(false);
+    requestCallStart('s1', deps);
+    clock.now += CALL_START_TTL_MS + 1;
+    expect(callStartWaiting('s1', deps)).toBe(false);
+  });
+
+  it('a note no page took is removed when the Connect card opens, so no call starts by itself', () => {
+    const { deps } = fakes();
+    requestCallStart('s1', deps);
+    clearCallStart(deps);
+    expect(takeCallStart('s1', deps)).toBe(false);
   });
 });

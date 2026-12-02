@@ -42,6 +42,7 @@ import { pullAccountSync } from '@/core/sync/client';
 import { useAppearance } from '@/features/appearance/useAppearance';
 import { DriveNotices } from '@/features/drive/DriveNotices';
 import { AcceptableUseNotice } from '@/features/notices/AcceptableUseNotice';
+import { HotkeysMovedNotice } from '@/features/notices/HotkeysMovedNotice';
 import { useLiveElsewhere } from '@/features/live/useLiveElsewhere';
 import {
   MacPermissionsCard,
@@ -65,6 +66,8 @@ export interface LauncherProps {
   email: string;
   /** The session the browser's "Desktop app" link named: shown first, highlighted. */
   fromBrowserId?: string;
+  /** ADR-0160: calls use cloud transcription (decided on the server; default false). */
+  cloudStt?: boolean;
 }
 
 /** Which card shows. */
@@ -161,7 +164,7 @@ const hasPanel = () => getPlatform().hasHomePanel();
  * @returns The frame and the current card.
  * Rendered by: HomePanel.tsx
  */
-export function Launcher({ email, fromBrowserId }: LauncherProps) {
+export function Launcher({ email, fromBrowserId, cloudStt = false }: LauncherProps) {
   const router = useRouter();
   const available = useSyncExternalStore(subscribeNever, hasPanel, () => true);
   const { theme, resolved, zoom } = useAppearance('dashboard');
@@ -310,6 +313,8 @@ export function Launcher({ email, fromBrowserId }: LauncherProps) {
                   onLater={() => setPermissionsLater(true)}
                 />
               )}
+              {/* ADR-0161: once, for people who knew the earlier keys. */}
+              <HotkeysMovedNotice sessions={sessions} />
               {/* 1.6.1: Drive's notices in the card's flow, never over the bottom bar. */}
               <DriveNotices placement="inline" />
               {recordingSaved && <RecordingSavedNotice onClose={() => setRecordingSaved(false)} />}
@@ -324,6 +329,8 @@ export function Launcher({ email, fromBrowserId }: LauncherProps) {
         <LauncherConnect
           key={view.sessionId}
           sessionId={view.sessionId}
+          cloudStt={cloudStt}
+          sessionHere={sessions?.some((session) => session.id === view.sessionId) ?? false}
           saveTranscript={
             sessions?.find((session) => session.id === view.sessionId)?.saveTranscript ?? true
           }

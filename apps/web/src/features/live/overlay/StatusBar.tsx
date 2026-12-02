@@ -116,7 +116,10 @@ function WordsLine({
         </span>
       ) : (
         <span className="truncate text-[13px] text-ui-muted">
-          {state && !state.ended ? 'Listening…' : 'Connecting to the call…'}
+          {/* ADR-0160: "Listening" only while a channel's audio is really captured. */}
+          {state && !state.ended && (state.audio.you || state.audio.them)
+            ? 'Listening…'
+            : 'Connecting to the call…'}
         </span>
       )}
     </button>

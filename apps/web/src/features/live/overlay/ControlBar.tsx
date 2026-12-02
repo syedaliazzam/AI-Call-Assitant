@@ -177,15 +177,17 @@ function tipText(name: string, hotkey: string | undefined, mac: boolean): string
 }
 
 /**
- * Ctrl+Shift+Arrows: the six positions (ADR-0056; ADR-0095 moved them from Ctrl+Alt+Arrows). ADR-0128: from the one
- * source, so a Mac reads ⌘ ⇧ Arrows (ADR-0139; ⌃ ⇧ Arrows in Mac 1.8.1 and 1.8.2) and an older desktop app its own keys.
+ * The jump along the row of the six positions (ADR-0056; ADR-0161: Ctrl+Alt+Home / End). ADR-0128: from the one source,
+ * so a Mac reads ⌘ ⌥ Home / End and an older desktop app its own keys (Ctrl+Shift+Arrows).
  *
  * @param mac True on macOS.
- * @returns The keys, with "Arrows" for the four arrows.
+ * @returns The keys, with "Home / End" (or "Arrows" for an older app's four arrows).
  * Called from: ControlBar (the drag handle's tooltip)
  */
 function positionAccelerator(mac: boolean): string {
-  return shownAccelerator('overlay-spot-left', mac).replace(/\+Left$/, '+Arrows');
+  return shownAccelerator('overlay-spot-left', mac)
+    .replace(/\+Left$/, '+Arrows')
+    .replace(/\+Home$/, '+Home / End');
 }
 
 /**

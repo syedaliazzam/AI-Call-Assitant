@@ -432,6 +432,16 @@ export const browserPlatform: Platform = {
   openCallWindow(_sessionId) {},
 
   /**
+   * Nothing to do: a browser runs a call in its own tab.
+   *
+   * @param _sessionId Ignored.
+   */
+  prepareCallWindow(_sessionId) {},
+
+  /** Nothing to do (see prepareCallWindow). */
+  releaseCallWindow() {},
+
+  /**
    * Nothing to do: a web page cannot size its window.
    *
    * @param _width  Ignored.

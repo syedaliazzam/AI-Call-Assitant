@@ -366,18 +366,18 @@ test('the panel menu: rows 40 tall, steppers, "Soon" rows and the theme group', 
 });
 
 test('KeyCap reads the hotkey map: Ctrl on Windows, ⌘ on macOS', async () => {
-  await expect(page.locator('kbd').nth(0)).toHaveText('Ctrl↵');
-  await expect(page.locator('kbd').nth(1)).toHaveText('Ctrl⇧↵');
-  await expect(page.locator('kbd').nth(2)).toHaveText('Ctrl⇧⌫');
-  await expect(page.locator('kbd').nth(3)).toHaveText('Ctrl←');
+  await expect(page.locator('kbd').nth(0)).toHaveText("Ctrl'");
+  await expect(page.locator('kbd').nth(1)).toHaveText('CtrlAltG');
+  await expect(page.locator('kbd').nth(2)).toHaveText('CtrlAlt⇧W');
+  await expect(page.locator('kbd').nth(3)).toHaveText('CtrlAlt,');
 
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });
   });
   await page.reload();
   await page.waitForFunction(() => 'uiKitReady' in window);
-  await expect(page.locator('kbd').nth(0)).toHaveText('⌘↵');
-  await expect(page.locator('kbd').nth(1)).toHaveText('⌘⇧↵');
+  await expect(page.locator('kbd').nth(0)).toHaveText("⌘'");
+  await expect(page.locator('kbd').nth(1)).toHaveText('⌘⌥G');
 });
 
 test('Modal: rail and aside panes, sizes, Escape, and full screen on a phone', async () => {

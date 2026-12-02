@@ -8,6 +8,9 @@
  *          the same keys as Windows with Command (⌘) for Ctrl and Option (⌥) for Alt, as ParakeetAI does (Mac 1.8.1
  *          and 1.8.2 used Control, ⌃); show or hide the overlay is Ctrl+Alt+Y (⌘⌥Y) since ADR-0127. ADR-0139 also
  *          groups Settings → Hotkeys' rows by purpose, with an icon and a one-line description each.
+ *          ADR-0161 (Windows 1.7.9, Mac 1.8.5): every default that Teams, Meet, Zoom, Windows, macOS or a browser also
+ *          uses moved to a free one (meetingKeys.ts holds their shortcuts); HOTKEYS_BEFORE_0161 are the earlier
+ *          defaults, and migrateHotkey() moves a default and keeps a key the user chose.
  * Used by: apps/web/src/platform (types.ts, desktop.ts, keymap.ts), apps/web/src/features/live,
  *          apps/web/src/features/settings, apps/desktop/src/hotkeys.ts, apps/desktop/src/preload.ts
  * Depends on: nothing (types and constants only)
@@ -133,7 +136,7 @@ export type GlobalHotkey = CallHotkey | 'ask-kite' | 'voice-cancel';
  * is held only during a call, like every other key (askKiteHeldOutsideCalls()). On layouts where Ctrl+Alt types a
  * letter (AltGr), it can clash, which Settings → Hotkeys reports.
  */
-export const ASK_KITE_HOTKEY = 'CommandOrControl+Alt+K';
+export const ASK_KITE_HOTKEY = 'CommandOrControl+Alt+Shift+K';
 
 /**
  * ADR-0139: whether the desktop app holds Ask AI's key outside a call too. Windows does (ADR-0030, unchanged); a Mac
@@ -149,12 +152,12 @@ export function askKiteHeldOutsideCalls(mac: boolean): boolean {
 }
 
 /**
- * The screenshot and voice question (ADR-0082; v1.2.0 to 1.6.3 it sent the chat bar's message with a
+ * The screenshot and voice question (ADR-0161: Ctrl+Alt+'; Ctrl+Alt+Enter before; ADR-0082; v1.2.0 to 1.6.3 it sent the chat bar's message with a
  * screenshot). Desktop 1.6.4 holds it for the whole call with the other call shortcuts; a 1.2.0–1.6.3 shell
  * holds it while the page asks (setChatHotkey), which the page now does for the whole call. On layouts where
  * Ctrl+Alt is AltGr it can clash, which Settings → Hotkeys reports.
  */
-export const SCREENSHOT_SEND_HOTKEY = 'CommandOrControl+Alt+Enter';
+export const SCREENSHOT_SEND_HOTKEY = "CommandOrControl+Alt+'";
 
 /**
  * ADR-0082: cancels a voice question while it listens. Held by desktop 1.6.4 only for those few seconds
@@ -171,46 +174,63 @@ export const CHAT_SEND_KEY = 'Enter';
  * is registered).
  */
 export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
+  // ADR-0161: none of these is a published shortcut of Teams, Meet, Zoom, Windows, macOS, Chrome or Edge
+  // (meetingKeys.ts; the test checks it on both systems). ' is the key beside Enter: Ctrl+' answers, with Shift it
+  // answers the user's own question, with Alt it takes a screenshot and a spoken question.
+  answer: "CommandOrControl+'",
+  screenshot: 'CommandOrControl+Alt+G',
+  // ADR-0082, ADR-0123: the user's own newest spoken question.
+  chat: "CommandOrControl+Shift+'",
+  'screenshot-send': SCREENSHOT_SEND_HOTKEY,
+  // ADR-0082: held during a call, so the meeting can keep the keyboard.
+  'clear-transcript': 'CommandOrControl+Alt+Shift+W',
+  clear: 'CommandOrControl+Alt+Backspace',
+  // The keys marked < and >.
+  prev: 'CommandOrControl+Alt+,',
+  next: 'CommandOrControl+Alt+.',
+  // ADR-0082: the overlay's zoom.
+  'zoom-in': 'CommandOrControl+Alt+]',
+  'zoom-out': 'CommandOrControl+Alt+[',
+  'zoom-reset': 'CommandOrControl+Alt+;',
+  'overlay-toggle': 'CommandOrControl+Alt+/',
+  // v1.0.2 (ADR-0035). With Shift added the letters stay the ones people know.
+  'script-bar': 'CommandOrControl+Alt+Shift+S',
+  // v1.3.2: goes to the live page like the script bar.
+  'click-through': 'CommandOrControl+Alt+Shift+X',
+  // Desktop 1.5.0 (ADR-0068): the live page asks for consent first. (R with these is Teams' "report a problem".)
+  record: 'CommandOrControl+Alt+Shift+E',
+  // v1.3.0 (ADR-0056): the jumps between the six positions, and the small nudge (with Shift). On a laptop Home, End,
+  // Page Up and Page Down are Fn with the arrow keys, so they still point the way the overlay moves.
+  'overlay-spot-left': 'CommandOrControl+Alt+Home',
+  'overlay-spot-right': 'CommandOrControl+Alt+End',
+  'overlay-row-top': 'CommandOrControl+Alt+PageUp',
+  'overlay-row-bottom': 'CommandOrControl+Alt+PageDown',
+  'overlay-up': 'CommandOrControl+Alt+Shift+PageUp',
+  'overlay-down': 'CommandOrControl+Alt+Shift+PageDown',
+  'overlay-left': 'CommandOrControl+Alt+Shift+Home',
+  'overlay-right': 'CommandOrControl+Alt+Shift+End',
+};
+
+/**
+ * ADR-0161: the defaults before Windows 1.7.9 and Mac 1.8.5 (a Mac: with Command for Ctrl), with Ask AI's. Desktop
+ * apps that have not updated yet hold them, and the one-time notice says what each became.
+ */
+export const HOTKEYS_BEFORE_0161: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
   answer: 'CommandOrControl+Enter',
   screenshot: 'CommandOrControl+Shift+Enter',
-  // v1.1.0 (ADR-0041): global during a call, because the meeting usually has the keyboard. It edits
-  // no text in other apps, but some apps and input methods use it, which Settings → Hotkeys reports.
-  // ADR-0082: the voice question (it opened the typed chat box until 1.6.3).
   chat: 'CommandOrControl+Shift+Space',
-  // ADR-0082: the screenshot and voice question, held with the others from desktop 1.6.4.
-  'screenshot-send': SCREENSHOT_SEND_HOTKEY,
-  // ADR-0082 (desktop 1.6.4, the developer's choice for ParakeetAI parity): global during a call. Until
-  // 1.6.3 these worked only while Paramount AI had the keyboard, which the overlay gives back after most
-  // clicks. While a call runs, other apps cannot use them (for example Ctrl+Backspace to delete a word in
-  // a code editor); they are released at End. Settings → Hotkeys says so.
+  'screenshot-send': 'CommandOrControl+Alt+Enter',
   'clear-transcript': 'CommandOrControl+Shift+Backspace',
   clear: 'CommandOrControl+Backspace',
   prev: 'CommandOrControl+Left',
   next: 'CommandOrControl+Right',
-  // ADR-0082: the overlay's zoom, as in browsers (Ctrl+= / Ctrl+- / Ctrl+0). Global during a call, like the
-  // keys above: a browser or editor behind the overlay does not zoom with them while the call runs.
   'zoom-in': 'CommandOrControl+=',
   'zoom-out': 'CommandOrControl+-',
   'zoom-reset': 'CommandOrControl+0',
-  // ADR-0127 (Windows 1.7.5, Mac 1.8.1): Ctrl+Alt+Y, used by none of Zoom, Meet and Teams on Windows or on a Mac
-  // (as ⌃⌥Y then, ⌘⌥Y from Mac 1.8.3, ADR-0139; Finder uses ⌘⌥Y for a Quick Look slideshow). Until then Ctrl+Alt+H, which is Google Meet's raise hand on Windows. As AltGr+Y it types a character
-  // only on the French (Standard AZERTY) layout; Settings → Hotkeys reports a key it cannot hold.
   'overlay-toggle': 'CommandOrControl+Alt+Y',
-  // v1.0.2 (ADR-0035): the script bar. Registered only during a call, like the others. On layouts
-  // where Ctrl+Alt types a letter (AltGr; Polish: AltGr+S types "ś") it can clash, and on macOS
-  // ⌘⌥S is "Save All" in some apps; Settings → Hotkeys reports a shortcut another app holds.
   'script-bar': 'CommandOrControl+Alt+S',
-  // v1.3.2: Click-through. X is free among the Ctrl+Alt shortcuts (H, S, K, T, Enter). Goes to the
-  // live page like the script bar; on AltGr layouts it can clash, which Settings → Hotkeys reports.
   'click-through': 'CommandOrControl+Alt+X',
-  // Desktop 1.5.0 (ADR-0068): start or stop recording. R is free among the Ctrl+Alt shortcuts (H, S, K,
-  // T, X, Enter). Goes to the live page, which asks for consent first; on AltGr layouts it can
-  // clash, which Settings → Hotkeys reports. A shell before 1.5.0 does not register it.
   record: 'CommandOrControl+Alt+R',
-  // v1.3.0 (ADR-0056): the jumps between the six positions; the small nudge is Ctrl+Alt+Shift+Arrows.
-  // ADR-0095 (desktop 1.7.0, the developer's choice): the jumps moved from Ctrl+Alt+Arrows to Ctrl+Shift+Arrows.
-  // In other apps Ctrl+Shift+Arrows selects text by word (on macOS ⌘⇧←/→ to the line's start or end), so,
-  // like every key here, they are held only while a call runs and released at End.
   'overlay-spot-left': 'CommandOrControl+Shift+Left',
   'overlay-spot-right': 'CommandOrControl+Shift+Right',
   'overlay-row-top': 'CommandOrControl+Shift+Up',
@@ -219,6 +239,7 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   'overlay-down': 'CommandOrControl+Alt+Shift+Down',
   'overlay-left': 'CommandOrControl+Alt+Shift+Left',
   'overlay-right': 'CommandOrControl+Alt+Shift+Right',
+  'ask-kite': 'CommandOrControl+Alt+K',
 };
 
 /**
@@ -238,87 +259,19 @@ export function macKeys(accelerator: string): string {
 
 /**
  * The global shortcuts on a Mac (ADR-0139; desktop Mac 1.8.3 and the web app on a Mac): every Windows key with
- * Command (⌘) for Ctrl, so the two systems share one table.
+ * Command (⌘) for Ctrl, so the two systems share one table. ADR-0161 (Mac 1.8.5): none of them is a published
+ * shortcut of macOS, Teams, Meet, Zoom, Chrome or Edge.
  *
  * Older Mac apps hold other keys until they update (each reports what it holds, and the screens show that:
  * heldAccelerator(), heldRowKeys()):
+ * - Mac 1.8.3 and 1.8.4: HOTKEYS_BEFORE_0161 with Command;
  * - Mac 1.8.1 and 1.8.2 (ADR-0110 amended 27 Nov 2026): the same keys with Control (⌃) for Ctrl;
  * - Mac 1.8.0 (ADR-0110 as of 19 Nov 2026): ⌘ for Answer, Screenshot and the voice keys, ⌃⌥ for Clear,
  *   previous / next and zoom, ⌃⌘ arrows for the jumps.
- *
- * The keys these share with macOS and the meeting apps are only taken while a call runs (Settings → Hotkeys names
- * each one, MAC_SYSTEM_CLASHES): ⌘← / ⌘→ (line start / end, a browser's Back / Forward), ⌘⌫ / ⌘⇧⌫ (delete to the
- * line's start, Finder's Move to Trash / Empty Trash), ⌘= / ⌘- / ⌘0 (every app's zoom) and ⌘⇧ arrows (select to an
- * edge).
  */
 export const MAC_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = Object.fromEntries(
   Object.entries(DEFAULT_GLOBAL_HOTKEYS).map(([action, keys]) => [action, macKeys(keys)]),
 ) as Record<CallHotkey, string>;
-
-/**
- * A macOS or meeting-app shortcut one of Paramount AI's Mac keys also is (ADR-0139): Settings → Hotkeys shows the
- * note on that row with the Mac set, since macOS does not report these as taken.
- */
-export interface MacSystemClash {
-  /** The Paramount AI shortcuts it concerns. */
-  actions: readonly (GlobalHotkey | 'transcript')[];
-  /** What happens and what to do, for the row. */
-  note: string;
-}
-
-/**
- * ADR-0139: what else uses the Mac keys during a call, from Apple's "Mac keyboard shortcuts", Chrome's, Google Meet's,
- * Zoom Workplace's and Microsoft Teams' published Mac lists (read 29 Nov 2026). Each note says what the other app
- * loses while a call runs; after the call every key is the other app's again. apps/web/tests/unit/shared/hotkeys.test.ts
- * pins the list.
- */
-export const MAC_SYSTEM_CLASHES: readonly MacSystemClash[] = [
-  {
-    actions: ['prev', 'next'],
-    note: 'During a call, ⌘ ← and ⌘ → go to Paramount AI, so other apps lose them: in a text box they move to the line’s start or end, and in Chrome or Safari they go Back or Forward. They work as usual again when the call ends.',
-  },
-  {
-    actions: ['zoom-in', 'zoom-out', 'zoom-reset'],
-    note: 'During a call, ⌘ = / - / 0 zoom the overlay, not Chrome (Google Meet), Teams or Zoom. To zoom the meeting itself, use its View menu, or press the keys after the call.',
-  },
-  {
-    actions: ['clear', 'clear-transcript'],
-    note: 'During a call, ⌘ ⌫ and ⌘ ⇧ ⌫ go to Paramount AI: Finder’s Move to Trash and Empty Trash, Chrome’s Delete browsing data and deleting to the line’s start in text boxes wait until the call ends.',
-  },
-  {
-    actions: ['overlay-spot-left', 'overlay-spot-right', 'overlay-row-top', 'overlay-row-bottom'],
-    note: 'During a call, ⌘ ⇧ with the arrows moves the overlay, so text boxes in other apps cannot select to the line’s or document’s edge with them.',
-  },
-  {
-    actions: ['answer'],
-    note: 'Teams (expanded message box) and Gmail send with ⌘ ↵; during a call it answers instead, so send with the Send button.',
-  },
-  {
-    actions: ['chat'],
-    note: 'Microsoft Teams uses ⌘ ⇧ Space to go to the sharing toolbar; during a call it goes to Paramount AI instead.',
-  },
-  {
-    actions: ['script-bar'],
-    note: 'Microsoft Teams uses ⌘ ⌥ S to start an audio call; during a call it goes to Paramount AI instead.',
-  },
-  {
-    actions: ['record'],
-    note: 'Microsoft Teams uses ⌘ ⌥ R to react to the last message; during a call it goes to Paramount AI instead.',
-  },
-];
-
-/**
- * The macOS defaults a Settings row shares (ADR-0110 amended 27 Nov 2026).
- *
- * @param row The row.
- * @returns The notes for it (empty for most rows).
- * Called from: apps/web/src/features/settings/HotkeyList.tsx (on a Mac); tests
- */
-export function macSystemNotes(row: Pick<HotkeyRow, 'actions'>): string[] {
-  return MAC_SYSTEM_CLASHES.filter((clash) =>
-    clash.actions.some((action) => row.actions.includes(action)),
-  ).map((clash) => clash.note);
-}
 
 /**
  * The global shortcuts for this computer (ADR-0110).
@@ -556,7 +509,7 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       label: 'Previous or next answer',
       description: 'Moves between this call’s answers.',
       accelerator: keys.prev,
-      keysOverride: group(keys.prev, 'Left / Right'),
+      keysOverride: group(keys.prev, ', / .'),
       scope: 'global',
       actions: ['prev', 'next'],
     },
@@ -601,7 +554,7 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       label: 'Zoom the overlay',
       description: 'In, out, or back to 100 %.',
       accelerator: keys['zoom-in'],
-      keysOverride: group(keys['zoom-in'], '= / - / 0'),
+      keysOverride: group(keys['zoom-in'], '] / [ / ;'),
       scope: 'global',
       actions: ['zoom-in', 'zoom-out', 'zoom-reset'],
     },
@@ -616,14 +569,14 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       actions: ['script-bar'],
     },
     {
-      // ADR-0095: Ctrl+Shift+Arrows from desktop 1.7.0; Settings shows the keys an older app reports instead.
+      // ADR-0161: Ctrl+Alt+Home / End / Page Up / Page Down from 1.7.9; Settings shows an older app's own keys.
       id: 'move',
       group: 'overlay',
       icon: 'move',
       label: 'Move the overlay',
-      description: '← → to the next place in its row, ↑ ↓ to the top or bottom row.',
-      accelerator: keys['overlay-row-top'],
-      keysOverride: group(keys['overlay-row-top'], 'Arrows'),
+      description: 'Home or End along its row, Page Up or Page Down between the rows.',
+      accelerator: keys['overlay-spot-left'],
+      keysOverride: group(keys['overlay-spot-left'], 'Home / End / PageUp / PageDown'),
       scope: 'global',
       actions: ['overlay-spot-left', 'overlay-spot-right', 'overlay-row-top', 'overlay-row-bottom'],
       shells: 'positions',
@@ -634,10 +587,10 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       icon: 'nudge',
       label: 'Nudge the overlay',
       description: 'Moves it a small step in any direction.',
-      accelerator: keys['overlay-up'],
-      keysOverride: group(keys['overlay-up'], 'Arrows'),
+      accelerator: keys['overlay-left'],
+      keysOverride: group(keys['overlay-left'], 'Home / End / PageUp / PageDown'),
       scope: 'global',
-      actions: ['overlay-up', 'overlay-down', 'overlay-left', 'overlay-right'],
+      actions: ['overlay-left', 'overlay-right', 'overlay-up', 'overlay-down'],
       shells: 'positions',
     },
     {
@@ -860,15 +813,102 @@ export function heldRowKeys(
   );
   if (!status) return shown;
   if (!row.keysOverride) return status.accelerator;
-  // A group shares its modifiers: put the held ones in place of the table's.
-  const own = modifiersOf(hotkeyAccelerator(status.action, mac));
-  return row.keysOverride.startsWith(own)
-    ? modifiersOf(status.accelerator) + row.keysOverride.slice(own.length)
-    : shown;
+  // ADR-0161: an older app's keys can differ in the last key too, so the group is written from all it reports.
+  // (Only what it reports: an app from before one of them has no such key.)
+  return groupKeys(
+    row.actions.flatMap((action) => {
+      const keys = statuses?.find((candidate) => candidate.action === action)?.accelerator;
+      return keys ? [keys] : [];
+    }),
+  );
+}
+
+/**
+ * ADR-0161: several combinations as a group in words: "CommandOrControl+Left / Right" when they share their
+ * modifiers ("…+Arrows" for all four arrows), otherwise each in full.
+ *
+ * @param accelerators The combinations, in the row's order.
+ * @returns The group, as keyCombos() splits it.
+ * Called from: heldRowKeys(), movedHotkeys()
+ */
+export function groupKeys(accelerators: readonly string[]): string {
+  const modifiers = modifiersOf(accelerators[0] ?? '');
+  if (accelerators.some((keys) => modifiersOf(keys) !== modifiers)) return accelerators.join(' / ');
+  const last = accelerators.map((keys) => keys.slice(modifiers.length));
+  const arrows = ['Left', 'Right', 'Up', 'Down'];
+  if (last.length === 4 && arrows.every((arrow) => last.includes(arrow)))
+    return `${modifiers}Arrows`;
+  return modifiers + last.join(' / ');
+}
+
+/** ADR-0161: a shortcut that can be moved to a new default. */
+export type MovableHotkey = keyof typeof HOTKEYS_BEFORE_0161;
+
+/**
+ * ADR-0161: the keys a shortcut has now, given the keys it had: one still on an earlier default moves to today's
+ * default, and any other (a key the user chose) is kept.
+ *
+ * @param action The shortcut.
+ * @param had    The keys it had (an Electron accelerator).
+ * @param mac    True on macOS.
+ * @returns The keys it has now.
+ * Called from: movedHotkeys(); tests
+ */
+export function migrateHotkey(action: MovableHotkey, had: string, mac: boolean): string {
+  const before = HOTKEYS_BEFORE_0161[action];
+  return had === (mac ? macKeys(before) : before) ? hotkeyAccelerator(action, mac) : had;
+}
+
+/** ADR-0161: one changed row of the one-time notice. */
+export interface MovedHotkey {
+  /** The row's id. */
+  id: string;
+  /** The action's name. */
+  label: string;
+  /** The keys before (an accelerator, or a group in words). */
+  from: string;
+  /** The keys now. */
+  to: string;
+}
+
+/**
+ * ADR-0161: what the one-time notice lists: each row whose keys moved with the new defaults. A shortcut the user had
+ * set to other keys (there is no way to in the app yet) is not moved and not listed.
+ *
+ * @param mac True on macOS.
+ * @param had The keys the user had for some shortcuts (the earlier defaults for the others).
+ * @returns The rows, most used first.
+ * Called from: apps/web/src/features/notices/HotkeysMovedNotice.tsx; tests
+ */
+export function movedHotkeys(
+  mac: boolean,
+  had: Readonly<Partial<Record<MovableHotkey, string>>> = {},
+): MovedHotkey[] {
+  return hotkeyRows(mac).flatMap((row) => {
+    const moves = row.actions.flatMap((action) => {
+      if (!(action in HOTKEYS_BEFORE_0161)) return [];
+      const movable = action as MovableHotkey;
+      const before = HOTKEYS_BEFORE_0161[movable];
+      const from = had[movable] ?? (mac ? macKeys(before) : before);
+      const to = migrateHotkey(movable, from, mac);
+      return from === to ? [] : [{ from, to }];
+    });
+    if (moves.length === 0) return [];
+    return [
+      {
+        id: row.id,
+        label: row.label,
+        from: groupKeys(moves.map((move) => move.from)),
+        to: groupKeys(moves.map((move) => move.to)),
+      },
+    ];
+  });
 }
 
 /** What each part of an accelerator looks like on a key-cap chip. */
 const KEYCAP_SYMBOLS: Readonly<Record<string, string>> = {
+  PageUp: 'PgUp',
+  PageDown: 'PgDn',
   // ADR-0110: a Mac's keys name ⌘ and ⌃ themselves (Control+Alt, Control+Command).
   Command: '⌘',
   Shift: '⇧',
@@ -921,7 +961,9 @@ export function hotkeyLabel(accelerator: string, mac: boolean): string {
     .replace(/\bLeft\b/, '←')
     .replace(/\bRight\b/, '→')
     .replace(/\bUp\b/, '↑')
-    .replace(/\bDown\b/, '↓');
+    .replace(/\bDown\b/, '↓')
+    .replaceAll('PageUp', 'PgUp')
+    .replaceAll('PageDown', 'PgDn');
   return mac ? keys.replaceAll('+', ' ') : keys;
 }
 
@@ -953,6 +995,15 @@ const SPOKEN_KEYS: Readonly<Record<string, string>> = {
   Escape: 'Escape',
   '=': 'Equals',
   '-': 'Minus',
+  "'": 'Quote',
+  ',': 'Comma',
+  '.': 'Period',
+  '/': 'Slash',
+  ';': 'Semicolon',
+  '[': 'Left bracket',
+  ']': 'Right bracket',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
 };
 
 /**
