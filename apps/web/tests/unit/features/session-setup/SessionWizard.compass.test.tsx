@@ -8,6 +8,7 @@
  * @vitest-environment happy-dom
  */
 import 'fake-indexeddb/auto';
+import type { CompassPlanRequest } from '@kite/shared';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,12 @@ import { emptyCompassDraft } from '@/features/compass/setup/draft';
 import { resetDb, sessionInput } from '../../core/storage/helpers';
 
 /** Whether the server lets this account use Compass, and where the wizard went. */
-const fake = vi.hoisted(() => ({ allowed: true, pushed: [] as string[] }));
+const fake = vi.hoisted(() => ({
+  allowed: true,
+  pushed: [] as string[],
+  /** What the planner was asked. */
+  plans: [] as CompassPlanRequest[],
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: (path: string) => fake.pushed.push(path) }),
@@ -28,6 +34,10 @@ vi.mock('@/core/compass/client', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchCompassAccess: async () => ({ allowed: fake.allowed, ready: fake.allowed }),
   fetchCompanyTemplates: async () => [],
+  requestPlan: async (body: CompassPlanRequest) => {
+    fake.plans.push(body);
+    return { ok: false, code: 'retry_later' };
+  },
 }));
 
 const { SessionWizard } = await import('@/features/session-setup/SessionWizard');
@@ -39,6 +49,7 @@ beforeEach(async () => {
   await resetDb();
   fake.allowed = true;
   fake.pushed = [];
+  fake.plans = [];
   localStorage.clear();
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 503 }));
 });
@@ -129,12 +140,12 @@ async function toPreferences(): Promise<void> {
   await press('Next');
 }
 
-describe('the Meeting goals step', () => {
+describe('the Call plan step', () => {
   it('is not there for an account that may not use Compass', async () => {
     fake.allowed = false;
     await open({ mode: 'create' });
     await toPreferences();
-    expect(document.body.textContent).not.toContain('Meeting goals');
+    expect(document.body.textContent).not.toContain('Call plan');
     const create = [...document.querySelectorAll('button')].find((one) =>
       one.textContent?.startsWith('Create'),
     )!;
@@ -145,7 +156,7 @@ describe('the Meeting goals step', () => {
 
   it('leaves the session exactly as today when it is skipped', async () => {
     await open({ mode: 'create' });
-    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await until(() => expect(document.body.textContent).toContain('Call plan'));
     await toPreferences();
     await press('Next');
     await press('Skip');
@@ -155,12 +166,23 @@ describe('the Meeting goals step', () => {
 
   it('saves the goals when it is turned on', async () => {
     await open({ mode: 'create' });
-    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await until(() => expect(document.body.textContent).toContain('Call plan'));
     await toPreferences();
     await press('Next');
     const toggle = document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
     await act(async () => toggle.click());
-    expect(document.body.textContent).toContain('Info we need from them');
+    // The plan is made by itself, once; the planner is not reachable here, so it is the playbook.
+    await until(() => expect(document.body.textContent).toContain('Looks good'));
+    expect(fake.plans).toHaveLength(1);
+    expect(fake.plans[0]).toMatchObject({
+      meetingType: 'interview-candidate',
+      company: 'Cedar Harbour',
+    });
+    expect(document.body.textContent).toContain('this is the playbook alone');
+    expect([...document.querySelectorAll('[data-source]')].map((one) => one.textContent)).toContain(
+      'Playbook',
+    );
+    await press('Looks good');
     const create = [...document.querySelectorAll('button')].find((one) =>
       one.textContent?.startsWith('Create'),
     )!;
@@ -171,8 +193,51 @@ describe('the Meeting goals step', () => {
       enabled: true,
       meetingType: 'interview-candidate',
       templateId: 'built-in:interview-candidate',
+      plan: { confirmed: true, edits: { added: 0, removed: [], changed: [] } },
+      playbook: { mode: 'calm' },
+      plannedMinutes: 45,
     });
     expect(session.compass!.goals.length).toBeGreaterThan(3);
+  });
+
+  it('Edit adds, removes, changes and reorders goals, and the plan then counts as confirmed', async () => {
+    await open({ mode: 'create' });
+    await until(() => expect(document.body.textContent).toContain('Call plan'));
+    await toPreferences();
+    await press('Next');
+    const toggle = document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    await act(async () => toggle.click());
+    await until(() => expect(document.body.textContent).toContain('Looks good'));
+    await press('Edit');
+    const label = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+    await act(async () => label('Delete Why this role').click());
+    await act(async () => label('Move The team up').click());
+    const title = document.querySelector<HTMLInputElement>('input[aria-label="Goal 1"]')!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      set.call(title, 'My payments project');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('Back to the plan');
+    expect(document.body.textContent).toContain('My payments project');
+    // The changed line is the user's own now.
+    expect([...document.querySelectorAll('[data-source]')].map((one) => one.textContent)).toContain(
+      'You',
+    );
+    const create = [...document.querySelectorAll('button')].find((one) =>
+      one.textContent?.startsWith('Create'),
+    )!;
+    await act(async () => create.click());
+    await until(() => expect(fake.pushed).toEqual(['/']));
+    const { compass } = (await listSessions())[0]!;
+    expect(compass!.plan).toMatchObject({
+      confirmed: true,
+      edits: { added: 0, removed: ['why-role'], changed: ['relevant-work'] },
+    });
+    expect(compass!.goals.map((one) => one.id)).not.toContain('why-role');
+    const order = compass!.goals.map((one) => one.id);
+    expect(order.indexOf('team')).toBeLessThan(order.indexOf('top-requirement'));
   });
 
   it('turns a stored setup off from Edit, keeping it', async () => {
@@ -191,10 +256,12 @@ describe('the Meeting goals step', () => {
       [{ name: 'Briefing.txt', text: 'Invented briefing.' }],
     );
     await open({ mode: 'edit', sessionId: session.id });
-    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await until(() => expect(document.body.textContent).toContain('Call plan'));
     await press('Next');
     await press('Next');
     expect(document.body.textContent).toContain('Changes apply from the next call.');
+    // A setup from before version 2 holds the user's own goals: they are the plan, and no planner is asked.
+    expect(fake.plans).toEqual([]);
     expect(document.body.textContent).toContain('Briefing.txt');
     await act(async () =>
       document.querySelector<HTMLButtonElement>('button[role="switch"]')!.click(),

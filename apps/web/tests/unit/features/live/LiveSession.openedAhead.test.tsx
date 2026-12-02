@@ -46,6 +46,7 @@ vi.mock('@/core/storage/utterances', () => ({ listUtterances: async () => [] }))
 vi.mock('@/core/stt/sessionHotwords', () => ({
   buildHotwords: () => [],
   buildKeyterms: () => [],
+  withExtraKeyterms: (terms: readonly string[]) => terms,
   hotwordsText: () => '',
 }));
 vi.mock('@/platform', () => ({ getPlatform: () => ({ supportsLiveCalls: () => true }) }));

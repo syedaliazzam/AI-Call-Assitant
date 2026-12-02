@@ -2,7 +2,8 @@
  * Tests for apps/web/src/features/live/useLiveAnswers.ts (ADR-0154): only an answer that was really shown marks the
  * other person's question as answered. A press after an answer that failed (an error), came back with no answer
  * text (after its silent retry), or was labelled "nothing to answer" asks the same question again; a press after a
- * real answer re-shows that card (ADR-0147, no double answers: unchanged). The hook runs for real in happy-dom with a
+ * real answer re-shows that card (ADR-0147, no double answers: unchanged). ADR-0173: on one's own with the assistant,
+ * the second try of a question that came back empty says a reply is waited for, and a second "none" hides no text. The hook runs for real in happy-dom with a
  * real transcript; the answer requests go to a fake runner the test answers by hand. All content is invented.
  *
  * @vitest-environment happy-dom
@@ -10,18 +11,21 @@
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnswerMeta } from '@kite/shared';
+import type { AnswerMeta, AnswerRequest } from '@kite/shared';
 import type { RunHandlers } from '@/core/answer/answerClient';
 import type { Session } from '@/core/storage/types';
 import { createTranscript, type Transcript } from '@/core/transcript/transcript';
 
 /** The fake runner's requests, in order: their handlers, for the test to answer. */
 const runs = vi.hoisted(() => [] as RunHandlers[]);
+/** The requests themselves, in the same order. */
+const requests = vi.hoisted(() => [] as AnswerRequest[]);
 
 vi.mock('@/core/answer/answerClient', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createAnswerRunner: () => ({
-    run: (_request: unknown, _pressedAt: number, handlers: RunHandlers) => {
+    run: (request: AnswerRequest, _pressedAt: number, handlers: RunHandlers) => {
+      requests.push(request);
       runs.push(handlers);
     },
     cancel: () => undefined,
@@ -170,6 +174,7 @@ function them(text: string, seconds: number): void {
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   runs.length = 0;
+  requests.length = 0;
   transcript = createTranscript();
   container = document.createElement('div');
   document.body.append(container);
@@ -229,6 +234,46 @@ describe('useLiveAnswers: only a shown answer marks the question answered (ADR-0
     // Before ADR-0154 this press said "Nothing new to answer".
     await press();
     expect(runs).toHaveLength(3);
+  });
+
+  it('on one’s own, an empty reply is asked again with "a reply is waited for", and its text is shown whatever its label', async () => {
+    await act(async () => api.chat('Our platform cuts the reporting time by half.'));
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).not.toHaveProperty('mustReply');
+    // A role-play: the user's line asks nothing, so the model writes its two hidden lines alone.
+    const none = (handlers: RunHandlers) => {
+      handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
+      handlers.onDone('', DONE as never, {} as never);
+    };
+    await reply(runs[0]!, none);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ mode: 'chat', mustReply: true });
+    await reply(runs[1]!, (handlers) => {
+      handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
+      handlers.onText('That sounds good. What does it cost?');
+      handlers.onDone('That sounds good. What does it cost?', DONE as never, {} as never);
+    });
+    expect(api.entries.map((entry) => [entry.text, entry.status])).toEqual([
+      ['That sounds good. What does it cost?', 'done'],
+    ]);
+  });
+
+  it('in a call with another person the second try is as it was', async () => {
+    them('We are ready when you are.', 5);
+    await act(async () => api.chat('Let me pull up my notes.'));
+    await settle();
+    await reply(runs[0]!, (handlers) => {
+      handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
+      handlers.onDone('', DONE as never, {} as never);
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).not.toHaveProperty('mustReply');
+    await reply(runs[1]!, (handlers) => {
+      handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
+      handlers.onDone('', DONE as never, {} as never);
+    });
+    expect(api.entries).toEqual([]);
   });
 
   it('a real answer stays answered, and a new question after it still gets its own answer', async () => {

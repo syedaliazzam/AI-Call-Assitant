@@ -1,5 +1,7 @@
 # Compass: live test guide
 
+> Compass v2 (3 Dec 2026) replaced this guide: use [compass-v2-live-test.md](compass-v2-live-test.md).
+
 Two ready-made sessions. Everything in them is invented. You need the desktop app (Windows 1.7.11 or Mac 1.8.7 for Ctrl+Alt+T from any app; everything else also works in 1.7.10 / 1.8.6) and an admin account.
 
 **Before you start**

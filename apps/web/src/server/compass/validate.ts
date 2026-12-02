@@ -9,14 +9,20 @@
 import 'server-only';
 import {
   COMPASS_LIMITS,
+  COMPASS_MODES,
+  COMPASS_SIGNAL_KINDS,
+  COMPASS_STAGE_IDS,
   COMPASS_TRIGGERS,
+  FOLLOW_UP_KINDS,
   MEETING_TYPES,
   type CompassDigestRequest,
-  type CompassDraftRequest,
-  type CompassGoal,
   type CompassLiveRequest,
+  type CompassPlanReply,
+  type CompassPlanRequest,
   type CompassResults,
   type CompassResultsRequest,
+  type CompassSignalsRequest,
+  type MeetingType,
 } from '@kite/shared';
 import { z } from 'zod';
 
@@ -30,11 +36,48 @@ const meetingTypeSchema = z.enum(MEETING_TYPES);
 const goalSchema = z
   .object({
     id: idSchema,
-    label: z.string().min(1).max(COMPASS_LIMITS.label),
+    title: z.string().min(1).max(COMPASS_LIMITS.title),
     kind: z.enum(['learn', 'say']),
-    description: z.string().max(COMPASS_LIMITS.description).optional(),
-    signals: z.array(z.string().max(COMPASS_LIMITS.signal)).max(COMPASS_LIMITS.signals).optional(),
+    doneWhen: z.string().min(COMPASS_LIMITS.doneWhenMin).max(COMPASS_LIMITS.doneWhen),
+    completedBy: z.enum(['them', 'you', 'either']),
+    notCount: z
+      .array(z.string().max(COMPASS_LIMITS.notCountText))
+      .max(COMPASS_LIMITS.notCount)
+      .optional(),
+    questions: z
+      .array(z.string().max(COMPASS_LIMITS.readyQuestion))
+      .max(COMPASS_LIMITS.questions)
+      .optional(),
+    source: z
+      .object({
+        kind: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+        file: z.string().max(300).optional(),
+        quote: z.string().max(COMPASS_LIMITS.quote).optional(),
+      })
+      .strict(),
     priority: z.number().min(0).max(1_000),
+    nice: z.boolean().optional(),
+    isNew: z.boolean().optional(),
+  })
+  .strict();
+
+/** A plan's goals: at most 10 of them active. */
+const goalsSchema = z
+  .array(goalSchema)
+  .max(COMPASS_LIMITS.goals)
+  .refine((goals) => goals.filter((goal) => !goal.nice).length <= COMPASS_LIMITS.activeGoals, {
+    message: `at most ${COMPASS_LIMITS.activeGoals} active goals`,
+  });
+
+/** A talking point. */
+const talkingPointSchema = z
+  .object({
+    id: idSchema,
+    kind: z.enum(['point', 'objection']),
+    text: z.string().max(COMPASS_LIMITS.pointText),
+    when: z.string().max(COMPASS_LIMITS.pointWhen),
+    file: z.string().max(300),
+    quote: z.string().max(COMPASS_LIMITS.quote),
   })
   .strict();
 
@@ -45,8 +88,11 @@ const briefSchema = z
     templateId: z.string().max(120).optional(),
     templateVersion: z.number().int().min(1).optional(),
     playbook: z.string().max(COMPASS_LIMITS.playbook).optional(),
+    mode: z.enum(COMPASS_MODES),
     goal: z.string().max(COMPASS_LIMITS.goal),
-    goals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
+    ask: z.string().max(COMPASS_LIMITS.ask),
+    goals: goalsSchema,
+    talkingPoints: z.array(talkingPointSchema).max(COMPASS_LIMITS.talkingPoints),
     instructions: z.string().max(COMPASS_LIMITS.instructions),
     plannedMinutes: z
       .number()
@@ -73,6 +119,11 @@ const lineSchema = z
   })
   .strict();
 
+/** A question of the suggestion log. */
+const pastSchema = z
+  .object({ text: z.string().max(COMPASS_LIMITS.question), goalId: z.string().max(200) })
+  .strict();
+
 /** The running state. */
 const stateSchema = z
   .object({
@@ -83,10 +134,23 @@ const stateSchema = z
             id: idSchema,
             status: z.enum(['missing', 'partial', 'achieved']),
             note: z.string().max(COMPASS_LIMITS.note).optional(),
+            answer: z.string().max(COMPASS_LIMITS.answer).optional(),
           })
           .strict(),
       )
-      .max(COMPASS_LIMITS.goals),
+      .max(COMPASS_LIMITS.goals + COMPASS_LIMITS.discovered),
+    added: z
+      .array(
+        z
+          .object({
+            id: idSchema,
+            title: z.string().max(COMPASS_LIMITS.title),
+            doneWhen: z.string().max(COMPASS_LIMITS.doneWhen),
+          })
+          .strict(),
+      )
+      .max(COMPASS_LIMITS.discovered),
+    demoted: z.array(idSchema).max(COMPASS_LIMITS.goals + COMPASS_LIMITS.discovered),
     facts: z
       .array(
         z
@@ -98,8 +162,23 @@ const stateSchema = z
       )
       .max(COMPASS_LIMITS.facts),
     askNext: z.string().max(COMPASS_LIMITS.question),
-    asked: z.array(z.string().max(COMPASS_LIMITS.question)).max(12),
-    skipped: z.array(z.string().max(COMPASS_LIMITS.question)).max(20),
+    shown: z.array(pastSchema).max(12),
+    asked: z.array(pastSchema).max(12),
+    skipped: z.array(pastSchema).max(20),
+    people: z
+      .array(
+        z
+          .object({
+            name: z.string().max(COMPASS_LIMITS.person),
+            update: z.boolean(),
+            blocker: z.string().max(COMPASS_LIMITS.note),
+            actions: z
+              .array(z.string().max(COMPASS_LIMITS.action + 100))
+              .max(COMPASS_LIMITS.actions),
+          })
+          .strict(),
+      )
+      .max(COMPASS_LIMITS.people),
     summary: z.string().max(COMPASS_LIMITS.summary),
   })
   .strict();
@@ -118,21 +197,91 @@ const liveSchema = z
     minutesUsed: z.number().min(0).max(10_000),
     hold: z.boolean(),
     closing: z.boolean(),
+    stage: z.enum(COMPASS_STAGE_IDS),
     onDevice: z.boolean(),
     practice: z.boolean(),
   })
   .strict() satisfies z.ZodType<CompassLiveRequest>;
 
-/** POST /api/compass/draft. */
-const draftSchema = z
+/** POST /api/compass/plan. */
+const planSchema = z
   .object({
     meetingType: meetingTypeSchema,
-    goal: z.string().max(COMPASS_LIMITS.goal),
-    templateGoals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
-    about: z.string().max(4_000),
-    documents: z.string().max(40_000),
+    templateId: z.string().max(120).optional(),
+    templateVersion: z.number().int().min(1).optional(),
+    playbook: z.string().max(COMPASS_LIMITS.playbook).optional(),
+    goals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
+    ask: z.string().max(COMPASS_LIMITS.ask),
+    company: z.string().max(200),
+    role: z.string().max(200),
+    about: z.string().max(6_000),
+    documents: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(300),
+            text: z.string().max(COMPASS_LIMITS.planDocumentChars),
+            kind: z.literal('resume').optional(),
+          })
+          .strict(),
+      )
+      .max(COMPASS_LIMITS.planDocuments)
+      .refine(
+        (documents) =>
+          documents.reduce((sum, one) => sum + one.text.length, 0) <= COMPASS_LIMITS.planChars,
+        { message: `at most ${COMPASS_LIMITS.planChars} characters in all` },
+      ),
+    memory: z
+      .object({
+        open: z
+          .array(
+            z
+              .object({
+                id: idSchema,
+                kind: z.enum(['goal', 'action']),
+                text: z.string().max(400),
+                detail: z.string().max(400),
+                goalKind: z.enum(['learn', 'say']),
+              })
+              .strict(),
+          )
+          .max(COMPASS_LIMITS.carryOver),
+        facts: z
+          .array(
+            z
+              .object({
+                key: z.string().max(COMPASS_LIMITS.factKey),
+                value: z.string().max(COMPASS_LIMITS.factValue),
+              })
+              .strict(),
+          )
+          .max(COMPASS_LIMITS.facts),
+      })
+      .strict(),
+    habits: z.string().max(2_000),
   })
-  .strict() satisfies z.ZodType<CompassDraftRequest>;
+  .strict() satisfies z.ZodType<CompassPlanRequest>;
+
+/** POST /api/compass/signals: counts only. A goal is a playbook goal's id or one of the words in brackets. */
+const signalsSchema = z
+  .object({
+    playbook: z.string().regex(/^(?:built-in:[a-z-]{1,40}|company:[0-9a-f-]{36}|personal)$/),
+    meetingType: meetingTypeSchema,
+    signals: z
+      .array(
+        z
+          .object({
+            goal: z
+              .string()
+              .regex(/^[A-Za-z0-9_-]{1,80}$|^\((?:document|last-call|suggested|user|new)\)$/),
+            kind: z.enum(COMPASS_SIGNAL_KINDS),
+            count: z.number().int().min(1).max(200),
+          })
+          .strict(),
+      )
+      .max(200),
+  })
+  .strict() satisfies z.ZodType<CompassSignalsRequest>;
 
 /** POST /api/compass/digest. */
 const digestSchema = z
@@ -228,14 +377,24 @@ export const parseCompassLive = (body: unknown): CompassParsed<CompassLiveReques
   check(liveSchema, body);
 
 /**
- * Checks a draft request.
+ * Checks a plan request.
  *
  * @param body The JSON value.
  * @returns The request, or the wrong fields.
- * Called from: app/api/compass/draft/route.ts; tests
+ * Called from: app/api/compass/plan/route.ts; tests
  */
-export const parseCompassDraft = (body: unknown): CompassParsed<CompassDraftRequest> =>
-  check(draftSchema, body);
+export const parseCompassPlan = (body: unknown): CompassParsed<CompassPlanRequest> =>
+  check(planSchema, body);
+
+/**
+ * Checks a signals request.
+ *
+ * @param body The JSON value.
+ * @returns The request, or the wrong fields.
+ * Called from: app/api/compass/signals/route.ts; tests
+ */
+export const parseCompassSignals = (body: unknown): CompassParsed<CompassSignalsRequest> =>
+  check(signalsSchema, body);
 
 /**
  * Checks a digest request.
@@ -268,26 +427,52 @@ const resultsReply = z.object({
       status: z.enum(['missing', 'partial', 'achieved']),
       evidence: z.array(replyEvidence),
       note: z.string(),
+      answer: z.string(),
     }),
   ),
   facts: z.array(z.object({ key: z.string(), value: z.string(), evidence: replyEvidence })),
   missing: z.array(z.string()),
   followUps: z.array(z.string()),
   nextSteps: z.array(z.string()),
+  actions: z.array(
+    z.object({
+      text: z.string(),
+      owner: z.string(),
+      due: z.string(),
+      evidence: replyEvidence,
+    }),
+  ),
+  followUp: z.object({ subject: z.string(), body: z.string() }),
   summary: z.string(),
 });
 
-/** The draft reply. */
-const draftReply = z.object({
+/** The planner's reply. */
+const planReply = z.object({
   goal: z.string(),
   goals: z.array(
     z.object({
-      label: z.string(),
+      fromId: z.string(),
+      title: z.string(),
       kind: z.enum(['learn', 'say']),
-      description: z.string(),
-      signals: z.array(z.string()),
+      doneWhen: z.string(),
+      completedBy: z.enum(['them', 'you', 'either']),
+      notCount: z.array(z.string()),
+      questions: z.array(z.string()),
+      source: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+      file: z.string(),
+      quote: z.string(),
     }),
   ),
+  talkingPoints: z.array(
+    z.object({
+      kind: z.enum(['point', 'objection']),
+      text: z.string(),
+      when: z.string(),
+      file: z.string(),
+      quote: z.string(),
+    }),
+  ),
+  keyTerms: z.array(z.string()),
 });
 
 /**
@@ -310,53 +495,35 @@ function read<T>(schema: z.ZodType<T>, text: string): T | null {
 /**
  * Reads a results reply.
  *
- * @param text     The reply's JSON text.
- * @param practice Whether the call was practice.
+ * @param text        The reply's JSON text.
+ * @param practice    Whether the call was practice.
+ * @param meetingType The kind of meeting (an email or a team message).
  * @returns The results, or null when the reply is not valid.
  * Called from: app/api/compass/results/route.ts; tests
  */
-export function readResultsReply(text: string, practice: boolean): CompassResults | null {
+export function readResultsReply(
+  text: string,
+  practice: boolean,
+  meetingType: MeetingType,
+): CompassResults | null {
   const reply = read(resultsReply, text);
-  return reply ? { ...reply, practice } : null;
+  if (!reply) return null;
+  return {
+    ...reply,
+    followUp: { kind: FOLLOW_UP_KINDS[meetingType], ...reply.followUp },
+    practice,
+  };
 }
 
 /**
- * Reads a draft reply, cut to the limits, with ids made from the labels.
+ * Reads a plan reply (its shape only; the device checks what it says against the documents).
  *
  * @param text The reply's JSON text.
- * @returns The goal and the goals, or null when the reply is not valid.
- * Called from: app/api/compass/draft/route.ts; tests
+ * @returns The plan as written, or null when the reply is not valid.
+ * Called from: app/api/compass/plan/route.ts; tests
  */
-export function readDraftReply(text: string): { goal: string; goals: CompassGoal[] } | null {
-  const reply = read(draftReply, text);
-  if (!reply) return null;
-  const used = new Set<string>();
-  const goals = reply.goals
-    .filter((goal) => goal.label.trim() !== '')
-    .slice(0, COMPASS_LIMITS.goals)
-    .map((goal, index): CompassGoal => {
-      const base =
-        goal.label
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, 40) || `goal-${index + 1}`;
-      let id = base;
-      for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
-      used.add(id);
-      return {
-        id,
-        label: goal.label.trim().slice(0, COMPASS_LIMITS.label),
-        kind: goal.kind,
-        description: goal.description.trim().slice(0, COMPASS_LIMITS.description),
-        signals: goal.signals
-          .map((signal) => signal.trim().slice(0, COMPASS_LIMITS.signal))
-          .filter((signal) => signal !== '')
-          .slice(0, COMPASS_LIMITS.signals),
-        priority: index,
-      };
-    });
-  return { goal: reply.goal.trim().slice(0, COMPASS_LIMITS.goal), goals };
+export function readPlanReply(text: string): CompassPlanReply | null {
+  return read(planReply, text);
 }
 
 /**

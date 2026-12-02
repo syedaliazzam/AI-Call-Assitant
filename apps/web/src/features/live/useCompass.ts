@@ -1,11 +1,13 @@
 /**
  * File: apps/web/src/features/live/useCompass.ts
- * Purpose: Compass in a live call (ADR-0165, ADR-0166): starts the loop (core/compass/loop.ts) when the session uses
- *          Compass, this is the desktop app and the account may use it; publishes what the card shows; carries out
- *          the card's commands; and gives the plain-text snapshot for questions to the assistant.
+ * Purpose: Compass in a live call (ADR-0165, ADR-0166, ADR-0170, ADR-0171): starts the loop (core/compass/loop.ts) when
+ *          the session uses Compass, this is the desktop app and the account may use it; gives it the confirmed plan,
+ *          or the playbook at once and the drafted plan a few seconds later; publishes what the card shows; carries
+ *          out the card's commands; and gives the plain-text snapshot for questions to the assistant.
  * Used by: src/features/live/LiveAnswers.tsx
- * Depends on: src/core/compass/*, src/core/storage (compass, calls), src/core/live/callTimings.ts, src/platform
- * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md
+ * Depends on: src/core/compass/*, src/core/storage (compass, calls, sessions), src/core/live/callTimings.ts,
+ *             src/platform
+ * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md, ADR-0170, ADR-0171
  *
  * With Compass off (or not in this session) nothing here runs: no request, no timer, no message.
  */
@@ -14,14 +16,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompassSetup } from '@kite/shared';
 import { compassBrief } from '@/core/compass/brief';
-import { fetchCompassAccess, streamCompassLive } from '@/core/compass/client';
+import { fetchCompassAccess, sendSignals, streamCompassLive } from '@/core/compass/client';
 import { ensureCompassDigest } from '@/core/compass/digest';
 import type { AssistantAnswer } from '@/core/compass/lines';
 import { BRIEF_WAIT_MS, createCompassLoop, type CompassLoop } from '@/core/compass/loop';
 import type { CompassCommand, CompassPanel } from '@/core/compass/panel';
+import { planForCall } from '@/core/compass/planSession';
+import { signalsRequest } from '@/core/compass/signals';
 import { callTimings } from '@/core/live/callTimings';
 import { listCalls, updateCall } from '@/core/storage/calls';
 import { latestCompassState, saveCompassState } from '@/core/storage/compass';
+import { getSession, updateSession } from '@/core/storage/sessions';
 import type { Session } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform } from '@/platform';
@@ -57,15 +62,37 @@ export interface CompassControl {
   panel: CompassPanel | null;
   /** True when this session uses Compass but this is not the desktop app. */
   browserOnly: boolean;
+  /** The plan being edited in the call window, or null. */
+  editing: CompassSetup | null;
   /**
    * Carries out a card's command.
    * @param command The command.
    */
   command: (command: CompassCommand) => void;
+  /**
+   * Ends editing.
+   * @param setup The edited plan, or null to leave it as it was.
+   */
+  finishEdit: (setup: CompassSetup | null) => void;
   /** The plain-text snapshot for a question to the assistant ('' when off). */
   snapshot: () => string;
-  /** The transcript hotkey was pressed: the overlay switches its left tab. */
+  /** The transcript hotkey was pressed: the overlay shows or hides its left side. */
   switchTab: () => void;
+}
+
+/**
+ * Keeps a plan on its session, unless the session's own changed meanwhile (edited in the browser).
+ *
+ * @param sessionId The session.
+ * @param setup     The plan.
+ * @returns When kept.
+ * Called from: useCompass()
+ */
+async function keepPlan(sessionId: string, setup: CompassSetup): Promise<void> {
+  const stored = await getSession(sessionId);
+  if (!stored?.compass?.enabled) return;
+  if (stored.compass.plan?.confirmed && !setup.plan?.confirmed) return;
+  await updateSession(sessionId, { compass: { ...setup, docIds: stored.compass.docIds } });
 }
 
 /**
@@ -78,46 +105,63 @@ export interface CompassControl {
 export function useCompass(input: CompassInput): CompassControl {
   const { session, transcript, callStartedAt, callId } = input;
   const [panel, setPanel] = useState<CompassPanel | null>(null);
+  const [editing, setEditing] = useState<CompassSetup | null>(null);
   const loopRef = useRef<CompassLoop | null>(null);
   // The latest inputs, read when the loop looks (it lives for the whole call).
   const latest = useRef(input);
   useEffect(() => {
     latest.current = input;
   });
-  // The setup the call started with: edits apply from the next call.
-  const [setup] = useState<CompassSetup | null>(() =>
-    session.compass && session.compass.enabled && session.compass.goals.length > 0
-      ? session.compass
-      : null,
-  );
+  // Whether the call started with Compass on: edits of the session apply from the next call.
+  const [wanted] = useState(() => session.compass?.enabled === true);
   const [desktop] = useState(() => getPlatform().kind === 'desktop');
   const sessionId = session.id;
 
   useEffect(() => {
-    if (!setup || !desktop || !callId) return;
+    if (!wanted || !desktop || !callId) return;
     let active = true;
     let loop: CompassLoop | null = null;
-    void fetchCompassAccess().then((access) => {
+    // The edits of the plan the session's last call used: not counted again (ADR-0173).
+    let counted: string | undefined;
+    const editsOf = (setup: CompassSetup | undefined) => JSON.stringify(setup?.plan?.edits);
+    const start = async () => {
+      const access = await fetchCompassAccess();
       if (!active || !access.allowed) return;
       const opened = latest.current.session;
-      loop = createCompassLoop({
+      const plan = await planForCall(opened);
+      const before = await latestCompassState(sessionId).catch(() => null);
+      counted = editsOf(before?.setup);
+      if (!active) return;
+      const created = createCompassLoop({
         callId,
         sessionId,
-        setup,
+        setup: plan.setup,
         startedAt: callStartedAt,
         transcript,
         onDevice: () => latest.current.onDevice,
         voiceNames: () => latest.current.voiceNames ?? {},
         answers: () => latest.current.answers,
         answerWaiting: () => latest.current.answerWaiting,
-        brief: async () => {
+        brief: async (setup) => {
           // The digest is usually there already; a slow one is not waited for long.
           const digest = await Promise.race([
             ensureCompassDigest(opened),
             new Promise<string>((resolve) => setTimeout(() => resolve(''), BRIEF_WAIT_MS)),
           ]);
-          const built = await compassBrief(opened, { themName: latest.current.themName });
-          return digest ? { ...built, digest } : built;
+          const stored = opened.compassDigest ?? null;
+          return compassBrief(
+            digest
+              ? {
+                  ...opened,
+                  compassDigest: {
+                    fingerprint: stored?.fingerprint ?? '',
+                    createdAt: stored?.createdAt ?? 0,
+                    text: digest,
+                  },
+                }
+              : opened,
+            { themName: latest.current.themName, setup, known: plan.known },
+          );
         },
         saveTranscript: opened.saveTranscript,
         stream: streamCompassLive,
@@ -127,30 +171,56 @@ export function useCompass(input: CompassInput): CompassControl {
           if (active && loop) setPanel(loop.panel());
         },
       });
-      loopRef.current = loop;
+      loop = created;
+      loopRef.current = created;
       // The after-call runner writes the results for calls that used Compass (ADR-0168).
       if (access.ready) void updateCall(callId, { compass: 'waiting' }).catch(() => false);
-      setPanel(loop.panel());
-      loop.start();
-      void offerContinue(loop, sessionId, callId).catch(() => undefined);
-    });
+      if (plan.drafting) created.planNotice('drafting');
+      setPanel(created.panel());
+      created.start();
+      void offerContinue(created, sessionId, callId).catch(() => undefined);
+      if (!plan.drafting) return;
+      // "Plan ready, edit any time" (ADR-0170): the call never waits for it.
+      const made = await plan.drafting;
+      // An edit in the first seconds wins over the draft.
+      if (!active || created.setup() !== plan.setup) return;
+      callTimings.noteTrace('compass', {
+        plan: made.failed ?? 'drafted',
+        goals: made.setup.goals.length,
+        points: made.setup.plan?.talkingPoints.length ?? 0,
+        terms: made.setup.plan?.keyTerms.length ?? 0,
+      });
+      created.setPlan(made.setup, 'ready');
+      void keepPlan(sessionId, made.setup).catch(() => undefined);
+    };
+    // Nothing in Compass may break the call: without it the call is as it is for a session without Compass.
+    void start().catch(() => undefined);
     return () => {
       active = false;
+      if (loop) {
+        const setup = loop.setup();
+        void sendSignals(signalsRequest(setup, loop.signals(editsOf(setup) !== counted)));
+      }
       loop?.stop();
       loopRef.current = null;
       setPanel(null);
+      setEditing(null);
     };
-  }, [setup, desktop, callId, sessionId, callStartedAt, transcript]);
+  }, [wanted, desktop, callId, sessionId, callStartedAt, transcript]);
 
   const command = useCallback(
     (next: CompassCommand) => {
       const loop = loopRef.current;
       if (!loop) return;
-      if (next.action === 'used') loop.used(next.text);
-      else if (next.action === 'skip') loop.skip();
-      else if (next.action === 'undo') loop.undo(next.id ?? '');
-      else if (next.action === 'refresh') loop.refresh();
-      else if (next.action === 'continue') loop.answerOffer(true);
+      if (next.action === 'skip') loop.skip();
+      else if (next.action === 'choose') loop.choose(next.text ?? '');
+      else if (next.action === 'tick') loop.tick(next.id ?? '');
+      else if (next.action === 'untick') loop.untick(next.id ?? '');
+      else if (next.action === 'plan-seen') loop.planNotice(null);
+      else if (next.action === 'edit-plan') {
+        loop.planNotice(null);
+        setEditing(loop.setup());
+      } else if (next.action === 'continue') loop.answerOffer(true);
       else if (next.action === 'continue-dismiss') loop.answerOffer(false);
       else {
         loop.setOn(next.action === 'on');
@@ -165,10 +235,27 @@ export function useCompass(input: CompassInput): CompassControl {
     },
     [callId],
   );
+  const finishEdit = useCallback(
+    (setup: CompassSetup | null) => {
+      setEditing(null);
+      if (!setup) return;
+      loopRef.current?.setPlan(setup, null);
+      void keepPlan(sessionId, setup).catch(() => undefined);
+    },
+    [sessionId],
+  );
   const snapshot = useCallback(() => loopRef.current?.snapshot() ?? '', []);
   const switchTab = useCallback(() => loopRef.current?.switchTab(), []);
 
-  return { panel, browserOnly: setup !== null && !desktop, command, snapshot, switchTab };
+  return {
+    panel,
+    browserOnly: wanted && !desktop,
+    editing,
+    command,
+    finishEdit,
+    snapshot,
+    switchTab,
+  };
 }
 
 /**

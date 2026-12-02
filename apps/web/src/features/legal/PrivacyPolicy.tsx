@@ -66,10 +66,12 @@ export function PrivacyPolicy() {
           is never sent to any of these providers.
         </p>
         <p>
-          When you turn on Compass for a session, the transcript text, the meeting goals and the
-          Compass documents are sent to OpenAI (OpenAI API) to track the goals. OpenAI does not use
-          them for training, may keep them for up to 30 days to check for abuse, and stores nothing
-          else (we ask it not to store the requests).
+          When you turn on Compass for a session, the transcript text, the session&apos;s details
+          and documents, the plan and its goals, and any extra Compass documents are sent to OpenAI
+          (OpenAI API) to plan the call and track its goals. OpenAI does not use them for training,
+          may keep them for up to 30 days to check for abuse, and stores nothing else (we ask it not
+          to store the requests). We also count, without any text, how often playbook goals are
+          edited, ticked, skipped or used.
         </p>
       </LegalSection>
 

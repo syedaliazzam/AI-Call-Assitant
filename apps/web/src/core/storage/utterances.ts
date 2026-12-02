@@ -67,6 +67,7 @@ export async function clearTranscript(sessionId: string): Promise<number> {
           for (const evidence of score.evidence) evidence.quote = '';
         }
         for (const fact of row.results.facts) fact.evidence.quote = '';
+        for (const action of row.results.actions ?? []) action.evidence.quote = '';
       });
     await db.compassStates
       .where('sessionId')
@@ -76,6 +77,11 @@ export async function clearTranscript(sessionId: string): Promise<number> {
           for (const evidence of goal.evidence) evidence.quote = '';
         }
         for (const fact of row.state.facts) fact.evidence.quote = '';
+        // ADR-0171: the talking point's and the actions' words too (absent in the first version's states).
+        if (row.state.say) row.state.say.evidence.quote = '';
+        for (const person of row.state.people ?? []) {
+          for (const action of person.actions) action.evidence.quote = '';
+        }
       });
     return db.utterances.where('sessionId').equals(sessionId).delete();
   });

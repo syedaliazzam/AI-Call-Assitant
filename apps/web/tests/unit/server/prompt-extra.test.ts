@@ -1,10 +1,10 @@
 /**
- * Tests the extra context of a question to the assistant (ADR-0166): src/server/prompt.ts extraContextLines() and its
+ * Tests the second try's line (ADR-0173) and the extra context of a question to the assistant (ADR-0166): src/server/prompt.ts extraContextLines() and its
  * place in the tail, its validation in src/server/validate.ts, and that a request without it keeps its bytes.
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_EXTRA_CONTEXT_CHARS, type AnswerRequest } from '@kite/shared';
-import { buildPrompt, extraContextLines } from '@/server/prompt';
+import { buildPrompt, extraContextLines, MUST_REPLY_LINE, mustReplyLines } from '@/server/prompt';
 import { parseAnswerRequest } from '@/server/validate';
 
 const REQUEST: AnswerRequest = {
@@ -31,6 +31,25 @@ const REQUEST: AnswerRequest = {
  * @returns Its JSON.
  */
 const tail = (request: AnswerRequest) => JSON.stringify(buildPrompt(request).messages.at(-1));
+
+describe('the second try of an empty reply on one’s own (ADR-0173)', () => {
+  it('says that a reply is waited for, after the reminder; every other request keeps its bytes', () => {
+    const first = tail(REQUEST);
+    expect(first).not.toContain('waits for your reply');
+    const second = tail({ ...REQUEST, mustReply: true });
+    expect(second).toContain(JSON.stringify(MUST_REPLY_LINE).slice(1, -1));
+    expect(second.indexOf('waits for your reply')).toBeGreaterThan(
+      second.indexOf('Reminder from the app'),
+    );
+    expect(tail({ ...REQUEST, mustReply: false })).toBe(first);
+    expect(mustReplyLines({ ...REQUEST, mode: 'answer', mustReply: true })).toEqual([]);
+  });
+
+  it('is a checked field of the request', () => {
+    expect(parseAnswerRequest({ ...REQUEST, mustReply: true }).ok).toBe(true);
+    expect(parseAnswerRequest({ ...REQUEST, mustReply: 'yes' }).ok).toBe(false);
+  });
+});
 
 describe('extra context', () => {
   it('goes in the uncached tail, as data, before the question', () => {

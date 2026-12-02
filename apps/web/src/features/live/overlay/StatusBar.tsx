@@ -34,6 +34,8 @@ export interface StatusBarProps {
   transcriptOpen: boolean;
   /** Opens or closes the full transcript panel (the level button, the expand button, a click on the words). */
   onTranscript: (open: boolean) => void;
+  /** ADR-0173: the buttons show or hide the whole left side (Compass and the transcript). */
+  leftSide?: boolean;
   /** Clears the words on screen. */
   onClear: () => void;
   /** True on macOS (for the shortcuts' spoken names). */
@@ -178,6 +180,7 @@ export function StatusBar(props: StatusBarProps) {
   // ADR-0118: the expand button names the transcript's own key (Ctrl+Alt+T, ⌘⌥T on a Mac; while the bars have focus).
   const transcriptKey = shownAccelerator('transcript', mac);
   const toggle = () => props.onTranscript(!transcriptOpen);
+  const leftWords = props.leftSide ? 'Compass and the transcript' : 'the transcript';
   return (
     <div
       role="group"
@@ -187,7 +190,7 @@ export function StatusBar(props: StatusBarProps) {
       <LevelButton
         on={state?.audio.them ?? false}
         levels={props.levels}
-        label={transcriptOpen ? 'Hide the transcript' : 'Show the transcript'}
+        label={`${transcriptOpen ? 'Hide' : 'Show'} ${leftWords}`}
         onClick={toggle}
       />
       <span className="mx-1 flex min-w-0 flex-1 items-center rounded-control bg-ui-overlay-button px-2 py-0.5 [-webkit-app-region:no-drag]">
@@ -210,11 +213,17 @@ export function StatusBar(props: StatusBarProps) {
       <button
         type="button"
         className={ICON_BUTTON}
-        aria-label={transcriptOpen ? 'Close the full transcript' : 'Open the full transcript'}
+        aria-label={
+          props.leftSide
+            ? `${transcriptOpen ? 'Close' : 'Open'} ${leftWords}`
+            : transcriptOpen
+              ? 'Close the full transcript'
+              : 'Open the full transcript'
+        }
         aria-pressed={transcriptOpen}
         aria-keyshortcuts={hotkeyLabel(transcriptKey, mac)}
         {...{
-          'aria-description': `${transcriptOpen ? 'Close' : 'Open'} the full transcript (${tipShortcut(transcriptKey, mac)})`,
+          'aria-description': `${transcriptOpen ? 'Close' : 'Open'} ${props.leftSide ? leftWords : 'the full transcript'} (${tipShortcut(transcriptKey, mac)})`,
         }}
         onClick={toggle}
       >

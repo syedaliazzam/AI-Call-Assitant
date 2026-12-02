@@ -55,7 +55,7 @@ export function POST(request: Request): Promise<Response> {
       );
       const ms = Math.round(performance.now() - startedAt);
       await recordCompassUsage(userId, reply.model, reply.usage);
-      const results = readResultsReply(reply.text, data.practice);
+      const results = readResultsReply(reply.text, data.practice, data.brief.meetingType);
       console.info('compass: results', {
         userId,
         ...sizes,

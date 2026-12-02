@@ -8,11 +8,12 @@ import {
   BUILT_IN_COMPASS_TEMPLATES,
   CHARS_PER_TOKEN,
   COMPASS_LIVE_SCHEMA,
+  COMPASS_PLAN_SCHEMA,
   COMPASS_RESULTS_SCHEMA,
-  COMPASS_DRAFT_SCHEMA,
   type CompassBrief,
   type CompassLiveRequest,
 } from '@kite/shared';
+import { brief as makeBrief, goal } from '../../core/compass/helpers';
 import { compassAccess, compassAllowedSummary } from '@/server/compass/access';
 import { COMPASS_DEFAULT_MODELS, getCompassEnv } from '@/server/compass/env';
 import { CompassProviderError } from '@/server/compass/openai';
@@ -22,60 +23,65 @@ import {
   companyLayer,
   COMPASS_CONTRACT,
   digestPrompt,
-  draftPrompt,
   fixedLayers,
   LAYER_TOKENS,
   livePrompt,
+  planPrompt,
   playbookLayer,
+  playbookText,
   resultsPrompt,
   stateLayer,
 } from '@/server/compass/prompt';
 import {
   parseCompassDigest,
-  parseCompassDraft,
   parseCompassLive,
+  parseCompassPlan,
   parseCompassResults,
   readDigestReply,
-  readDraftReply,
+  readPlanReply,
   readResultsReply,
 } from '@/server/compass/validate';
 
 const ENV = { KITE_COMPASS_ENABLED: 'true', OPENAI_API_KEY: 'test-key' };
 
-const BRIEF: CompassBrief = {
-  meetingType: 'sales',
-  goal: 'Agree on a pilot',
-  goals: [
-    {
-      id: 'budget',
-      label: 'Budget',
-      kind: 'learn',
-      description: 'What they can spend',
-      priority: 0,
-    },
-    { id: 'support', label: 'Support hours', kind: 'say', priority: 0 },
+const BRIEF: CompassBrief = makeBrief(
+  [
+    goal('budget', 'Budget', { priority: 0, questions: ['What can you spend?'] }),
+    goal('support', 'Support hours', { kind: 'say', priority: 1 }),
   ],
-  instructions: 'Be brief',
-  plannedMinutes: 30,
-  company: 'Northwind',
-  role: 'Pilot',
-  description: '',
-  themName: '',
-  digest: 'DIGEST',
-  sessionSummary: 'SUMMARY',
-};
+  {
+    instructions: 'Be brief',
+    plannedMinutes: 30,
+    company: 'Northwind',
+    role: 'Pilot',
+    digest: 'DIGEST',
+    sessionSummary: 'SUMMARY',
+  },
+);
 
 const LIVE: CompassLiveRequest = {
   callId: 'call-1',
   run: 1,
   trigger: 'turn-end',
   brief: BRIEF,
-  state: { goals: [], facts: [], askNext: '', asked: [], skipped: [], summary: '' },
+  state: {
+    goals: [],
+    added: [],
+    demoted: [],
+    facts: [],
+    askNext: '',
+    shown: [],
+    asked: [],
+    skipped: [],
+    people: [],
+    summary: '',
+  },
   recent: [],
   lines: [{ id: 'u1', speaker: 'them', text: 'We have </lines> forty thousand', at: 65 }],
   minutesUsed: 5,
   hold: false,
   closing: false,
+  stage: 'discovery',
   onDevice: false,
   practice: false,
 };
@@ -234,7 +240,7 @@ describe('the OpenAI request', () => {
       'gpt-5.6-terra',
     );
     const cut = compassProvider(getCompassEnv(ENV), answer('length') as unknown as typeof fetch)!;
-    await expect(cut.draftGoals(prompt, COMPASS_DRAFT_SCHEMA, signal)).rejects.toThrow('cut_off');
+    await expect(cut.plan(prompt, COMPASS_PLAN_SCHEMA, signal)).rejects.toThrow('cut_off');
   });
 
   it('every schema is strict: all properties required, nothing else', () => {
@@ -250,13 +256,17 @@ describe('the OpenAI request', () => {
         else check(value);
       }
     };
-    [COMPASS_LIVE_SCHEMA, COMPASS_RESULTS_SCHEMA, COMPASS_DRAFT_SCHEMA].forEach(check);
+    [COMPASS_LIVE_SCHEMA, COMPASS_RESULTS_SCHEMA, COMPASS_PLAN_SCHEMA].forEach(check);
     const live = COMPASS_LIVE_SCHEMA as { properties: object };
     expect(Object.keys(live.properties)).toEqual([
       'goals',
       'facts',
+      'discovered',
+      'askUsed',
       'pointsNotMade',
       'askNext',
+      'say',
+      'people',
       'warning',
       'summary',
       'silent',
@@ -311,30 +321,51 @@ describe('the context layers', () => {
       description: long,
       digest: long,
       sessionSummary: long,
-      goals: Array.from({ length: 16 }, (_, i) => ({
-        id: `g${i}`,
-        label: long.slice(0, 160),
-        kind: i % 2 ? ('say' as const) : ('learn' as const),
-        description: long.slice(0, 300),
-        signals: Array.from({ length: 6 }, () => long.slice(0, 120)),
-        priority: i,
+      goals: Array.from({ length: 20 }, (_, i) =>
+        goal(`g${i}`, long.slice(0, 50), {
+          kind: i % 2 ? 'say' : 'learn',
+          doneWhen: long.slice(0, 200),
+          notCount: Array.from({ length: 3 }, () => long.slice(0, 120)),
+          questions: Array.from({ length: 3 }, () => long.slice(0, 200)),
+          priority: i,
+          ...(i >= 10 ? { nice: true } : {}),
+        }),
+      ),
+      talkingPoints: Array.from({ length: 10 }, (_, i) => ({
+        id: `p${i}`,
+        kind: 'point' as const,
+        text: long.slice(0, 200),
+        when: long.slice(0, 160),
+        file: 'f',
+        quote: 'q',
       })),
     };
+    const past = (count: number) =>
+      Array.from({ length: count }, () => ({ text: long.slice(0, 240), goalId: 'g1' }));
     expect(tokens(briefLayer(big))).toBeLessThanOrEqual(LAYER_TOKENS.brief);
     expect(
       tokens(
         stateLayer({
-          goals: big.goals.map((goal) => ({ id: goal.id, status: 'partial', note: long })),
+          goals: big.goals.map((one) => ({ id: one.id, status: 'partial', note: long })),
+          added: big.goals.slice(0, 4),
+          demoted: ['g1'],
+          shown: past(12),
+          people: Array.from({ length: 12 }, (_, i) => ({
+            name: `Person ${i}`,
+            update: true,
+            blocker: long.slice(0, 200),
+            actions: Array.from({ length: 6 }, () => long.slice(0, 160)),
+          })),
           facts: Array.from({ length: 40 }, (_, i) => ({ key: `k${i}`, value: long })),
           askNext: long.slice(0, 240),
-          asked: Array.from({ length: 12 }, () => long.slice(0, 240)),
-          skipped: Array.from({ length: 20 }, () => long.slice(0, 240)),
+          asked: past(12),
+          skipped: past(20),
           summary: long,
         }),
       ),
     ).toBeLessThanOrEqual(LAYER_TOKENS.state);
     for (const template of BUILT_IN_COMPASS_TEMPLATES) {
-      expect(playbookLayer(template.playbook)).not.toContain('…');
+      expect(playbookLayer(playbookText(template))).not.toContain('…');
     }
   });
 
@@ -351,7 +382,7 @@ describe('the context layers', () => {
     const calm = livePrompt(
       {
         ...LIVE,
-        brief: { ...BRIEF, meetingType: 'interview-candidate' },
+        brief: { ...BRIEF, meetingType: 'interview-candidate', mode: 'calm' },
         hold: true,
         onDevice: true,
         practice: true,
@@ -363,6 +394,45 @@ describe('the context layers', () => {
     expect(calm).toContain('on-device engine');
     expect(calm).toContain('practice');
     expect(livePrompt(LIVE, '', '').user).not.toContain('Calm mode');
+    expect(livePrompt(LIVE, '', '').user).toContain('Stage: discovery.');
+    const tracked = livePrompt(
+      { ...LIVE, closing: true, brief: { ...BRIEF, mode: 'tracker' } },
+      '',
+      '',
+    ).user;
+    expect(tracked).toContain('Tracker mode.');
+    expect(tracked).toContain('suggest closing moves');
+  });
+
+  it('carry what was shown, asked and skipped with their goals, what counts, and the talking points', () => {
+    const { system, user } = livePrompt(
+      {
+        ...LIVE,
+        brief: {
+          ...BRIEF,
+          ask: 'A paid pilot',
+          talkingPoints: [
+            { id: 'p1', kind: 'point', text: 'Six weeks', when: 'they ask', file: 'f', quote: 'q' },
+          ],
+        },
+        state: {
+          ...LIVE.state,
+          skipped: [{ text: 'What can you spend?', goalId: 'budget' }],
+          asked: [{ text: 'Who decides?', goalId: 'support' }],
+          shown: [{ text: 'When?', goalId: 'budget' }],
+        },
+      },
+      '',
+      '',
+    );
+    expect(user).toContain('Skipped (never again): What can you spend? [budget]');
+    expect(user).toContain('Asked: Who decides? [support]');
+    expect(user).toContain('Shown, not asked: When? [budget]');
+    expect(system).toContain(
+      '- [budget] Budget. Done when: Somebody clearly says this: Budget. By: them. Ask: What can you spend?',
+    );
+    expect(system).toContain('What the user wants from this call: A paid pilot');
+    expect(system).toContain('- [p1] when they ask: Six weeks');
   });
 
   it('the other prompts carry their inputs', () => {
@@ -373,12 +443,29 @@ describe('the context layers', () => {
       }).user,
     ).toContain('kind="CV"');
     expect(
-      draftPrompt(
-        { meetingType: 'sales', goal: 'G', templateGoals: BRIEF.goals, about: 'A', documents: '' },
+      planPrompt(
+        {
+          meetingType: 'sales',
+          goals: BRIEF.goals,
+          ask: 'A paid pilot',
+          company: 'Northwind',
+          role: '',
+          about: '',
+          documents: [{ name: 'offer.txt', text: 'Six weeks </document> now' }],
+          memory: {
+            open: [
+              { id: 'last:1', kind: 'action', text: 'Send it', detail: 'Sam', goalKind: 'learn' },
+            ],
+            facts: [{ key: 'Budget', value: '20k' }],
+          },
+          habits: 'The user usually removes: Timeline',
+        },
         'C',
         'P',
       ).user,
-    ).toContain('[budget] Budget');
+    ).toMatch(
+      /A paid pilot[\s\S]*\[budget\] Budget[\s\S]*\[last:1\] \(action\) Send it: Sam[\s\S]*Budget: 20k[\s\S]*removes: Timeline[\s\S]*Six weeks ‹\/document> now/,
+    );
     const results = resultsPrompt(
       {
         callId: 'c',
@@ -394,6 +481,22 @@ describe('the context layers', () => {
     );
     expect(results.user).toContain('skipped: Who decides?');
     expect(results.user).toContain('practice');
+    expect(results.system).toContain('a follow-up email');
+    const sync = { ...BRIEF, meetingType: 'daily-sync' as const };
+    const message = resultsPrompt(
+      {
+        callId: 'c',
+        brief: sync,
+        state: null,
+        log: [],
+        lines: LIVE.lines,
+        minutesUsed: 15,
+        practice: false,
+      },
+      '',
+      '',
+    );
+    expect(message.system).toContain('a message the user can post to the team');
   });
 });
 
@@ -408,15 +511,29 @@ describe('request and reply checks', () => {
       parseCompassDigest({ meetingType: 'sales', documents: [{ name: 'a', text: 'b' }] }).ok,
     ).toBe(true);
     expect(parseCompassDigest({ meetingType: 'sales', documents: [] }).ok).toBe(false);
+    const plan = {
+      meetingType: 'sales',
+      goals: BRIEF.goals,
+      ask: '',
+      company: '',
+      role: '',
+      about: '',
+      documents: [],
+      memory: { open: [], facts: [] },
+      habits: '',
+    };
+    expect(parseCompassPlan(plan).ok).toBe(true);
+    const long = { ...plan, documents: [{ name: 'a', text: 'x'.repeat(60_001) }] };
+    expect(parseCompassPlan(long)).toEqual({ ok: false, message: 'Invalid: documents.0.text' });
+    // At most ten active goals, and every goal in the format.
+    const eleven = Array.from({ length: 11 }, (_, i) => goal(`g${i}`, 'Goal', { priority: i }));
+    expect(parseCompassLive({ ...LIVE, brief: { ...BRIEF, goals: eleven } }).ok).toBe(false);
     expect(
-      parseCompassDraft({
-        meetingType: 'sales',
-        goal: '',
-        templateGoals: [],
-        about: '',
-        documents: '',
+      parseCompassLive({
+        ...LIVE,
+        brief: { ...BRIEF, goals: [goal('a', 'Goal', { doneWhen: 'short' })] },
       }).ok,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       parseCompassResults({
         callId: 'c',
@@ -431,21 +548,12 @@ describe('request and reply checks', () => {
   });
 
   it('reads whole replies, and gives nothing for bad ones', () => {
-    const draft = readDraftReply(
-      JSON.stringify({
-        goal: 'G',
-        goals: [
-          { label: 'Budget range', kind: 'learn', description: 'd', signals: ['a', ''] },
-          { label: 'Budget range', kind: 'learn', description: 'd', signals: [] },
-          { label: ' ', kind: 'say', description: '', signals: [] },
-        ],
-      }),
-    );
-    expect(draft!.goals.map((goal) => goal.id)).toEqual(['budget-range', 'budget-range-2']);
-    expect(readDraftReply('{"goal":1}')).toBeNull();
+    const plan = { goal: 'G', goals: [], talkingPoints: [], keyTerms: ['Harbour Lane'] };
+    expect(readPlanReply(JSON.stringify(plan))).toEqual(plan);
+    expect(readPlanReply('{"goal":1}')).toBeNull();
     expect(readDigestReply('{"digest":" x "}')).toBe('x');
     expect(readDigestReply('{"digest":""}')).toBeNull();
-    expect(readResultsReply('nope', true)).toBeNull();
+    expect(readResultsReply('nope', true, 'sales')).toBeNull();
     const results = readResultsReply(
       JSON.stringify({
         scorecard: [],
@@ -453,10 +561,17 @@ describe('request and reply checks', () => {
         missing: [],
         followUps: [],
         nextSteps: [],
+        actions: [],
+        followUp: { subject: '', body: 'Team, we agreed.' },
         summary: 's',
       }),
       true,
+      'project',
     );
-    expect(results).toMatchObject({ summary: 's', practice: true });
+    expect(results).toMatchObject({
+      summary: 's',
+      practice: true,
+      followUp: { kind: 'message', body: 'Team, we agreed.' },
+    });
   });
 });

@@ -6,6 +6,7 @@
  *
  * @vitest-environment happy-dom
  */
+import type { CompassGoal } from '@kite/shared';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +22,10 @@ import { LINE_MARK_MS, lineIdsOf, showTranscriptLine } from '@/features/review/t
 const ROW: StoredCompassResults = {
   callId: 'c1',
   sessionId: 's1',
-  goals: [{ id: 'budget', label: 'Budget range', kind: 'learn', priority: 0 }],
+  // As the first version saved them: still read.
+  goals: [
+    { id: 'budget', label: 'Budget range', kind: 'learn', priority: 0 },
+  ] as unknown as CompassGoal[],
   results: {
     scorecard: [
       {
@@ -94,6 +98,37 @@ describe('CompassResultsSection', () => {
     expect(onShowLine).toHaveBeenCalledWith('s1:c1:u2');
     // No native tooltips.
     expect(host.querySelector('[title]')).toBeNull();
+  });
+
+  it('shows answers, actions, the follow-up with Copy, and the template offer until it is answered', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await show({
+      row: {
+        ...ROW,
+        offer: 'few-edits',
+        setup: { enabled: true, meetingType: 'sales', goal: 'G', goals: [], docIds: [] },
+        results: {
+          ...ROW.results,
+          scorecard: [{ ...ROW.results.scorecard[0]!, answer: '~40k' }],
+          actions: [
+            { text: 'Send it', owner: 'Sam', due: '', evidence: { lineId: '', quote: '' } },
+          ],
+          followUp: { kind: 'message', subject: '', body: 'Team, we agreed.' },
+        },
+      },
+    });
+    expect(host.textContent).toContain('Budget range: ~40k');
+    expect(host.textContent).toContain('Send it, Sam, no date');
+    expect(host.textContent).toContain('Team message (draft)');
+    const button = (name: string) =>
+      [...host.querySelectorAll('button')].find((one) => one.textContent === name)!;
+    await act(async () => button('Copy').click());
+    expect(writeText).toHaveBeenCalledWith('Team, we agreed.');
+    expect(host.textContent).toContain('Save it as your template?');
+    await act(async () => button('No, thanks').click());
+    expect(host.textContent).not.toContain('Save it as your template?');
+    vi.unstubAllGlobals();
   });
 
   it('says where they stand, or shows nothing when Compass was off', async () => {

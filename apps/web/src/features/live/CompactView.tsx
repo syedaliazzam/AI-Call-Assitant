@@ -88,7 +88,8 @@
  * (overlay/usePairWindow.ts). The pair stacks only in a window under 600 CSS px that cannot grow.
  *
  * ADR-0166 (Compass): while Compass is in the call the overlay has a left side with "Compass | Transcript" tabs
- * (Ctrl+Alt+T switches them, from any app), collapsible to a 44 px strip. Under 1,500 px of screen one tab at a time
+ * (the tabs switch them; the green transcript button and Ctrl+Alt+T, from any app, show or hide the whole left side:
+ * ADR-0173), collapsible to a 44 px strip. Under 1,500 px of screen one tab at a time
  * sits beside the answer; wider, Compass, the transcript and the answer sit side by side. The Compass pieces read
  * their own store (overlay/CompassSide.tsx), so its updates never re-render the answer. Without Compass nothing here
  * changes.
@@ -555,6 +556,10 @@ export function CompactView(props: CompactViewProps) {
   const compassIn = useCompassShown(compass) && compassPresent;
   const [compassWidth, setWidth] = useState(getCompassWidth);
   const [compassCollapsed, setCollapsedCompass] = useState(() => getCompassCollapsed(mac));
+  // ADR-0173: the whole left side hidden (the green transcript button, Ctrl+Alt+T), and whether the transcript was
+  // open then, so the same press brings back what was there.
+  const [leftHidden, setLeftHidden] = useState(false);
+  const transcriptBefore = useRef(false);
   const [wideScreen, setWideScreen] = useState(false);
   useEffect(() => {
     const view = root.current?.ownerDocument.defaultView;
@@ -565,8 +570,9 @@ export function CompactView(props: CompactViewProps) {
   }, [compassIn, zoom]);
   // What the left side shows: the strip; Compass (alone on a narrow screen, beside the transcript on a wide one); the
   // transcript with the tabs over it. Without Compass: the transcript as ever.
-  const stripOpen = compassIn && compassCollapsed;
-  const compassOpen = compassIn && !compassCollapsed && (wideScreen || !panels.transcript);
+  const stripOpen = compassIn && compassCollapsed && !leftHidden;
+  const compassOpen =
+    compassIn && !compassCollapsed && !leftHidden && (wideScreen || !panels.transcript);
   const tabsOnTranscript = compassIn && !compassCollapsed && panels.transcript && !wideScreen;
   const sideOpen = panels.transcript || compassOpen;
   const rowMin = compassOpen
@@ -598,6 +604,26 @@ export function CompactView(props: CompactViewProps) {
   const openTab = (tab: LeftTab) => {
     if (wideScreen) openTranscript(tab === 'transcript' ? !panels.transcript : false);
     else openTranscript(tab === 'transcript');
+  };
+  /**
+   * ADR-0173: shows or hides the WHOLE left side (Compass and the transcript together). Shown again, it is as it was:
+   * the tab that was open, or Compass beside the transcript on a wide screen. Without Compass: the transcript as ever.
+   */
+  const toggleLeft = () => {
+    if (!compassIn) {
+      openTranscript(!panels.transcript);
+      return;
+    }
+    if (compassOpen || panels.transcript) {
+      transcriptBefore.current = panels.transcript;
+      setLeftHidden(true);
+      if (panels.transcript) openTranscript(false);
+      return;
+    }
+    setLeftHidden(false);
+    if (transcriptBefore.current) openTranscript(true);
+    else if (compassCollapsed) collapseCompass(false);
+    transcriptBefore.current = false;
   };
   /**
    * ADR-0166: a press in the Compass card.
@@ -1015,16 +1041,13 @@ export function CompactView(props: CompactViewProps) {
     if (reason === 'escape') menuButton.current?.focus();
   });
 
-  // ADR-0056: Ctrl+Alt+T turns the transcript on or off, only while the bars have focus (the shell
-  // never holds it, so other apps keep it).
+  // ADR-0056: Ctrl+Alt+T turns the transcript (ADR-0173: with Compass the whole left side) on or off, only while the
+  // bars have focus (the shell holds it only in a call with Compass).
   const transcriptKey = useRef<() => void>(() => undefined);
   useEffect(() => {
     transcriptKey.current = () => {
-      // ADR-0166: with Compass in the call it switches the left side's tab (a collapsed side opens on Compass).
-      if (compassIn && compassCollapsed) {
-        collapseCompass(false);
-        openTranscript(false);
-      } else openTranscript(!panels.transcript);
+      // ADR-0173: with Compass in the call it shows or hides the whole left side.
+      toggleLeft();
     };
   });
   useEffect(() => {
@@ -1180,15 +1203,21 @@ export function CompactView(props: CompactViewProps) {
   // ADR-0105: the answer panel's default height, while an answer shows (none for the empty panel). ADR-0124:
   // and with the transcript open beside it, so the pair (the transcript is as tall as the answer) is never
   // shorter than a typical answer, even before the first one.
-  const answerMin = state?.answer || both ? answerPanelMinHeight(fontScale) : null;
+  // ADR-0171: beside Compass at least the card's own height, so its question, Say this and heads-up all show.
+  const answerMin =
+    state?.answer || both
+      ? Math.max(answerPanelMinHeight(fontScale), compassOpen ? COMPASS_ALONE_HEIGHT : 0)
+      : null;
 
   // ADR-0118: bar 2, the transcript bar: always the live words, with the level, Clear and expand buttons.
   const statusBar = (
     <StatusBar
       state={state}
       chips={chips}
-      transcriptOpen={panels.transcript}
-      onTranscript={openTranscript}
+      // ADR-0173: with Compass in the call the button is the whole left side's.
+      transcriptOpen={panels.transcript || compassOpen}
+      onTranscript={toggleLeft}
+      leftSide={compassIn}
       onClear={clearTranscript}
       mac={mac}
       levels={levels}
@@ -1350,8 +1379,10 @@ export function CompactView(props: CompactViewProps) {
               {...(compassPresent
                 ? {
                     compassOn,
-                    onCompass: (on: boolean) =>
-                      onCommand({ type: 'compass', action: on ? 'on' : 'off' }),
+                    onCompass: (on: boolean) => {
+                      setLeftHidden(false);
+                      onCommand({ type: 'compass', action: on ? 'on' : 'off' });
+                    },
                   }
                 : {})}
               onClose={() => setPopup(null)}

@@ -1,6 +1,7 @@
 /**
- * Tests src/core/compass/{partial,validate}.ts (ADR-0165, ADR-0168): the parts of a streamed reply that are complete,
- * and the checks on quotes, goals, facts, questions and results.
+ * Tests src/core/compass/{partial,validate}.ts (ADR-0165, ADR-0171, ADR-0172): the parts of a streamed reply that are
+ * complete, and the checks on quotes, who said them, examples that do not count, answers, facts, questions and their
+ * alternatives, discoveries, talking points, people, and results with actions and a follow-up.
  */
 import type { CompassGoal, CompassResults, CompassState } from '@kite/shared';
 import { describe, expect, it } from 'vitest';
@@ -13,17 +14,23 @@ import {
   checkPoints,
   checkResults,
   checkWarning,
+  checkAnswer,
+  checkAskUsed,
+  checkDiscovery,
+  checkPeople,
+  checkSay,
   readLiveReply,
   sentLines,
-  similarQuestions,
   type DropCounts,
 } from '@/core/compass/validate';
+import { similarQuestions } from '@/core/compass/similar';
 import { emptyCompassState } from '@/core/compass/state';
+import { goal } from './helpers';
 
 const GOALS: CompassGoal[] = [
-  { id: 'budget', label: 'Budget', kind: 'learn', priority: 0 },
-  { id: 'decision', label: 'Who decides', kind: 'learn', priority: 1 },
-  { id: 'support', label: 'Our support hours', kind: 'say', priority: 2 },
+  goal('budget', 'Budget', { priority: 0, notCount: ['it depends'] }),
+  goal('decision', 'Who decides', { priority: 1 }),
+  goal('support', 'Our support hours', { kind: 'say', priority: 2 }),
 ];
 
 const LINES = sentLines([
@@ -149,13 +156,141 @@ describe('goals, facts, points and warning', () => {
     expect(checkPoints(['support'], GOALS, done)).toEqual([]);
   });
 
-  it('keeps a known kind of warning', () => {
-    expect(checkWarning({ kind: 'time', text: ' 5 minutes left ' })).toEqual({
-      kind: 'time',
-      text: '5 minutes left',
+  it('takes the drift from the model; time and wrapping up are judged in code', () => {
+    expect(checkWarning({ kind: 'off-track', text: ' Off the goals ' })).toEqual({
+      kind: 'off-track',
+      text: 'Off the goals',
     });
+    expect(checkWarning({ kind: 'time', text: '5 minutes left' })).toBeNull();
     expect(checkWarning({ kind: 'other', text: 'x' })).toBeNull();
     expect(checkWarning(null)).toBeNull();
+  });
+});
+
+describe('who said it, and what does not count', () => {
+  const lines = sentLines([
+    { id: 't1', speaker: 'them', text: 'Well, it depends.', at: 1 },
+    { id: 't2', speaker: 'them', text: 'It depends on the quarter, but about 20 thousand.', at: 2 },
+    { id: 'y1', speaker: 'you', text: 'So your budget is about 20 thousand?', at: 3 },
+    { id: 'y2', speaker: 'you', text: 'We answer support calls from eight to six.', at: 4 },
+    { id: 't3', speaker: 'them', text: 'You answer support calls from eight to six.', at: 5 },
+  ]);
+  const changeOf = (id: string, lineId: string, quote: string, status = 'achieved') => ({
+    id,
+    status,
+    correction: false,
+    evidence: [{ lineId, quote }],
+    note: '',
+    answer: '',
+  });
+  const passes = (change: object, drops: DropCounts = {}) =>
+    checkGoalChanges([change], GOALS, lines, drops).length === 1;
+
+  it('takes a goal only from the side its completedBy allows', () => {
+    const drops: DropCounts = {};
+    expect(passes(changeOf('budget', 't2', 'about 20 thousand'))).toBe(true);
+    expect(passes(changeOf('budget', 'y1', 'about 20 thousand'), drops)).toBe(false);
+    expect(passes(changeOf('support', 'y2', 'eight to six'))).toBe(true);
+    expect(passes(changeOf('support', 't3', 'eight to six'), drops)).toBe(false);
+    expect(drops).toEqual({ side: 2 });
+    const either = [goal('budget', 'Budget', { completedBy: 'either' })];
+    expect(
+      checkGoalChanges([changeOf('budget', 'y1', 'about 20 thousand')], either, lines),
+    ).toHaveLength(1);
+  });
+
+  it('never ticks a goal by one of its examples, and still by a real answer that holds it', () => {
+    const drops: DropCounts = {};
+    expect(passes(changeOf('budget', 't1', 'it depends'), drops)).toBe(false);
+    expect(drops).toEqual({ 'not-count': 1 });
+    // It may still show that the goal is only partly clear.
+    expect(passes(changeOf('budget', 't1', 'it depends', 'partial'))).toBe(true);
+    expect(
+      passes(changeOf('budget', 't2', 'It depends on the quarter, but about 20 thousand')),
+    ).toBe(true);
+  });
+
+  it('keeps a captured answer only when its numbers are in the quote', () => {
+    const quote = [{ lineId: 't2', quote: 'about 20 thousand' }];
+    expect(checkAnswer('~$20k max', quote)).toBe('~$20k max');
+    expect(checkAnswer('~$25k max', quote)).toBe('');
+    expect(checkAnswer('x'.repeat(80), quote)).toHaveLength(60);
+  });
+});
+
+describe('discoveries, talking points, asked questions and people', () => {
+  const lines = sentLines([
+    { id: 't1', speaker: 'them', text: 'Our security team has to review it first.', at: 1 },
+    { id: 'y1', speaker: 'you', text: 'Who signs it off on your side?', at: 2 },
+  ]);
+  const found = {
+    title: 'Security review',
+    doneWhen: 'They say what the review needs and how long it takes.',
+    question: 'What does the review look like?',
+    evidence: { lineId: 't1', quote: 'security team has to review' },
+  };
+
+  it('adds a discovery only with the other side’s own words, and never one like a known goal', () => {
+    expect(checkDiscovery([found], GOALS, lines)).toMatchObject({ title: 'Security review' });
+    expect(
+      checkDiscovery(
+        [{ ...found, evidence: { lineId: 'y1', quote: 'signs it off' } }],
+        GOALS,
+        lines,
+      ),
+    ).toBeNull();
+    expect(
+      checkDiscovery(
+        [{ ...found, evidence: { lineId: 't1', quote: 'a legal check' } }],
+        GOALS,
+        lines,
+      ),
+    ).toBeNull();
+    expect(checkDiscovery([found], [...GOALS, goal('sec', 'Security review')], lines)).toBeNull();
+    expect(checkDiscovery([], GOALS, lines)).toBeNull();
+  });
+
+  it('shows a talking point of the plan only for what they said', () => {
+    const points = [
+      { id: 'p1', kind: 'point' as const, text: 'x', when: 'y', file: 'f', quote: 'q' },
+    ];
+    const say = { pointId: 'p1', evidence: { lineId: 't1', quote: 'security team' } };
+    expect(checkSay(say, points, lines)).toEqual(say);
+    expect(checkSay({ ...say, pointId: 'p2' }, points, lines)).toBeNull();
+    expect(
+      checkSay({ ...say, evidence: { lineId: 'y1', quote: 'signs it off' } }, points, lines),
+    ).toBeNull();
+    expect(checkSay(null, points, lines)).toBeNull();
+  });
+
+  it('takes "asked" only from the user’s own line', () => {
+    expect(checkAskUsed({ lineId: 'y1', quote: 'Who signs it off' }, lines)).not.toBeNull();
+    expect(checkAskUsed({ lineId: 't1', quote: 'security team' }, lines)).toBeNull();
+    expect(checkAskUsed(null, lines)).toBeNull();
+  });
+
+  it('takes a person’s news and their actions only with real quotes', () => {
+    const evidence = { lineId: 't1', quote: 'review it first' };
+    const people = checkPeople(
+      [
+        {
+          name: 'Dana',
+          update: true,
+          blocker: '',
+          evidence,
+          actions: [
+            { text: 'Start the review', owner: '', due: '', evidence },
+            { text: 'Made up', owner: '', due: '', evidence: { lineId: 't1', quote: 'nope' } },
+          ],
+        },
+        { name: 'Ghost', update: true, blocker: '', evidence: { lineId: 't9', quote: 'x' } },
+      ],
+      lines,
+    );
+    expect(people).toHaveLength(1);
+    expect(people[0]!.actions.map((action) => [action.text, action.owner, action.due])).toEqual([
+      ['Start the review', '', ''],
+    ]);
   });
 });
 
@@ -165,7 +300,12 @@ describe('checkAskNext', () => {
     goalId: 'budget',
     why: 'not known yet',
     confidence: 0.8,
-    alternatives: ['How much is planned?', 'What can you spend?', 'One too many'],
+    alternatives: [
+      { text: 'Who signs it off?', goalId: 'decision', why: 'not known' },
+      { text: 'How does a decision get made?', goalId: 'decision', why: '' },
+      { text: 'Who else is involved?', goalId: 'decision', why: '' },
+      { text: 'One too many, for whom?', goalId: 'decision', why: '' },
+    ],
   };
   const context = (over: object = {}) => ({
     goals: GOALS,
@@ -176,23 +316,43 @@ describe('checkAskNext', () => {
     ...over,
   });
 
-  it('keeps a good question with at most two other wordings', () => {
-    expect(checkAskNext(ask, context())?.alternatives).toEqual([
-      'How much is planned?',
-      'What can you spend?',
+  it('keeps a good question with at most three others', () => {
+    expect(checkAskNext(ask, context())?.alternatives.map((one) => one.text)).toEqual([
+      'Who signs it off?',
+      'How does a decision get made?',
+      'Who else is involved?',
     ]);
   });
 
+  it('puts the first alternative that passes in place of a main question that does not', () => {
+    const drops: DropCounts = {};
+    const skipped = state({
+      log: [
+        { text: ask.text, goalId: 'budget', status: 'skipped', at: NOW },
+        { text: 'Who signs it off?', goalId: 'decision', status: 'used', at: NOW },
+      ],
+    });
+    const promoted = checkAskNext(ask, context({ state: skipped }), drops);
+    expect(promoted).toMatchObject({
+      text: 'How does a decision get made?',
+      goalId: 'decision',
+      alternatives: [{ text: 'Who else is involved?' }, { text: 'One too many, for whom?' }],
+    });
+    expect(drops).toEqual({ 'ask-skipped': 1, 'ask-repeat': 1 });
+  });
+
   it('drops an unsure one, more strictly on the on-device engine', () => {
-    expect(checkAskNext({ ...ask, confidence: 0.59 }, context())).toBeNull();
-    expect(checkAskNext({ ...ask, confidence: 0.6 }, context())).not.toBeNull();
-    expect(checkAskNext({ ...ask, confidence: 0.65 }, context({ onDevice: true }))).toBeNull();
+    const alone = { ...ask, alternatives: [] };
+    expect(checkAskNext({ ...alone, confidence: 0.59 }, context())).toBeNull();
+    expect(checkAskNext({ ...alone, confidence: 0.6 }, context())).not.toBeNull();
+    expect(checkAskNext({ ...alone, confidence: 0.65 }, context({ onDevice: true }))).toBeNull();
   });
 
   it('drops one whose goal is unknown or achieved', () => {
-    expect(checkAskNext({ ...ask, goalId: 'x' }, context())).toBeNull();
+    const alone = { ...ask, alternatives: [] };
+    expect(checkAskNext({ ...alone, goalId: 'x' }, context())).toBeNull();
     const achieved = state({ goals: [{ id: 'budget', status: 'achieved', evidence: [] }] });
-    expect(checkAskNext(ask, context({ state: achieved }))).toBeNull();
+    expect(checkAskNext(alone, context({ state: achieved }))).toBeNull();
   });
 
   it('drops one like a question shown in the last 10 minutes, not an older one', () => {
@@ -210,16 +370,17 @@ describe('checkAskNext', () => {
           ],
         }),
       });
-    expect(checkAskNext(ask, shown(NOW - 9 * 60_000), drops)).toBeNull();
+    const alone = { ...ask, alternatives: [] };
+    expect(checkAskNext(alone, shown(NOW - 9 * 60_000), drops)).toBeNull();
     expect(drops).toEqual({ 'ask-repeat': 1 });
-    expect(checkAskNext(ask, shown(NOW - 11 * 60_000))).not.toBeNull();
+    expect(checkAskNext(alone, shown(NOW - 11 * 60_000))).not.toBeNull();
   });
 
   it('never brings back a skipped one', () => {
     const skipped = state({
       log: [{ text: ask.text, goalId: 'budget', status: 'skipped', at: NOW - 60 * 60_000 }],
     });
-    expect(checkAskNext(ask, context({ state: skipped }))).toBeNull();
+    expect(checkAskNext({ ...ask, alternatives: [] }, context({ state: skipped }))).toBeNull();
   });
 
   it('keeps the one on screen when it comes back as it is', () => {
@@ -313,6 +474,15 @@ describe('checkResults', () => {
     missing: ['Budget', ''],
     followUps: ['Ask for the budget'],
     nextSteps: [],
+    actions: [
+      { text: 'Decide', owner: 'CFO', due: 'March', evidence: { lineId: 'L1', quote: 'in March' } },
+      { text: 'Invented', owner: '', due: '', evidence: { lineId: 'L1', quote: 'by Friday' } },
+    ],
+    followUp: {
+      kind: 'email',
+      subject: 'Our call',
+      body: 'Thank you for the call.\nYour CFO decides in March.\nThe price is 9,000 dollars.',
+    },
     summary: 'Short.',
     practice: true,
   };
@@ -327,5 +497,20 @@ describe('checkResults', () => {
     expect(checked.facts.map((fact) => fact.key)).toEqual(['Decision']);
     expect(checked.missing).toEqual(['Budget']);
     expect(checked.practice).toBe(true);
+  });
+
+  it('keeps actions with a real quote, and leaves a follow-up line with an unsaid number out', () => {
+    const checked = checkResults(results, GOALS, lines);
+    expect(checked.actions?.map((action) => action.text)).toEqual(['Decide']);
+    expect(checked.followUp).toEqual({
+      kind: 'email',
+      subject: 'Our call',
+      body: 'Thank you for the call.\nYour CFO decides in March.',
+    });
+  });
+
+  it('judges a goal again only by the side it allows', () => {
+    const own = checkResults(results, GOALS, [{ ...lines[0]!, speaker: 'you' }]);
+    expect(own.scorecard.every((row) => row.status === 'missing')).toBe(true);
   });
 });

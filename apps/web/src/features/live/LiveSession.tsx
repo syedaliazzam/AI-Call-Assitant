@@ -42,7 +42,12 @@ import { listDocuments, watchSessionDocuments } from '@/core/storage/documents';
 import { getSession } from '@/core/storage/sessions';
 import type { Session, StoredDocument, StoredUtterance } from '@/core/storage/types';
 import { listUtterances } from '@/core/storage/utterances';
-import { buildHotwords, buildKeyterms, hotwordsText } from '@/core/stt/sessionHotwords';
+import {
+  buildHotwords,
+  buildKeyterms,
+  hotwordsText,
+  withExtraKeyterms,
+} from '@/core/stt/sessionHotwords';
 import { getPlatform } from '@/platform';
 import { ErrorScreen } from '@/ui/ErrorScreen';
 import { LinkButton } from '@/ui/LinkButton';
@@ -107,6 +112,25 @@ const subscribeNever = () => () => {};
  */
 function openedAhead(): boolean {
   return new URLSearchParams(globalThis.location?.search ?? '').get('prepare') === '1';
+}
+
+/**
+ * The call's keyterms for cloud transcription: the session's own, then (ADR-0170) the names and terms of its call plan.
+ *
+ * @param session   The session.
+ * @param documents Its documents.
+ * @param firstName The signed-in user's first name.
+ * @returns The keyterms.
+ * Called from: LiveSession
+ */
+function callKeyterms(
+  session: Session,
+  documents: readonly StoredDocument[],
+  firstName: string,
+): string[] {
+  const own = buildKeyterms(session, documents, { accountFirstName: firstName });
+  const extra = session.compass?.enabled ? (session.compass.plan?.keyTerms ?? []) : [];
+  return [...withExtraKeyterms(own, extra)];
 }
 
 /**
@@ -182,7 +206,7 @@ export function LiveSession({
         documents,
         hotwords: hotwordsText(hotwords),
         hotwordCount: hotwords.length,
-        keyterms: buildKeyterms(session, documents, { accountFirstName }),
+        keyterms: callKeyterms(session, documents, accountFirstName),
         savedLines,
         lessons,
       } as const;
@@ -206,7 +230,7 @@ export function LiveSession({
     return watchSessionDocuments(sessionId, (session, documents) => {
       const current = loadedRef.current;
       if (!session || current.state !== 'ready') return;
-      const keyterms = buildKeyterms(session, documents, { accountFirstName });
+      const keyterms = callKeyterms(session, documents, accountFirstName);
       const sameTerms =
         keyterms.length === current.keyterms.length &&
         keyterms.every((term, index) => term === current.keyterms[index]);

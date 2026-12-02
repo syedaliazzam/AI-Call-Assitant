@@ -17,6 +17,8 @@ vi.mock('@/server/db', () => ({ db: {} }));
 
 const company = await import('@/server/compass/company');
 const usage = await import('@/server/compass/usage');
+const { isPriced } = await import('@/server/compass/prices');
+const signals = await import('@/server/compass/signals');
 
 /** An admin (Alice) and an ordinary account (Bob), both invented. */
 const ADMIN = { id: ALICE, role: 'admin' };
@@ -27,9 +29,28 @@ const USER = { id: BOB, role: 'user' };
 const TEMPLATE = {
   name: 'Harbour discovery',
   meetingType: 'sales' as const,
+  mode: 'lead' as const,
   goal: 'Learn what they need',
-  goals: [{ id: 'need', label: 'Need', kind: 'learn' as const, priority: 0 }],
+  goals: [
+    {
+      id: 'need',
+      title: 'Need',
+      kind: 'learn' as const,
+      doneWhen: 'They describe what they need.',
+      completedBy: 'them' as const,
+      questions: ['What do you need?'],
+      priority: 0,
+    },
+  ],
   playbook: 'Ask about the harbour.',
+  questionStyle: 'Short.',
+  triggers: 'They ask about the harbour.',
+  stages: [
+    { id: 'opening' as const, title: 'Hello', until: 0.2 },
+    { id: 'closing' as const, title: 'Goodbye', until: 1 },
+  ],
+  wrapUpCues: ['time to go'],
+  closingGoalIds: ['need'],
   plannedMinutes: 20,
 };
 
@@ -49,13 +70,13 @@ beforeAll(async () => {
   empty = await createTestDb();
   // As production before the developer runs migration 0012.
   await empty.pg.exec(
-    'DROP TABLE compass_instructions; DROP TABLE compass_templates; DROP TABLE compass_usage_day;',
+    'DROP TABLE compass_instructions; DROP TABLE compass_templates; DROP TABLE compass_usage_day; DROP TABLE compass_signal;',
   );
 }, 120_000);
 
 beforeEach(async () => {
   await full.pg.exec(
-    'DELETE FROM compass_instructions; DELETE FROM compass_templates; DELETE FROM compass_usage_day;',
+    'DELETE FROM compass_instructions; DELETE FROM compass_templates; DELETE FROM compass_usage_day; DELETE FROM compass_signal;',
   );
   company.resetCompanyCache();
   usage.resetCompassUsage();
@@ -109,6 +130,41 @@ describe('company templates', () => {
     expect((await company.companyTemplate(first.id, 2, full.db))?.goal).toBe(TEMPLATE.goal);
   });
 
+  it('keeps every part of a playbook in the first version’s columns', async () => {
+    const { id } = await company.saveCompanyTemplate(ADMIN, TEMPLATE, full.db);
+    const read = (await company.companyTemplate(id, 1, full.db))!;
+    const { goals, ...rest } = TEMPLATE;
+    expect(read).toMatchObject(rest);
+    expect(read.goals[0]).toMatchObject({ ...goals[0], source: { kind: 'playbook' } });
+  });
+
+  it('has one playbook per meeting type: saving it again is its next version', async () => {
+    const first = await company.saveCompanyTemplate(ADMIN, { ...TEMPLATE, forType: true }, full.db);
+    const again = await company.saveCompanyTemplate(ADMIN, { ...TEMPLATE, forType: true }, full.db);
+    expect(again).toEqual({ id: first.id, version: 2 });
+    const extra = await company.saveCompanyTemplate(ADMIN, TEMPLATE, full.db);
+    expect(extra.id).not.toBe(first.id);
+    const list = await company.listCompanyTemplates(full.db);
+    expect(list.filter((one) => one.forType).map((one) => one.version)).toEqual([2]);
+  });
+
+  it('still reads a template of the first version', async () => {
+    await full.pg.query(
+      'INSERT INTO compass_templates (template_id, version, name, meeting_type, goal, goals, playbook) VALUES ($1, 1, $2, $3, $4, $5, $6)',
+      [
+        crypto.randomUUID(),
+        'Old',
+        'technical',
+        'G',
+        JSON.stringify([{ id: 'risk', label: 'Risks', kind: 'learn', priority: 0 }]),
+        'P',
+      ],
+    );
+    expect(await company.listCompanyTemplates(full.db)).toMatchObject([
+      { name: 'Old', meetingType: 'project', mode: 'tracker', goals: [{ title: 'Risks' }] },
+    ]);
+  });
+
   it('refuses a non-admin, a bad template and an unknown one', async () => {
     await expect(company.saveCompanyTemplate(USER, TEMPLATE, full.db)).rejects.toThrow('FORBIDDEN');
     await expect(
@@ -129,6 +185,23 @@ describe('without the tables', () => {
     expect(await company.listCompanyTemplates(empty.db)).toEqual([]);
     expect(await company.companyTemplate(`company:${crypto.randomUUID()}`, 1, empty.db)).toBeNull();
     expect(await usage.compassUsageReport(7, empty.db)).toBeNull();
+    expect(await signals.signalReport(empty.db)).toBeNull();
+    expect(
+      await signals.recordSignals(
+        { playbook: 'personal', meetingType: 'sales', signals: [] },
+        empty.db,
+      ),
+    ).toBe(true);
+    expect(
+      await signals.recordSignals(
+        {
+          playbook: 'personal',
+          meetingType: 'sales',
+          signals: [{ goal: 'budget', kind: 'skip', count: 1 }],
+        },
+        empty.db,
+      ),
+    ).toBe(false);
     await expect(company.saveCompanyInstructions(ADMIN, 'x', '', empty.db)).rejects.toThrow(
       'TABLES_MISSING',
     );
@@ -183,6 +256,30 @@ describe('usage', () => {
   it('prices a known model and counts an unknown one as 0', () => {
     expect(usage.compassCostMicros('gpt-5.6-luna', USAGE)).toBe(1_420_000);
     expect(usage.compassCostMicros('some-other-model', USAGE)).toBe(0);
-    expect(usage.isPriced('gpt-5.6-luna')).toBe(true);
+    // 2 + 0.20 + 12 dollars per million.
+    expect(usage.compassCostMicros('gpt-5.6-terra', USAGE)).toBe(14_200_000);
+    expect(isPriced('gpt-5.6-luna') && isPriced('gpt-5.6-terra')).toBe(true);
+    expect(isPriced('some-other-model')).toBe(false);
+  });
+});
+
+describe('learning signals', () => {
+  it('add up per playbook goal; any other id counts as a person’s own goal, so no words are kept', async () => {
+    const call = {
+      playbook: 'built-in:sales',
+      meetingType: 'sales' as const,
+      signals: [
+        { goal: 'budget', kind: 'skip' as const, count: 2 },
+        { goal: '(document)', kind: 'used' as const, count: 1 },
+        { goal: 'ask-dana-about-the-harbour', kind: 'tick' as const, count: 1 },
+      ],
+    };
+    expect(await signals.recordSignals(call, full.db)).toBe(true);
+    expect(await signals.recordSignals(call, full.db)).toBe(true);
+    expect(await signals.signalReport(full.db)).toEqual([
+      { playbook: 'built-in:sales', goal: '(document)', kind: 'used', count: 2 },
+      { playbook: 'built-in:sales', goal: '(user)', kind: 'tick', count: 2 },
+      { playbook: 'built-in:sales', goal: 'budget', kind: 'skip', count: 4 },
+    ]);
   });
 });

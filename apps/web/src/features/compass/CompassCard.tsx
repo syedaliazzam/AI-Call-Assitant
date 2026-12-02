@@ -1,19 +1,25 @@
 /**
  * File: apps/web/src/features/compass/CompassCard.tsx
- * Purpose: The Compass card (ADR-0166): meeting goal and progress, the "Ask next" question with Used, Skip and More,
- *          the goals checklist (a tap shows the quote; Undo), the facts learned, and one warning line when needed.
- *          The same card in the overlay's left side and, larger, in the call window. Also the thin "Ask next" strip
- *          over the answers.
+ * Purpose: The Compass card (ADR-0166, ADR-0171), top to bottom: the progress line (done, what is missing, stage, time),
+ *          the goals with their captured answers (one click opens them; tick or untick by hand), the people (tracker
+ *          mode), the suggested next question with its why line, "Say this", and one heads-up line. Everything updates
+ *          by itself; Skip and Other are the only buttons of the question. The same card in the overlay's left side
+ *          and, larger, in the call window. Also the thin "Ask next" strip over the answers.
  * Used by: src/features/live/overlay/CompassSide.tsx, src/features/live/LiveAnswers.tsx
  * Depends on: src/core/compass/panel.ts (types), src/features/live/overlay/parts.tsx (button classes), React
- * Architecture: docs/decisions/ADR-0166-compass-overlay-panel.md
+ * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md
  *
  * Presentational. No native tooltips, no boxes to type in, and nothing takes the focus. Text is never logged.
  */
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import type { CompassCommand, CompassPanel, CompassPanelGoal } from '@/core/compass/panel';
+import { useState } from 'react';
+import type {
+  CompassCommand,
+  CompassPanel,
+  CompassPanelGoal,
+  CompassPanelPerson,
+} from '@/core/compass/panel';
 import { BUTTON } from '@/features/live/overlay/parts';
 
 /** Props for CompassCard. */
@@ -28,9 +34,9 @@ export interface CompassCardProps {
 
 /** The sign of each status, with its words for screen readers. */
 const STATUS_SIGN = {
-  achieved: { sign: '✓', words: 'achieved', tone: 'text-ui-success' },
+  achieved: { sign: '✓', words: 'done', tone: 'text-ui-success' },
   partial: { sign: '◐', words: 'partly', tone: 'text-ui-warning' },
-  missing: { sign: '○', words: 'missing', tone: 'text-ui-muted' },
+  missing: { sign: '○', words: 'open', tone: 'text-ui-muted' },
 } as const;
 
 /** A short highlight for something new (none with reduced motion). */
@@ -56,6 +62,26 @@ export function timeText(panel: Pick<CompassPanel, 'minutesUsed' | 'plannedMinut
 }
 
 /**
+ * The progress line.
+ *
+ * @param panel The panel.
+ * @returns For example "4 of 6 done · still missing: start date · stage: pitch".
+ * Called from: CompassCard; tests
+ */
+export function progressText(
+  panel: Pick<CompassPanel, 'done' | 'total' | 'missing' | 'stage'>,
+): string {
+  const [first, ...more] = panel.missing;
+  // "Start date" reads as "start date" inside the line; "API limits" stays as it is.
+  const words =
+    first && /^\p{Lu}\p{Ll}/u.test(first) ? first[0]!.toLowerCase() + first.slice(1) : first;
+  const missing = words
+    ? ` · still missing: ${words}${more.length > 0 ? ` +${more.length}` : ''}`
+    : '';
+  return `${panel.done} of ${panel.total} done${missing}${panel.stage ? ` · stage: ${panel.stage.toLowerCase()}` : ''}`;
+}
+
+/**
  * The line shown while Compass gives nothing.
  *
  * @param panel The panel.
@@ -65,31 +91,223 @@ export function timeText(panel: Pick<CompassPanel, 'minutesUsed' | 'plannedMinut
 export function quietText(panel: CompassPanel): string | null {
   if (panel.status === 'disabled') return 'Compass is off for this call.';
   if (panel.status === 'off') return 'Compass is off.';
-  const empty =
-    panel.done === 0 &&
-    panel.facts.length === 0 &&
-    panel.askNext === null &&
-    panel.goals.every((goal) => goal.status === 'missing');
-  if (panel.status === 'paused' && empty) return 'Compass is paused for a moment.';
-  return empty ? 'Listening… goals will update as you talk' : null;
+  if (panel.status === 'paused') return 'Compass is paused for a moment.';
+  return null;
 }
 
 /**
- * The "Ask next" block, or in calm mode the points not made yet. Its height is kept, so nothing jumps.
+ * One goal: the sign ticks or unticks it, the words open its details.
+ *
+ * @param props.goal      The goal.
+ * @param props.onCommand Sends what the user pressed.
+ * @returns The row.
+ * Rendered by: Goals
+ */
+function GoalRow({
+  goal,
+  onCommand,
+}: {
+  /** The goal. */
+  goal: CompassPanelGoal;
+  /** Sends what the user pressed. */
+  onCommand: (command: CompassCommand) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { sign, words, tone } = STATUS_SIGN[goal.status];
+  const done = goal.status === 'achieved';
+  const unclear = goal.status === 'partial' && goal.note !== '';
+  return (
+    <li className="flex items-start gap-1">
+      <button
+        type="button"
+        className={`h-7 w-7 shrink-0 rounded-control text-center text-[15px] hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] ${tone}`}
+        aria-label={`${done ? 'Untick' : 'Tick'} ${goal.title}`}
+        onClick={() =>
+          onCommand({
+            type: 'compass',
+            action: done ? 'untick' : 'tick',
+            id: goal.id,
+          })
+        }
+      >
+        {sign}
+      </button>
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          className="w-full rounded-control px-1 py-0.5 text-left text-[14px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+          aria-expanded={open}
+          aria-label={`${goal.title}: ${words}${goal.answer ? `, ${goal.answer}` : ''}`}
+          onClick={() => setOpen((was) => !was)}
+        >
+          <span key={`${goal.status}:${goal.answer}`} className={NEW}>
+            {goal.kind === 'say' ? 'Say: ' : ''}
+            {goal.title}
+            {goal.answer && <span className="font-semibold"> {goal.answer}</span>}
+            {goal.isNew && (
+              <span className="ml-1 rounded-full bg-ui-overlay-button px-1.5 text-[12px] text-ui-warning">
+                New
+              </span>
+            )}
+          </span>
+          {unclear && <span className="block text-[13px] text-ui-muted">Still: {goal.note}</span>}
+        </button>
+        {open && (
+          <div className="flex flex-col gap-1 px-1 pb-1 text-[13px] leading-snug text-ui-muted">
+            {goal.note && !unclear && <p>{goal.note}</p>}
+            {goal.quote ? (
+              <p>“{goal.quote}”</p>
+            ) : (
+              <p>{goal.status === 'missing' ? 'Not heard yet.' : 'No words kept.'}</p>
+            )}
+            {goal.status === 'partial' && (
+              <div>
+                <button
+                  type="button"
+                  className={SMALL}
+                  onClick={() => onCommand({ type: 'compass', action: 'untick', id: goal.id })}
+                >
+                  Untick
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The goals, opened with one click on the progress line: active ones, "Nice to have" (collapsed), what else was
+ * learned, and Edit plan.
+ *
+ * @param props See CompassCardProps.
+ * @returns The lists.
+ * Rendered by: CompassCard
+ */
+function Goals({ panel, onCommand }: CompassCardProps) {
+  const [niceOpen, setNiceOpen] = useState(false);
+  const row = (goal: CompassPanelGoal) => (
+    <GoalRow key={goal.id} goal={goal} onCommand={onCommand} />
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      <section aria-label="Goals">
+        <ul className="flex flex-col">{panel.goals.map(row)}</ul>
+      </section>
+      {panel.nice.length > 0 && (
+        <section aria-label="Nice to have">
+          <button
+            type="button"
+            className={SMALL}
+            aria-expanded={niceOpen}
+            onClick={() => setNiceOpen((was) => !was)}
+          >
+            Nice to have ({panel.nice.length})
+          </button>
+          {niceOpen && <ul className="flex flex-col">{panel.nice.map(row)}</ul>}
+        </section>
+      )}
+      {panel.facts.length > 0 && (
+        <section aria-label="Also learned">
+          <h3 className={`${HEADING} mb-1`}>Also learned</h3>
+          <ul className="flex flex-col gap-0.5">
+            {panel.facts.map((fact) => (
+              <li
+                key={`${fact.key}:${fact.value}`}
+                className={`px-1 text-[14px] leading-snug text-ui-text ${NEW}`}
+              >
+                <span className="text-ui-muted">{fact.key}: </span>
+                {fact.value}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div>
+        <button
+          type="button"
+          className={SMALL}
+          onClick={() => onCommand({ type: 'compass', action: 'edit-plan' })}
+        >
+          Edit plan
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The people of a tracked meeting: update given, what blocks them, their actions and what those lack.
+ *
+ * @param props.people The people.
+ * @returns The list.
+ * Rendered by: CompassCard
+ */
+function People({
+  people,
+}: {
+  /** The people. */
+  people: readonly CompassPanelPerson[];
+}) {
+  return (
+    <section aria-label="People">
+      <h3 className={HEADING}>People</h3>
+      {people.length === 0 ? (
+        <p className="mt-1 text-[14px] text-ui-muted">Nobody has given an update yet.</p>
+      ) : (
+        <ul className="mt-1 flex flex-col gap-1.5">
+          {people.map((person) => (
+            <li key={person.name} className="text-[14px] leading-snug text-ui-text">
+              <span className={person.update ? 'text-ui-success' : 'text-ui-muted'}>
+                {person.update ? '✓' : '○'}
+              </span>{' '}
+              <span className="font-semibold">{person.name}</span>
+              <span className="sr-only">
+                {person.update ? ' gave an update' : ' gave no update yet'}
+              </span>
+              {person.blocker && (
+                <span className="block pl-5 text-ui-warning">Blocked: {person.blocker}</span>
+              )}
+              {person.actions.map((action) => (
+                <span key={action.text} className="block pl-5">
+                  {action.text}
+                  <span className={action.owner ? 'text-ui-muted' : 'text-ui-warning'}>
+                    {' '}
+                    · {action.owner || 'no owner'}
+                  </span>
+                  <span className={action.due ? 'text-ui-muted' : 'text-ui-warning'}>
+                    {' '}
+                    · {action.due || 'no date'}
+                  </span>
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The suggested next question, or in calm mode the points not made yet. Its height is kept, so nothing jumps.
  *
  * @param props See CompassCardProps.
  * @returns The block.
  * Rendered by: CompassCard
  */
 function AskNext({ panel, onCommand, size }: CompassCardProps) {
-  // Which question has its other wordings open, and which wording the user picked to ask.
+  // Which question has its alternatives open.
   const [openFor, setOpenFor] = useState<string | null>(null);
   const ask = panel.askNext;
   const box =
     size === 'window'
-      ? 'min-h-[9.5rem] rounded-card border border-ui-border bg-ui-surface p-4'
-      : 'min-h-[8.5rem] rounded-control bg-ui-overlay-button p-3';
-  if (panel.calm) {
+      ? 'min-h-[8rem] rounded-card border border-ui-border bg-ui-surface p-4'
+      : 'min-h-[7rem] rounded-control bg-ui-overlay-button px-3 py-2';
+  // In calm mode the points are what helps, until it is time for the user's own questions.
+  if (panel.calm || (panel.mode === 'calm' && !ask)) {
     return (
       <section aria-label="Points not mentioned yet" className={box}>
         <h3 className={HEADING}>Points not mentioned yet</h3>
@@ -107,29 +325,13 @@ function AskNext({ panel, onCommand, size }: CompassCardProps) {
   }
   return (
     <section aria-label="Ask next" className={box}>
-      <h3 className={HEADING}>Ask next</h3>
-      {ask ? (
-        <div key={ask.text} className={NEW}>
-          <p
-            className={`mt-1 font-medium leading-snug text-ui-text ${size === 'window' ? 'text-[20px]' : 'text-[18px]'}`}
-          >
-            {ask.text}
-          </p>
-          <p className="mt-1 text-[13px] text-ui-muted">
-            {panel.askGoal}
-            {ask.why ? ` · ${ask.why}` : ''}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="flex items-center gap-1.5">
+        <h3 className={`${HEADING} min-w-0 flex-1`}>Ask next</h3>
+        {ask && (
+          <>
             <button
               type="button"
-              className={SMALL}
-              onClick={() => onCommand({ type: 'compass', action: 'used' })}
-            >
-              Used
-            </button>
-            <button
-              type="button"
-              className={SMALL}
+              className={`${SMALL} h-6`}
               onClick={() => onCommand({ type: 'compass', action: 'skip' })}
             >
               Skip
@@ -137,28 +339,37 @@ function AskNext({ panel, onCommand, size }: CompassCardProps) {
             {ask.alternatives.length > 0 && (
               <button
                 type="button"
-                className={SMALL}
+                className={`${SMALL} h-6`}
                 aria-expanded={openFor === ask.text}
                 onClick={() => setOpenFor((was) => (was === ask.text ? null : ask.text))}
               >
-                More
+                Other
               </button>
             )}
-          </div>
+          </>
+        )}
+      </div>
+      {ask ? (
+        <div key={ask.text} className={NEW}>
+          <p className="mt-1 text-[13px] leading-snug text-ui-muted">{ask.why || panel.askGoal}</p>
+          <p
+            className={`mt-1 font-medium leading-snug text-ui-text ${size === 'window' ? 'text-[18px]' : 'text-[17px]'}`}
+          >
+            {ask.text}
+          </p>
           {openFor === ask.text && (
             <ul className="mt-2 flex flex-col gap-1">
-              {ask.alternatives.map((text) => (
-                <li key={text} className="flex items-start gap-2">
-                  <span className="min-w-0 flex-1 text-[15px] leading-snug text-ui-text">
-                    {text}
-                  </span>
+              {ask.alternatives.map((other) => (
+                <li key={other.text}>
                   <button
                     type="button"
-                    className={SMALL}
-                    aria-label={`Used: ${text}`}
-                    onClick={() => onCommand({ type: 'compass', action: 'used', text })}
+                    className="w-full rounded-control px-1 py-1 text-left text-[15px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+                    onClick={() => {
+                      setOpenFor(null);
+                      onCommand({ type: 'compass', action: 'choose', text: other.text });
+                    }}
                   >
-                    Used
+                    {other.text}
                   </button>
                 </li>
               ))}
@@ -167,9 +378,9 @@ function AskNext({ panel, onCommand, size }: CompassCardProps) {
         </div>
       ) : (
         <p className="mt-2 text-[14px] leading-snug text-ui-muted">
-          {panel.status === 'off' || panel.status === 'disabled'
-            ? 'No suggestions.'
-            : 'No question needed right now.'}
+          {panel.total > 0 && panel.done === panel.total
+            ? 'Every goal is covered.'
+            : 'No question left for the open goals.'}
         </p>
       )}
     </section>
@@ -177,148 +388,7 @@ function AskNext({ panel, onCommand, size }: CompassCardProps) {
 }
 
 /**
- * One goal of the checklist: a tap shows the words that moved it, and Undo.
- *
- * @param props.goal      The goal.
- * @param props.onCommand Sends what the user pressed.
- * @returns The row.
- * Rendered by: CompassCard
- */
-function GoalRow({
-  goal,
-  onCommand,
-}: {
-  /** The goal. */
-  goal: CompassPanelGoal;
-  /** Sends what the user pressed. */
-  onCommand: (command: CompassCommand) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const { sign, words, tone } = STATUS_SIGN[goal.status];
-  const moved = goal.status !== 'missing';
-  return (
-    <li className="flex flex-col">
-      <button
-        type="button"
-        className="flex min-h-7 items-start gap-2 rounded-control px-1 py-0.5 text-left hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
-        aria-expanded={open}
-        aria-label={`${goal.label}: ${words}`}
-        onClick={() => setOpen((was) => !was)}
-      >
-        <span aria-hidden="true" className={`w-4 shrink-0 text-center ${tone}`}>
-          {sign}
-        </span>
-        <span
-          key={goal.status}
-          className={`min-w-0 flex-1 text-[14px] leading-snug ${moved ? `text-ui-text ${NEW}` : 'text-ui-text'}`}
-        >
-          {goal.label}
-        </span>
-      </button>
-      {open && (
-        <div className="ml-7 flex flex-col gap-1 pb-1 text-[13px] leading-snug text-ui-muted">
-          {goal.note && <p>{goal.note}</p>}
-          {goal.quote ? (
-            <p>“{goal.quote}”</p>
-          ) : (
-            <p>{moved ? 'The words are not kept.' : 'Not heard yet.'}</p>
-          )}
-          {moved && (
-            <div>
-              <button
-                type="button"
-                className={SMALL}
-                onClick={() => {
-                  setOpen(false);
-                  onCommand({ type: 'compass', action: 'undo', id: goal.id });
-                }}
-              >
-                Undo
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-/**
- * The facts learned, one line each; a tap shows the quote.
- *
- * @param props.panel The panel.
- * @returns The list.
- * Rendered by: CompassCard
- */
-function Facts({
-  panel,
-}: {
-  /** The panel. */
-  panel: CompassPanel;
-}) {
-  const [open, setOpen] = useState<string | null>(null);
-  return (
-    <ul className="flex flex-col">
-      {panel.facts.map((fact) => (
-        <li key={`${fact.key}:${fact.value}`} className={NEW}>
-          <button
-            type="button"
-            className="w-full rounded-control px-1 py-0.5 text-left text-[14px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
-            aria-expanded={open === fact.key}
-            onClick={() => setOpen((was) => (was === fact.key ? null : fact.key))}
-          >
-            <span className={open === fact.key ? '' : 'line-clamp-1'}>
-              <span className="text-ui-muted">{fact.key}: </span>
-              {fact.value}
-            </span>
-          </button>
-          {open === fact.key && (
-            <p className="px-1 pb-1 text-[13px] leading-snug text-ui-muted">
-              {fact.quote ? `“${fact.quote}”` : 'The words are not kept.'}
-            </p>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * The goals of one kind.
- *
- * @param props.title     The heading.
- * @param props.goals     The goals.
- * @param props.onCommand Sends what the user pressed.
- * @returns The list, or nothing when there are none.
- * Rendered by: CompassCard
- */
-function GoalList({
-  title,
-  goals,
-  onCommand,
-}: {
-  /** The heading. */
-  title: string;
-  /** The goals. */
-  goals: readonly CompassPanelGoal[];
-  /** Sends what the user pressed. */
-  onCommand: (command: CompassCommand) => void;
-}) {
-  if (goals.length === 0) return null;
-  return (
-    <section aria-label={title}>
-      <h3 className={HEADING}>{title}</h3>
-      <ul className="mt-1 flex flex-col">
-        {goals.map((goal) => (
-          <GoalRow key={goal.id} goal={goal} onCommand={onCommand} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * The card: the question stays at the top, the rest scrolls under it.
+ * The card.
  *
  * @param props See CompassCardProps.
  * @returns The card's contents.
@@ -326,48 +396,84 @@ function GoalList({
  */
 export function CompassCard(props: CompassCardProps) {
   const { panel, onCommand, size } = props;
+  // Compact by default: the progress and the next question.
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const quiet = quietText(panel);
   const closed = panel.status === 'off' || panel.status === 'disabled';
   const percent = panel.total === 0 ? 0 : Math.round((panel.done / panel.total) * 100);
-  const head: ReactNode = (
-    <header className="flex flex-col gap-1">
-      <p
-        className={`line-clamp-2 leading-snug text-ui-text ${size === 'window' ? 'text-[15px]' : 'text-[13px]'}`}
-      >
-        {panel.goal || 'Meeting goals'}
-        {panel.practice && panel.done + panel.facts.length > 0 ? ' · Practice' : ''}
-      </p>
-      <div className="flex items-center gap-2 text-[13px] text-ui-muted">
-        <span>
-          {panel.done} of {panel.total}
-        </span>
-        <span
-          aria-hidden="true"
-          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ui-border"
-        >
-          <span
-            className="block h-full bg-ui-success transition-[width] duration-(--k-dur)"
-            style={{ width: `${percent}%` }}
-          />
-        </span>
-        <span>{timeText(panel)}</span>
-        <button
-          type="button"
-          className={`${SMALL} px-1.5`}
-          aria-label={closed ? 'Turn Compass on' : 'Look again'}
-          disabled={panel.status === 'disabled'}
-          onClick={() => onCommand({ type: 'compass', action: closed ? 'on' : 'refresh' })}
-        >
-          {closed ? 'On' : '↻'}
-        </button>
-      </div>
-    </header>
-  );
   return (
     <div
-      className={`flex min-h-0 flex-1 flex-col ${size === 'window' ? 'gap-4 p-4' : 'gap-2.5 p-2.5'}`}
+      className={`flex min-h-0 flex-1 flex-col ${size === 'window' ? 'gap-4 p-4' : 'gap-2 p-2.5'}`}
     >
-      {head}
+      <header className="flex flex-col gap-1">
+        <button
+          type="button"
+          className="rounded-control px-1 py-0.5 text-left text-[14px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+          aria-expanded={goalsOpen}
+          aria-label={`${progressText(panel)}. ${goalsOpen ? 'Close' : 'Open'} the goals`}
+          disabled={closed}
+          onClick={() => setGoalsOpen((was) => !was)}
+        >
+          <span aria-hidden="true" className="mr-1 text-ui-muted">
+            {goalsOpen ? '▾' : '▸'}
+          </span>
+          {progressText(panel)}
+          {panel.practice && panel.done + panel.facts.length > 0 ? ' · practice' : ''}
+        </button>
+        <div className="flex items-center gap-2 px-1 text-[13px] text-ui-muted">
+          <span
+            aria-hidden="true"
+            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ui-border"
+          >
+            <span
+              className="block h-full bg-ui-success transition-[width] duration-(--k-dur)"
+              style={{ width: `${percent}%` }}
+            />
+          </span>
+          <span>{timeText(panel)}</span>
+          {closed && (
+            <button
+              type="button"
+              className={`${SMALL} px-1.5`}
+              aria-label="Turn Compass on"
+              disabled={panel.status === 'disabled'}
+              onClick={() => onCommand({ type: 'compass', action: 'on' })}
+            >
+              On
+            </button>
+          )}
+        </div>
+      </header>
+      {panel.plan && !closed && (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-1 text-[13px] text-ui-muted"
+          data-plan={panel.plan}
+        >
+          <span className="min-w-0 flex-1">
+            {panel.plan === 'drafting' ? 'Making your plan…' : 'Plan ready, edit any time'}
+          </span>
+          {panel.plan === 'ready' && (
+            <>
+              <button
+                type="button"
+                className={`${SMALL} h-6`}
+                onClick={() => onCommand({ type: 'compass', action: 'edit-plan' })}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className={`${SMALL} h-6 px-1.5`}
+                aria-label="Close the plan notice"
+                onClick={() => onCommand({ type: 'compass', action: 'plan-seen' })}
+              >
+                ×
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {panel.canContinue && !closed && (
         <div
           role="group"
@@ -391,39 +497,46 @@ export function CompassCard(props: CompassCardProps) {
           </button>
         </div>
       )}
-      {!closed && <AskNext {...props} />}
-      {quiet && (
-        <p role="status" className="text-[13px] leading-snug text-ui-muted">
-          {quiet}
-        </p>
+      <div
+        data-compass-scroll=""
+        // Its parts keep their height and scroll (a flex column would squeeze them into each other).
+        className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0"
+      >
+        {!closed && goalsOpen && <Goals {...props} />}
+        {!closed && panel.mode === 'tracker' && <People people={panel.people} />}
+        {!closed && <AskNext {...props} />}
+        {quiet && (
+          <p role="status" className="text-[13px] leading-snug text-ui-muted">
+            {quiet}
+          </p>
+        )}
+      </div>
+      {!closed && panel.say && (
+        <section
+          key={panel.say.text}
+          aria-label="Say this"
+          className={`shrink-0 rounded-control border border-ui-border px-3 py-1.5 ${NEW}`}
+        >
+          <h3 className={`${HEADING} flex gap-2`}>
+            Say this
+            <span className="min-w-0 flex-1 truncate text-right font-normal normal-case tracking-normal">
+              {panel.say.file}
+            </span>
+          </h3>
+          <p className="mt-0.5 text-[15px] leading-snug text-ui-text">{panel.say.text}</p>
+        </section>
       )}
-      {panel.warning && !closed && (
-        <p role="status" className="text-[13px] leading-snug text-ui-warning">
+      {!closed && panel.warning && (
+        // Like Say this, under the scrolling part: seen however full the card is.
+        <p
+          key={panel.warning.kind}
+          role="status"
+          aria-label="Heads up"
+          className={`shrink-0 px-1 text-[14px] leading-snug text-ui-warning ${NEW}`}
+        >
           {panel.warning.text}
         </p>
       )}
-      <div
-        // The overlay measures how tall it would be when the card is open alone (data-scroll, CompactView).
-        data-compass-scroll=""
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-gutter:stable]"
-      >
-        <GoalList
-          title="Info we need from them"
-          goals={panel.goals.filter((goal) => goal.kind === 'learn')}
-          onCommand={onCommand}
-        />
-        <GoalList
-          title="Points we must make"
-          goals={panel.goals.filter((goal) => goal.kind === 'say')}
-          onCommand={onCommand}
-        />
-        {panel.facts.length > 0 && (
-          <section aria-label="Info we have">
-            <h3 className={`${HEADING} mb-1`}>Info we have</h3>
-            <Facts panel={panel} />
-          </section>
-        )}
-      </div>
     </div>
   );
 }
@@ -458,13 +571,6 @@ export function AskNextStrip({
       <span key={panel.askNext.text} className={`line-clamp-1 min-w-0 flex-1 text-ui-text ${NEW}`}>
         {panel.askNext.text}
       </span>
-      <button
-        type="button"
-        className={`${BUTTON} h-6 shrink-0 text-[13px]`}
-        onClick={() => onCommand({ type: 'compass', action: 'used' })}
-      >
-        Used
-      </button>
       <button
         type="button"
         className={`${BUTTON} h-6 shrink-0 text-[13px]`}

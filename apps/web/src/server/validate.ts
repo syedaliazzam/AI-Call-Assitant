@@ -240,6 +240,8 @@ export const answerRequestSchema = z
     memory: z.string().max(MAX_CALL_MEMORY_CHARS).optional(),
     // ADR-0166: plain extra context for a question to the assistant (uncached).
     extraContext: z.string().max(MAX_EXTRA_CONTEXT_CHARS).optional(),
+    // ADR-0173: the second try of a question that came back empty, in a conversation on one's own.
+    mustReply: z.boolean().optional(),
     // ADR-0133: a key press on the call: still speaking, or questions left open (uncached).
     press: z
       .object({

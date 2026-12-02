@@ -1,0 +1,235 @@
+/**
+ * File: apps/web/src/core/compass/planSession.ts
+ * Purpose: Makes a session's plan (ADR-0170): reads its documents, earlier calls and the user's habits on this device,
+ *          asks the planner, and returns a checked setup. Also what a call starts with: the confirmed plan with the
+ *          open items of earlier calls, or the playbook at once while a plan is drafted.
+ * Used by: src/features/live/useCompass.ts, src/features/compass/setup/PlanStep.tsx
+ * Depends on: ./plan.ts, ./memory.ts, ./client.ts, src/core/storage (compass, compassHabits, documents), @kite/shared
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
+ *
+ * Logs counts and outcomes only; never text.
+ */
+import {
+  normaliseSetup,
+  playbookFor,
+  type CompassDocumentText,
+  type CompassErrorCode,
+  type CompassMemory,
+  type CompassSetup,
+  type CompassTemplate,
+} from '@kite/shared';
+import { listCompassDocuments, listCompassTemplates } from '../storage/compass';
+import { getCompassHabits } from '../storage/compassHabits';
+import { listDocuments } from '../storage/documents';
+import type { Session } from '../storage/types';
+import { fetchCompanyTemplates, requestPlan } from './client';
+import { knownText, loadCompassMemory } from './memory';
+import { assemblePlan, carryOverGoals, planRequest, setupWithPlan, type PlanInput } from './plan';
+
+/** What a plan is made for: a stored session, or one still in the wizard. */
+export interface PlanSubject {
+  /** The session's id ('' for one not saved yet). */
+  sessionId: string;
+  /** Its setup: kind of meeting, template, the typed line, what stays. */
+  setup: Pick<
+    CompassSetup,
+    | 'enabled'
+    | 'meetingType'
+    | 'templateId'
+    | 'ask'
+    | 'instructions'
+    | 'docIds'
+    | 'plannedMinutes'
+    | 'goal'
+  >;
+  /** Company. */
+  company: string;
+  /** Role or topic. */
+  role: string;
+  /** Description. */
+  description: string;
+  /** AI instructions. */
+  instructions: string;
+  /** The documents (the session's and the extra Compass ones). */
+  documents: readonly CompassDocumentText[];
+}
+
+/** What makePlan() uses (tests replace parts). */
+export interface PlanDeps {
+  /** Asks the planner. */
+  request: typeof requestPlan;
+  /** The company's playbooks and templates. */
+  company: typeof fetchCompanyTemplates;
+  /** The personal templates. */
+  personal: typeof listCompassTemplates;
+  /** Earlier calls. */
+  memory: typeof loadCompassMemory;
+  /** The clock (Unix ms). */
+  now: () => number;
+}
+
+/** The real ones. */
+const DEPS: PlanDeps = {
+  request: requestPlan,
+  company: fetchCompanyTemplates,
+  personal: listCompassTemplates,
+  memory: loadCompassMemory,
+  now: () => Date.now(),
+};
+
+/** A plan made, or the playbook's when the planner could not be asked. */
+export interface MadePlan {
+  /** The setup with the plan. */
+  setup: CompassSetup;
+  /** Why the planner gave nothing, or null when it did. */
+  failed: CompassErrorCode | null;
+  /** Earlier calls. */
+  memory: CompassMemory;
+}
+
+/**
+ * The template a setup starts from: the one it names, else its meeting type's playbook.
+ *
+ * @param setup The setup.
+ * @param deps  What it uses.
+ * @returns The template.
+ * Called from: makePlan()
+ */
+async function templateOf(
+  setup: Pick<CompassSetup, 'templateId' | 'meetingType'>,
+  deps: PlanDeps,
+): Promise<CompassTemplate> {
+  const id = setup.templateId ?? '';
+  const [company, personal] = await Promise.all([
+    deps.company(),
+    id.startsWith('personal:') ? deps.personal().catch(() => []) : Promise.resolve([]),
+  ]);
+  return (
+    [...personal, ...company].find(
+      (one) => one.id === id && one.meetingType === setup.meetingType,
+    ) ?? playbookFor(setup.meetingType, company)
+  );
+}
+
+/**
+ * Makes a plan. Never rejects: without the planner the plan is the playbook and the open items.
+ *
+ * @param subject What it is for.
+ * @param options `ask`: false to leave the planner out (the plan a call starts with).
+ * @param deps    What it uses (tests replace parts).
+ * @returns The plan.
+ * Called from: planForSession(), features/compass/setup/PlanStep.tsx; tests
+ */
+export async function makePlan(
+  subject: PlanSubject,
+  options: {
+    /** False: the playbook and the open items only. */
+    ask?: boolean;
+  } = {},
+  deps: Partial<PlanDeps> = {},
+): Promise<MadePlan> {
+  const used = { ...DEPS, ...deps };
+  const [template, memory] = await Promise.all([
+    templateOf(subject.setup, used),
+    used.memory({ id: subject.sessionId, company: subject.company }),
+  ]);
+  const input: PlanInput = {
+    template,
+    ask: subject.setup.ask ?? '',
+    company: subject.company,
+    role: subject.role,
+    description: subject.description,
+    instructions: subject.instructions,
+    documents: subject.documents,
+    memory,
+    habits: getCompassHabits(template.meetingType),
+  };
+  const reply = options.ask === false ? null : await used.request(planRequest(input));
+  const plan = assemblePlan(reply?.ok ? reply.data.plan : null, input);
+  if (reply?.ok) {
+    console.info('compass: plan', {
+      goals: plan.goals.length,
+      points: plan.talkingPoints.length,
+      terms: plan.keyTerms.length,
+      dropped: plan.dropped,
+    });
+  }
+  return {
+    setup: setupWithPlan(subject.setup, template, plan, reply?.ok ? used.now() : undefined),
+    failed: reply && !reply.ok ? reply.code : null,
+    memory,
+  };
+}
+
+/**
+ * What a stored session's plan is made for.
+ *
+ * @param session The session (with a setup).
+ * @param setup   Its setup.
+ * @returns The subject, with the documents read.
+ * Called from: planForCall()
+ */
+async function subjectOf(session: Session, setup: CompassSetup): Promise<PlanSubject> {
+  const [documents, own] = await Promise.all([
+    listDocuments(session.id).catch(() => []),
+    listCompassDocuments(session.id).catch(() => []),
+  ]);
+  return {
+    sessionId: session.id,
+    setup,
+    company: session.company,
+    role: session.role,
+    description: session.description,
+    instructions: session.instructions,
+    documents: [
+      ...documents.map(({ name, text, kind }) => ({
+        name,
+        text,
+        ...(kind === 'resume' ? { kind: 'resume' as const } : {}),
+      })),
+      ...own.map(({ name, text }) => ({ name, text })),
+    ],
+  };
+}
+
+/** What a call starts with. */
+export interface CallPlan {
+  /** The setup at once. */
+  setup: CompassSetup;
+  /** The drafted one, a few seconds later; absent when the plan is confirmed. */
+  drafting?: Promise<MadePlan>;
+  /** What is known from earlier calls, for the brief ('' for nothing). */
+  known: string;
+}
+
+/**
+ * The plan a call starts with: a confirmed plan with the open items of earlier calls added, or the playbook at once
+ * and the drafted plan when it is ready.
+ *
+ * @param session The session (its Compass setup is on).
+ * @param deps    What it uses (tests replace parts).
+ * @returns See CallPlan.
+ * Called from: features/live/useCompass.ts; tests
+ */
+export async function planForCall(
+  session: Session,
+  deps: Partial<PlanDeps> = {},
+): Promise<CallPlan> {
+  const setup = normaliseSetup(session.compass!);
+  // A setup from before version 2 holds the user's own goals: they are the plan, as they are.
+  const own = setup.plan?.confirmed === true || (!setup.plan && setup.goals.length > 0);
+  if (own) {
+    const memory = await (deps.memory ?? DEPS.memory)(session);
+    return {
+      setup: { ...setup, goals: carryOverGoals(setup.goals, memory) },
+      known: knownText(memory),
+    };
+  }
+  const subject = await subjectOf(session, setup);
+  const first = await makePlan(subject, { ask: false }, deps);
+  return {
+    setup: first.setup,
+    known: knownText(first.memory),
+    drafting: makePlan(subject, {}, deps),
+  };
+}

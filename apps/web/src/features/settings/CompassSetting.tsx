@@ -112,7 +112,7 @@ export function CompassSetting() {
           <>
             {personal.length === 0 ? (
               <p className="text-[13px] text-ui-muted">
-                None yet. Save one from a session&apos;s Meeting goals step, or add one here.
+                None yet. After a call, Compass offers to save a good plan; or add one here.
               </p>
             ) : (
               <ul className="flex flex-col gap-2">

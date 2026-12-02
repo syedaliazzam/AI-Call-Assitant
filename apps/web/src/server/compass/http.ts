@@ -3,19 +3,20 @@
  * Purpose: What the /api/compass/* routes share (ADR-0164): sign-in, who may use Compass, the body's size and
  *          shape, the daily cap, and turning a provider failure into a code the browser understands. No model
  *          text is ever in an error, and logs hold sizes, timings and token counts only.
- * Used by: app/api/compass/{live,draft,digest,results}/route.ts
+ * Used by: app/api/compass/{live,plan,digest,results,signals}/route.ts
  * Depends on: src/server/auth.ts, src/server/requestBody.ts, ./access.ts, ./company.ts, ./provider.ts, ./openai.ts,
  *             ./usage.ts
  * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md
  */
 import 'server-only';
 import type { CompassBrief, CompassErrorCode, CompassTemplate } from '@kite/shared';
-import { BUILT_IN_COMPASS_TEMPLATES, builtInTemplate } from '@kite/shared';
+import { BUILT_IN_COMPASS_TEMPLATES, builtInTemplate, playbookFor } from '@kite/shared';
 import { getCachedSession } from '../auth';
 import { readRequestText } from '../requestBody';
 import { compassAccess } from './access';
-import { companyTemplate, getCompanyInstructions } from './company';
+import { companyTemplate, getCompanyInstructions, listCompanyTemplates } from './company';
 import { CompassProviderError } from './openai';
+import { playbookText } from './prompt';
 import { compassProvider, type CompassProvider } from './provider';
 import { countCompassRun } from './usage';
 import type { CompassParsed } from './validate';
@@ -90,7 +91,7 @@ export interface CompassContext<T> {
  * @param parse   Checks the body.
  * @param work    The work.
  * @returns The response, with any Set-Cookie from the session check.
- * Called from: app/api/compass/{live,draft,digest,results}/route.ts
+ * Called from: app/api/compass/{live,plan,digest,results}/route.ts
  */
 export async function withCompass<T>(
   request: Request,
@@ -136,12 +137,12 @@ export async function withCompass<T>(
 }
 
 /**
- * The company's instructions and the playbook a request uses. A company template is read by its id and version; a
- * personal one sends its playbook; otherwise the built-in one of the meeting type. Never throws.
+ * The company's instructions and the playbook a request uses. A company playbook or template is read by its id and
+ * version; a personal one sends its playbook; otherwise the meeting type's own. Never throws.
  *
  * @param brief The parts of the brief that name the template.
  * @returns The two texts.
- * Called from: app/api/compass/{live,draft,results}/route.ts
+ * Called from: app/api/compass/{live,plan,results}/route.ts
  */
 export async function companyAndPlaybook(
   brief: Pick<CompassBrief, 'meetingType' | 'templateId' | 'templateVersion' | 'playbook'>,
@@ -151,8 +152,13 @@ export async function companyAndPlaybook(
   let template: CompassTemplate | null = null;
   if (id.startsWith('company:')) template = await companyTemplate(id, brief.templateVersion);
   else template = BUILT_IN_COMPASS_TEMPLATES.find((one) => one.id === id) ?? null;
+  if (!template && !brief.playbook) {
+    template = playbookFor(brief.meetingType, await listCompanyTemplates());
+  }
   return {
     company: await company,
-    playbook: template?.playbook ?? brief.playbook ?? builtInTemplate(brief.meetingType).playbook,
+    playbook: template
+      ? playbookText(template)
+      : (brief.playbook ?? playbookText(builtInTemplate(brief.meetingType))),
   };
 }

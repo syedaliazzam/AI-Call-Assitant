@@ -523,7 +523,10 @@ async function respond(
         contract,
         // ADR-0143: live answers read the reply's start tolerantly (hidden lines out of order, a copied template,
         // format chatter) instead of stopping on a template; only a reply with no answer text ends empty.
-        mode === 'kite' ? {} : { tolerant: true },
+        // ADR-0173: the second try of an empty reply keeps a reply's only text.
+        mode === 'kite'
+          ? {}
+          : { tolerant: true, ...(data.mustReply ? { keepOnlyText: true } : {}) },
       ),
       {
         type: 'other',

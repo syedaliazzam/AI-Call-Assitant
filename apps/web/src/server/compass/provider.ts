@@ -1,9 +1,9 @@
 /**
  * File: apps/web/src/server/compass/provider.ts
- * Purpose: Compass's one interface to its AI provider (ADR-0164): liveTurn (streamed), draftGoals, digestDocs and
+ * Purpose: Compass's one interface to its AI provider (ADR-0164): liveTurn (streamed), plan, digestDocs and
  *          results. The provider and the models are settings (src/server/compass/env.ts); OpenAI is the only one.
  *          There is no fallback to any other provider: without the key Compass is unavailable.
- * Used by: app/api/compass/{live,draft,digest,results}/route.ts
+ * Used by: app/api/compass/{live,plan,digest,results}/route.ts
  * Depends on: src/server/compass/env.ts, src/server/compass/openai.ts
  * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md
  *
@@ -52,12 +52,12 @@ export interface CompassProvider {
     signal: AbortSignal,
   ): AsyncGenerator<string, AnswerUsage, undefined>;
   /**
-   * "Draft goals for me".
+   * The planner.
    * @param prompt The prompt.
    * @param schema The strict JSON schema.
    * @param signal Aborts the request.
    */
-  draftGoals(
+  plan(
     prompt: CompassPrompt,
     schema: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
@@ -90,14 +90,14 @@ export interface CompassProvider {
 
 /** Output limits, tokens. */
 export const COMPASS_MAX_TOKENS = {
-  /** A live run (a full reply is about 600). */
-  live: 1_400,
-  /** Drafted goals. */
-  draft: 1_800,
+  /** A live run (a full reply is about 800). */
+  live: 2_000,
+  /** A plan. */
+  plan: 4_500,
   /** A digest (1,500 tokens, with room for the JSON around it). */
   digest: 2_200,
   /** Results. */
-  results: 6_000,
+  results: 8_000,
 } as const;
 
 /**
@@ -134,14 +134,14 @@ function openaiProvider(
         cacheKey,
         signal,
       }),
-    draftGoals: (prompt, schema, signal) =>
+    plan: (prompt, schema, signal) =>
       json({
         model: env.modelLive,
         prompt,
         schema,
-        schemaName: 'compass_draft',
+        schemaName: 'compass_plan',
         reasoning: 'none',
-        maxTokens: COMPASS_MAX_TOKENS.draft,
+        maxTokens: COMPASS_MAX_TOKENS.plan,
         signal,
       }),
     digestDocs: (prompt, schema, signal) =>

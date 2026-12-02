@@ -92,6 +92,13 @@
       "when": 1796219903095,
       "tag": "0012_compass",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796237790837,
+      "tag": "0013_compass_signal",
+      "breakpoints": true
     }
   ]
 }

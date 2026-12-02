@@ -589,6 +589,13 @@ export interface AnswerRequest {
    */
   spoken?: boolean;
   /**
+   * ADR-0173: a second try of a question (mode chat) whose first reply had no answer text, in a conversation with the
+   * assistant on one's own (nobody else was heard). The prompt then says the user waits for a reply, also when the
+   * words ask nothing (in a role-play the user's line is their turn). Absent on every other request, whose prompt
+   * keeps its bytes.
+   */
+  mustReply?: boolean;
+  /**
    * ADR-0107: a screen-only screenshot (Ctrl+Shift+Enter or the Screenshot button, mode `screenshot`): the
    * answer is about the screen alone. The request carries no transcript, no earlier answers and no question
    * from the call; the server asks the model to find the question or task on the screen and answer it.

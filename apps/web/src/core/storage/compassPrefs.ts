@@ -4,7 +4,7 @@
  *          sessions start with Compass on. All off by default. Kept in localStorage of the browser the sessions
  *          are set up in; it belongs to the signed-in account (accountScope.ts removes it when another signs in).
  * Used by: src/features/settings/CompassSetting.tsx, src/features/session-setup/SessionWizard.tsx,
- *          src/features/compass/setup/MeetingGoalsStep.tsx
+ *          src/features/compass/setup/PlanStep.tsx
  * Depends on: localStorage, @kite/shared (MEETING_TYPES)
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
  */
@@ -17,12 +17,15 @@ export const COMPASS_AUTO_KEY = 'kite.compassAuto';
  * The kinds of meeting whose new sessions start with Compass on.
  *
  * @returns The kinds (none when storage is unavailable or nothing was chosen).
- * Called from: CompassSetting.tsx, SessionWizard.tsx, MeetingGoalsStep.tsx; tests
+ * Called from: CompassSetting.tsx, SessionWizard.tsx, PlanStep.tsx; tests
  */
 export function getCompassAuto(): MeetingType[] {
   try {
     const stored = (localStorage.getItem(COMPASS_AUTO_KEY) ?? '').split(',');
-    return MEETING_TYPES.filter((type) => stored.includes(type));
+    // 'technical' is the first version's name of 'project'.
+    return MEETING_TYPES.filter(
+      (type) => stored.includes(type) || (type === 'project' && stored.includes('technical')),
+    );
   } catch {
     // Storage blocked: Compass stays off until it is turned on in the session.
     return [];

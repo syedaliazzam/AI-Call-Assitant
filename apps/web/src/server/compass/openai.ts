@@ -229,7 +229,7 @@ export async function* openaiStream(
  * @param input See OpenAICompassInput.
  * @returns The JSON text and the usage.
  * @throws CompassProviderError; the abort reason on abort.
- * Called from: src/server/compass/provider.ts (draftGoals, digestDocs, results)
+ * Called from: src/server/compass/provider.ts (plan, digestDocs, results)
  */
 export async function openaiJson(
   input: OpenAICompassInput,

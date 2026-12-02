@@ -13,20 +13,26 @@
  * Logs ids, counts and outcomes only; never call text.
  */
 import {
+  capGoals,
   COMPASS_LIMITS,
+  normaliseSetup,
   type CompassErrorCode,
   type CompassLine,
   type CompassResults,
   type CompassResultsRequest,
+  type CompassSetup,
   type Evidence,
 } from '@kite/shared';
 import type { NotesLine } from '../notes/generate';
 import { getCompassState, saveCompassResults } from '../storage/compass';
+import { noteCompassHabits } from '../storage/compassHabits';
 import type { Session, StoredAnswer, StoredCall, StoredCompassResults } from '../storage/types';
 import { theirName } from '../transcript/theirName';
 import { whoOf } from '../transcript/voices';
 import { compassBrief, stateBrief } from './brief';
 import { requestResults } from './client';
+import { answerLine } from './lines';
+import { callGoals } from './state';
 import { checkResults } from './validate';
 
 /** How long the results request may take, ms; then the call goes on to Drive without it. */
@@ -118,7 +124,7 @@ export function compassResultLines(
           id: `a:${answer.id}`,
           speaker: 'them',
           who: 'Assistant',
-          text: answer.text.trim().slice(0, COMPASS_LIMITS.lineChars),
+          text: answerLine(answer.text),
           at: seconds(answer.createdAt),
         } satisfies CompassLine,
       }))
@@ -153,7 +159,54 @@ export function withoutQuotes(results: CompassResults): CompassResults {
       evidence: score.evidence.map(bare),
     })),
     facts: results.facts.map((fact) => ({ ...fact, evidence: bare(fact.evidence) })),
+    ...(results.actions
+      ? {
+          actions: results.actions.map((action) => ({
+            ...action,
+            evidence: bare(action.evidence),
+          })),
+        }
+      : {}),
   };
+}
+
+/** A plan used with at most this many edits is worth keeping as a template. */
+export const FEW_EDITS = 2;
+
+/**
+ * Notes what the user changed and skipped, and whether the plan is worth offering as a template (ADR-0170): it was
+ * used without many edits, or the same edit was made again.
+ *
+ * @param setup     The plan of the call.
+ * @param skipped   The goals whose questions were skipped.
+ * @param sessionId The session (a plan used again in it is not counted again).
+ * @returns Why to offer it, or undefined.
+ * Called from: writeCompassResults(); tests
+ */
+export function templateOffer(
+  setup: CompassSetup,
+  skipped: readonly string[],
+  sessionId: string,
+): StoredCompassResults['offer'] {
+  const edits = setup.plan?.edits ?? { added: 0, removed: [], changed: [] };
+  const own = (id: string) => setup.goals.find((goal) => goal.id === id)?.source.kind;
+  const repeated = noteCompassHabits(
+    setup.meetingType,
+    {
+      removed: edits.removed,
+      added: setup.goals
+        // A changed playbook goal is the user's too, but not one they added.
+        .filter((goal) => goal.source.kind === 'user' && !edits.changed.includes(goal.id))
+        .map((goal) => goal.title),
+      skipped: skipped.filter((id) => own(id) === 'playbook'),
+    },
+    `${sessionId}|${JSON.stringify(edits)}`,
+  );
+  if (repeated) return 'same-edit';
+  if (!setup.plan?.confirmed || setup.templateId?.startsWith('personal:')) return undefined;
+  return edits.added + edits.removed.length + edits.changed.length <= FEW_EDITS
+    ? 'few-edits'
+    : undefined;
 }
 
 /**
@@ -173,20 +226,27 @@ export async function writeCompassResults(
   deps: Partial<CompassResultsDeps> = {},
 ): Promise<CompassResultsOutcome> {
   const use = { ...REAL, ...deps };
-  const setup = session.compass;
-  if (!setup || data.lines.length === 0) return { status: 'skipped' };
+  if (!session.compass || data.lines.length === 0) return { status: 'skipped' };
   try {
     const stored = await use.state(call.id);
+    // The plan the call ran with (drafted at Connect or edited in it), else the session's.
+    const setup = normaliseSetup(stored?.setup ?? session.compass);
     const practice = stored?.practice ?? false;
     const lines = compassResultLines(call, data, practice);
     if (lines.length === 0) return { status: 'skipped' };
     const minutesUsed = Math.max(0, Math.round(call.durationMs / 60_000));
     const log = stored?.state.log ?? [];
+    // The plan's goals and those found in the call.
+    const goals = stored ? capGoals(callGoals(setup.goals, stored.state)) : setup.goals;
     const body: CompassResultsRequest = {
       callId: call.id,
-      brief: await use.brief(session, {
-        themName: theirName(session, { themName: call.themName }) ?? '',
-      }),
+      brief: {
+        ...(await use.brief(session, {
+          themName: theirName(session, { themName: call.themName }) ?? '',
+          setup,
+        })),
+        goals,
+      },
       state: stored ? stateBrief(stored.state) : null,
       log: log.map(({ text, goalId, status }) => ({ text, goalId, status })),
       lines,
@@ -200,19 +260,25 @@ export async function writeCompassResults(
     const reply = await Promise.race([use.request(body), late]).finally(() => clearTimeout(timer));
     if (!reply.ok) return { status: 'failed', code: reply.code };
     const checked: CompassResults = {
-      ...checkResults(reply.data.results, setup.goals, lines),
+      ...checkResults(reply.data.results, goals, lines),
       practice,
     };
+    const offer = templateOffer(
+      setup,
+      log.filter((entry) => entry.status === 'skipped').map((entry) => entry.goalId),
+      session.id,
+    );
     // Quotes are the call's words: kept only where the transcript itself is.
     const keepQuotes = session.saveTranscript && call.saveTranscript;
     const row: StoredCompassResults = {
       callId: call.id,
       sessionId: session.id,
-      goals: setup.goals,
+      goals,
       results: keepQuotes ? checked : withoutQuotes(checked),
       log,
       minutesUsed,
       ...(setup.plannedMinutes ? { plannedMinutes: setup.plannedMinutes } : {}),
+      ...(offer ? { offer, setup } : {}),
       createdAt: use.now(),
     };
     await use.save(row);

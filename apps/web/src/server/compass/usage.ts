@@ -7,7 +7,7 @@
  *          instance's memory.
  * Used by: app/api/compass/*, app/(app)/admin/compass/page.tsx
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (compassUsageDay, user),
- *             src/server/calldata/store.ts (the database type), ./company.ts (isMissingTable), @kite/shared
+ *             src/server/calldata/store.ts (the database type), ./company.ts (isMissingTable), ./prices.ts, @kite/shared
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
  *
  * Counts only: no text is stored or logged.
@@ -19,11 +19,12 @@ import type { CallDataDb } from '../calldata/store';
 import { db as appDb } from '../db';
 import { compassUsageDay, user } from '../schema';
 import { isMissingTable } from './company';
+import { compassPrice } from './prices';
 
 /** The app's Neon client has the common Drizzle Postgres shape (PGlite in tests). */
 const APP_DB = appDb as unknown as CallDataDb;
 
-/** A run's kind: a live run, or a draft, digest or results run. */
+/** A run's kind: a live run, or a plan, digest or results run. */
 export type CompassRunKind = 'live' | 'other';
 
 /** What countCompassRun() decided. */
@@ -73,7 +74,7 @@ function warnOnce(error: unknown): void {
  * @param database The database (tests pass PGlite).
  * @param now      The time.
  * @returns See CompassRunCount.
- * Called from: app/api/compass/{live,draft,digest,results}/route.ts; tests
+ * Called from: app/api/compass/{live,plan,digest,results}/route.ts; tests
  */
 export async function countCompassRun(
   userId: string,
@@ -108,22 +109,6 @@ export async function countCompassRun(
   }
 }
 
-/** Dollars per million tokens (list prices, 2 Dec 2026). A model not listed counts as 0 dollars. */
-const PRICES: readonly { match: RegExp; input: number; cached: number; output: number }[] = [
-  { match: /gpt-5\.6-luna/i, input: 0.2, cached: 0.02, output: 1.2 },
-];
-
-/**
- * Whether a model's price is known (the admin page says when an estimate leaves one out).
- *
- * @param model The model's name.
- * @returns True when it is in the list.
- * Called from: app/(app)/admin/compass/page.tsx; tests
- */
-export function isPriced(model: string): boolean {
-  return PRICES.some((price) => price.match.test(model));
-}
-
 /**
  * What one run cost, in millionths of a dollar (dollars per million tokens times tokens is exactly that).
  *
@@ -133,7 +118,7 @@ export function isPriced(model: string): boolean {
  * Called from: recordCompassUsage(); tests
  */
 export function compassCostMicros(model: string, usage: AnswerUsage): number {
-  const price = PRICES.find((entry) => entry.match.test(model));
+  const price = compassPrice(model);
   if (!price) return 0;
   return Math.round(
     usage.input_tokens * price.input +
@@ -151,7 +136,7 @@ export function compassCostMicros(model: string, usage: AnswerUsage): number {
  * @param database The database (tests pass PGlite).
  * @param now      The time.
  * @returns When written (or given up).
- * Called from: app/api/compass/{live,draft,digest,results}/route.ts; tests
+ * Called from: app/api/compass/{live,plan,digest,results}/route.ts; tests
  */
 export async function recordCompassUsage(
   userId: string,
@@ -196,7 +181,7 @@ export interface CompassUsageRow {
   email: string;
   /** Live runs. */
   liveRuns: number;
-  /** Drafts, digests and results. */
+  /** Plans, digests and results. */
   otherRuns: number;
   /** Input tokens, cached ones left out. */
   inputTokens: number;

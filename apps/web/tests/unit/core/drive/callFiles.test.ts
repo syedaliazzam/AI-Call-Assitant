@@ -10,7 +10,7 @@
  * All values are invented.
  */
 import 'fake-indexeddb/auto';
-import type { CallNotes, DriveStatusResponse } from '@kite/shared';
+import type { CallNotes, CompassGoal, DriveStatusResponse } from '@kite/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildCallFiles,
@@ -48,7 +48,10 @@ describe('ADR-0168: Compass results in the notes PDF', () => {
   const COMPASS = {
     callId: 'c1',
     sessionId: 's1',
-    goals: [{ id: 'b', label: 'Budget range', kind: 'learn', priority: 0 }],
+    // As the first version saved them: still read.
+    goals: [
+      { id: 'b', label: 'Budget range', kind: 'learn', priority: 0 },
+    ] as unknown as CompassGoal[],
     results: {
       scorecard: [{ goalId: 'b', status: 'achieved', evidence: [], note: '' }],
       facts: [],

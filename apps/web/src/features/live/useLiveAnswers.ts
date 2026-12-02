@@ -1661,12 +1661,19 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       ]);
       const shownText = (raw: string, finished: boolean) =>
         cleanLiveAnswer(raw, { finished, keepPromises });
+      // ADR-0173: nobody but the user and the assistant has been heard in this call.
+      const onOwn = !lines.some((line) => line.speaker === 'them' && line.final);
+      let saidNone = false;
       // ADR-0099: the call's id goes with the request (nothing reads it since ADR-0163).
       // ADR-0101: a voice question is marked spoken (the prompt says speech recognition wrote it).
       const sent = {
         ...built.request,
         ...(callId ? { callId } : {}),
         ...(options.voice ? { spoken: true } : {}),
+        // ADR-0173: on one's own with the assistant (nobody else was heard), the second try of a question that came
+        // back empty says that a reply is waited for: in a role-play the user's line asks nothing, so the model wrote
+        // its hidden lines alone, twice.
+        ...(options.emptyRetry === true && mode === 'chat' && onOwn ? { mustReply: true } : {}),
       };
       runner.run(sent, keyPressAt, {
         // ADR-0076 (timing trace): the request's phases.
@@ -1699,7 +1706,14 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           // and with no answer text it is asked again once, silently, as an empty reply is (ADR-0112). Measured
           // on production 30 Nov 2026: the fast model labelled "Tell me a fun fact about octopuses." none, with no
           // text, in 3 of 8 runs. A second "none" is dropped as before.
-          if (mode === 'chat' && received.type === 'none' && options.emptyRetry !== true) {
+          // ADR-0173: on one's own with the assistant the second "none" is not taken either: whatever text came with it
+          // is shown, and without any the notice says there was nothing to answer (onDone).
+          if (
+            mode === 'chat' &&
+            received.type === 'none' &&
+            (options.emptyRetry !== true || onOwn)
+          ) {
+            saidNone = true;
             callTimings.noteTrace('own-none', { answerId: entry.id });
             return;
           }
@@ -1855,8 +1869,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
               setAnsweredSpans((current) => current.filter((item) => item.answerId !== entry.id));
               setShownId(null);
               // ADR-0112: a retry that could not be sent (offline, for example) keeps the notice ask() set.
-              if (action === 'give-up') setNotice(EMPTY_ANSWER_NOTICE);
-              else setNotice((current) => current ?? EMPTY_ANSWER_NOTICE);
+              if (action === 'give-up') {
+                setNotice(saidNone ? NOTHING_TO_ANSWER_NOTICE : EMPTY_ANSWER_NOTICE);
+              } else setNotice((current) => current ?? EMPTY_ANSWER_NOTICE);
             }
             return;
           }
