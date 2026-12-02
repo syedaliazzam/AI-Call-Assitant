@@ -239,11 +239,11 @@ test('1. keys: Settings opens on Windows, grouped; the switch shows the Mac’s 
   await expect(answerRow.locator('kbd[data-key-chip="⌃"]')).toHaveCount(0);
   await expect(answerRow.locator('.sr-only')).toHaveText('Command, Enter');
   await expect(list.locator('[data-hotkey-row="prev-next"] .sr-only')).toHaveText(
-    'Command, Option, Comma or Command, Option, Period',
+    'Command, Option, Left arrow or Command, Option, Right arrow',
   );
   await expect(pageA.getByText('These are the keys on a Mac')).toBeVisible();
-  await expect(list.locator('[data-old-app-note]')).toContainText('1.8.5 or earlier keeps');
-  // ADR-0162: the four changed ones are marked.
+  await expect(list.locator('[data-old-app-note]')).toContainText('1.8.7 or earlier keeps');
+  // ADR-0162, ADR-0174: the changed ones are marked (Clear answers and zoom from before).
   await expect(list.locator('[data-changed]')).toHaveCount(4);
   await shot(pageA, 'hotkeys-mac');
   report('keys: Settings grouped, Windows → Mac switch (⌘)', true);

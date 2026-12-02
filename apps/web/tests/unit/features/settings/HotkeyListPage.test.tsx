@@ -72,15 +72,21 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
     expect(answer).toMatch(/<span aria-hidden="true"[^>]*><kbd/);
     const prevNext = /<li data-hotkey-row="prev-next"[\s\S]*?<\/li>/.exec(html)![0];
     expect(prevNext).toContain(
-      '<span class="sr-only">Control, Alt, Comma or Control, Alt, Period</span>',
+      '<span class="sr-only">Control, Alt, Left arrow or Control, Alt, Right arrow</span>',
     );
     expect(prevNext.match(/<kbd /g)).toHaveLength(6);
     // ADR-0162: a default kept on purpose says so plainly; none warns.
     expect(answer).toContain('data-meeting-clash="kept"');
     expect(html).not.toContain('data-meeting-clash="warning"');
-    // The four moved ones are marked, with what they were.
-    expect(textOf(prevNext)).toContain('Changed Was Ctrl+← / →');
+    // The moved ones are marked, with what they were (ADR-0174: previous / next and move; ADR-0162: the other two).
+    expect(textOf(prevNext)).toContain('Changed Was Ctrl+Alt+, / .');
+    const move = /<li data-hotkey-row="move"[\s\S]*?<\/li>/.exec(html)![0];
+    expect(textOf(move)).toContain('Changed Was Ctrl+Alt+Home / End / PgUp / PgDn');
     expect(html.match(/data-changed/g)).toHaveLength(4);
+    // ADR-0174: a note on the two rows only.
+    expect(textOf(prevNext)).toContain('Some graphics drivers rotate the screen');
+    expect(textOf(move)).toContain('Ctrl+Shift + arrows select text in other apps.');
+    expect(html.match(/data-hotkey-note/g)).toHaveLength(2);
   });
 
   it('says the keys work only during a call, and keeps the Mac / Windows switch', () => {

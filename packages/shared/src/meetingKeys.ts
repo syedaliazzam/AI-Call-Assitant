@@ -3,7 +3,7 @@
  * Purpose: ADR-0161: the shortcuts of Microsoft Teams, Google Meet and Zoom, and the common Windows, macOS and browser
  *          ones, as published (read 2 Dec 2026), and which of them a key combination clashes with. The desktop app
  *          holds its keys from every app during a call, so a clash takes the key from the meeting. Settings → Hotkeys
- *          says so with it; ADR-0162 keeps some clashing defaults on purpose (a test pins which).
+ *          says so with it; ADR-0162 and ADR-0174 keep some clashing defaults on purpose (a test pins which).
  *          Read: Microsoft's "Keyboard shortcuts for Microsoft Teams" (Windows and Mac), Google's Meet shortcuts and
  *          screen-reader pages, Zoom's "Hot keys and keyboard shortcuts" (KB0067050), Microsoft's Windows list,
  *          Apple's "Mac keyboard shortcuts" and Chrome's list. Not readable: Meet's and Teams' in-app lists, so a
@@ -11,7 +11,7 @@
  *          Mac) or Alt that a Paramount AI key could be are listed.
  * Used by: apps/web/src/features/settings/HotkeyList.tsx; apps/web/tests/unit/shared/meetingKeys.test.ts
  * Depends on: nothing (constants only)
- * Architecture: docs/decisions/ADR-0162-old-hotkeys-back-four-moved.md (ADR-0161: the lists)
+ * Architecture: docs/decisions/ADR-0162-old-hotkeys-back-four-moved.md, ADR-0174 (ADR-0161: the lists)
  */
 
 /** Whose shortcut it is. */
@@ -155,6 +155,8 @@ const WINDOWS: Readonly<Partial<Record<KeyOwner, Uses>>> = {
     'Ctrl+Shift+Escape': 'Task Manager',
     'Ctrl+Alt+Delete': 'the security screen',
     'Ctrl+Alt+Tab': 'the open apps',
+    'Ctrl+Alt+Left': 'pan the Magnifier',
+    'Ctrl+Alt+Right': 'pan the Magnifier',
     'Alt+Tab': 'switch apps',
     'Alt+F4': 'close the app',
   },

@@ -136,11 +136,11 @@ describe('the recording row (desktop 1.5.0, ADR-0068)', () => {
 describe('the keys a row shows (ADR-0095)', () => {
   const move = HOTKEY_ROWS.find((row) => row.actions.includes('overlay-row-top'))!;
 
-  it('shows Ctrl+Alt+Home / End / Page Up / Page Down for moving the overlay, in a browser and in desktop 1.7.9', () => {
-    const keys = 'CommandOrControl+Alt+Home / End / PageUp / PageDown';
+  it('shows Ctrl+Shift+Arrows for moving the overlay, in a browser and in desktop 1.7.12 (ADR-0174)', () => {
+    const keys = 'CommandOrControl+Shift+Arrows';
     expect(rowKeys(move, null)).toBe(keys);
     const current: HotkeyStatus[] = [
-      { action: 'overlay-row-top', accelerator: 'CommandOrControl+Alt+PageUp', registered: true },
+      { action: 'overlay-row-top', accelerator: 'CommandOrControl+Shift+Up', registered: true },
     ];
     expect(rowKeys(move, current)).toBe(keys);
   });
@@ -206,8 +206,8 @@ describe('Settings on a Mac (ADR-0139, Mac 1.8.3)', () => {
     expect(callOnlyNote(false, false)).toContain('In a browser');
     expect(callOnlyNote(true, true)).not.toContain('In a browser');
     // ADR-0161: an app that has not updated keeps its earlier keys.
-    expect(OLD_MAC_APP_NOTE).toContain('1.8.5 or earlier keeps the keys it came with');
-    expect(OLD_WINDOWS_APP_NOTE).toContain('1.7.9 or earlier keeps the keys it came with');
+    expect(OLD_MAC_APP_NOTE).toContain('1.8.7 or earlier keeps the keys it came with');
+    expect(OLD_WINDOWS_APP_NOTE).toContain('1.7.11 or earlier keeps the keys it came with');
   });
 });
 

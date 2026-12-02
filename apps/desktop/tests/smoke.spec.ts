@@ -378,11 +378,11 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
   // previous / next are held during a call too (until 1.6.3 they never were); Escape never is.
   expect(statuses.map((status) => status.accelerator)).toEqual(
     expect.arrayContaining([
-      // ADR-0162: the four groups that moved off text-editing keys.
+      // ADR-0162, ADR-0174 (previous / next).
       'CommandOrControl+Alt+Backspace',
       'CommandOrControl+Shift+Backspace',
-      'CommandOrControl+Alt+,',
-      'CommandOrControl+Alt+.',
+      'CommandOrControl+Alt+Left',
+      'CommandOrControl+Alt+Right',
     ]),
   );
   expect(statuses.map((status) => status.accelerator)).not.toContain('Escape');
@@ -944,14 +944,14 @@ test('the six positions: 16 from the work area, the bottom row grows upward, the
   await expect(
     page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('middle' as never)),
   ).rejects.toThrow();
-  // The jump and nudge keys are registered during a call (ADR-0162: Ctrl+Alt+Home and the like; Ctrl+Shift+Arrows,
-  // the jumps from 1.7.0 to 1.7.8, is no longer held).
+  // The jump and nudge keys are registered during a call (ADR-0174: the jumps on Ctrl+Shift+Arrows; Ctrl+Alt+Home and
+  // the like, the jumps in 1.7.9 to 1.7.11, are no longer held).
   const statuses = await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(true));
   const keys = statuses.map((status) => status.accelerator);
   expect(keys).toEqual(
-    expect.arrayContaining(['CommandOrControl+Alt+Home', 'CommandOrControl+Alt+Shift+Left']),
+    expect.arrayContaining(['CommandOrControl+Shift+Left', 'CommandOrControl+Alt+Shift+Left']),
   );
-  expect(keys).not.toContain('CommandOrControl+Shift+Left');
+  expect(keys).not.toContain('CommandOrControl+Alt+Home');
   await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(false));
   // Back to the top centre for the tests after this one, then closed.
   await page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('top-center'));

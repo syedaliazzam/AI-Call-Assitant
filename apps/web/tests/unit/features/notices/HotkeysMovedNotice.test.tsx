@@ -1,14 +1,15 @@
 /**
- * Tests for apps/web/src/features/notices/HotkeysMovedNotice.tsx (ADR-0162): the notice shows once (again for those who saw ADR-0161's), to people with a
- * session from before the keys moved: in the desktop app only once it holds the new keys, in a browser at once; new
- * people never see it. It lists only the four changes against the keys people know, links to Settings → Hotkeys, and is
- * marked as seen by Got it.
+ * Tests for apps/web/src/features/notices/HotkeysMovedNotice.tsx (ADR-0174): the notice shows once (again for those who
+ * saw ADR-0161's or ADR-0162's), to people with a session from before the keys moved: in the desktop app only once it
+ * holds the new keys, in a browser at once; new people never see it. It lists only the two changes against ADR-0162's
+ * keys, links to Settings → Hotkeys, and is marked as seen by Got it.
  *
  * @vitest-environment happy-dom
  */
 import {
   hotkeyAccelerator,
   HOTKEYS_0161,
+  HOTKEYS_0162,
   HOTKEYS_BEFORE_0161,
   type HotkeyStatus,
 } from '@kite/shared';
@@ -32,18 +33,18 @@ const OLD = { createdAt: HOTKEYS_MOVED_AT - 1 };
 const NEW = { createdAt: HOTKEYS_MOVED_AT + 1 };
 
 /**
- * A desktop app's report of its Answer and previous-answer keys.
+ * A desktop app's report of its previous-answer and jump keys.
  *
- * @param answer The Answer key.
- * @param prev   The previous-answer key.
+ * @param prev The previous-answer key.
+ * @param jump The jump-left key.
  * @returns The report.
  */
-const holding = (answer: string, prev: string): HotkeyStatus[] => [
-  { action: 'answer', accelerator: answer, registered: true },
+const holding = (prev: string, jump: string): HotkeyStatus[] => [
   { action: 'prev', accelerator: prev, registered: true },
+  { action: 'overlay-spot-left', accelerator: jump, registered: true },
 ];
 
-describe('hotkeysNoticeDue (ADR-0162)', () => {
+describe('hotkeysNoticeDue (ADR-0174)', () => {
   const base = { seen: false, sessions: [OLD], desktop: false, held: null, mac: false };
 
   it('is due once, for people who used the earlier keys', () => {
@@ -57,15 +58,14 @@ describe('hotkeysNoticeDue (ADR-0162)', () => {
   it('waits in a desktop app until it holds the new keys', () => {
     const desktop = { ...base, desktop: true };
     expect(hotkeysNoticeDue(desktop)).toBe(false);
-    // Before ADR-0161, ADR-0161's, and the final keys.
-    const held = (action: 'answer' | 'prev', keys: typeof HOTKEYS_0161) => keys[action];
-    for (const keys of [HOTKEYS_BEFORE_0161, HOTKEYS_0161]) {
+    // Before ADR-0161, ADR-0161's, ADR-0162's, and today's keys.
+    for (const keys of [HOTKEYS_BEFORE_0161, HOTKEYS_0161, HOTKEYS_0162]) {
       expect(
-        hotkeysNoticeDue({ ...desktop, held: holding(held('answer', keys), held('prev', keys)) }),
+        hotkeysNoticeDue({ ...desktop, held: holding(keys.prev, keys['overlay-spot-left']) }),
       ).toBe(false);
     }
     const final = (mac: boolean) =>
-      holding(hotkeyAccelerator('answer', mac), hotkeyAccelerator('prev', mac));
+      holding(hotkeyAccelerator('prev', mac), hotkeyAccelerator('overlay-spot-left', mac));
     expect(hotkeysNoticeDue({ ...desktop, held: final(false) })).toBe(true);
     expect(hotkeysNoticeDue({ ...desktop, mac: true, held: final(true) })).toBe(true);
   });
@@ -78,6 +78,9 @@ describe('HotkeysMovedNotice', () => {
   });
 
   it('says what changed, and Got it ends it for good', async () => {
+    // Having closed the earlier notices does not hide this one.
+    localStorage.setItem('kite.hint.hotkeysMoved', 'seen');
+    localStorage.setItem('kite.hint.hotkeysFinal', 'seen');
     const container = document.createElement('div');
     const root = createRoot(container);
     await act(async () => root.render(<HotkeysMovedNotice sessions={[OLD]} />));
@@ -85,10 +88,8 @@ describe('HotkeysMovedNotice', () => {
     expect(container.textContent).toContain('Answer is Ctrl+↵.');
     const rows = [...container.querySelectorAll('[data-moved-row]')].map((row) => row.textContent);
     expect(rows).toEqual([
-      'Previous or next answer: Ctrl+←, Ctrl+→ → Ctrl+Alt+,, Ctrl+Alt+.',
-      'Clear answers: Ctrl+⌫ → Ctrl+Alt+⌫',
-      'Zoom the overlay: Ctrl+=, Ctrl+-, Ctrl+0 → Ctrl+Alt+], Ctrl+Alt+[, Ctrl+Alt+;',
-      'Move the overlay: Ctrl+Shift+Arrows → Ctrl+Alt+Home, Ctrl+Alt+End, Ctrl+Alt+PgUp, Ctrl+Alt+PgDn',
+      'Previous or next answer: Ctrl+Alt+,, Ctrl+Alt+. → Ctrl+Alt+←, Ctrl+Alt+→',
+      'Move the overlay: Ctrl+Alt+Home, Ctrl+Alt+End, Ctrl+Alt+PgUp, Ctrl+Alt+PgDn → Ctrl+Shift+Arrows',
     ]);
     // The link opens Settings at its Hotkeys section.
     const open = vi.spyOn(window, 'open').mockReturnValue(null);

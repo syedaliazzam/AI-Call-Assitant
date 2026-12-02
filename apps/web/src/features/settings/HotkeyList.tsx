@@ -14,7 +14,8 @@
  *          (amended 26 Nov 2026) a warning when another app holds the Click-through key; ADR-0128 the list opens on
  *          this computer's set with a Mac / Windows switch, and Help shows this same list. ADR-0161: a row whose keys
  *          Teams, Meet or Zoom also use says which and for what (meetingClashWarning()). ADR-0162: the list has every
- *          hotkey, also in a browser (Rec, Escape), and the four moved ones say "Changed" and what they were.
+ *          hotkey, also in a browser (Rec, Escape), and the moved ones say "Changed" and what they were. ADR-0174: the
+ *          two rows it moved also say who else uses their keys (HotkeyRow.note).
  * Used by: src/features/settings/Settings.tsx, src/features/help/HelpPage.tsx (the Hotkeys section)
  * Depends on: @kite/shared (hotkeyRows, heldRowKeys, keyCombos, spokenKeys, HOTKEY_GROUPS), src/platform,
  *             src/ui/KeyCap.tsx (KEY_ICONS), src/ui/icons.tsx, lucide-react, src/ui/useIsMac.ts, src/ui/shownKeys.ts,
@@ -232,11 +233,11 @@ export function callOnlyNote(mac: boolean, desktop: boolean): string {
  * call's own bars show the keys it holds).
  */
 export const OLD_MAC_APP_NOTE =
-  'Mac desktop app 1.8.5 or earlier keeps the keys it came with (1.8.5: Answer ⌘ and the quote key) until it updates itself. The call’s bars show the keys your app holds.';
+  'Mac desktop app 1.8.7 or earlier keeps the keys it came with (1.8.6 and 1.8.7: Move the overlay ⌘ ⌥ Home, End, Page Up, Page Down) until it updates itself. The call’s bars show the keys your app holds.';
 
 /** ADR-0161: the same for Windows. */
 export const OLD_WINDOWS_APP_NOTE =
-  'Windows desktop app 1.7.9 or earlier keeps the keys it came with (1.7.9: Answer Ctrl and the quote key) until it updates itself. The call’s bars show the keys your app holds.';
+  'Windows desktop app 1.7.11 or earlier keeps the keys it came with (1.7.10 and 1.7.11: Move the overlay Ctrl+Alt+Home, End, Page Up, Page Down) until it updates itself. The call’s bars show the keys your app holds.';
 
 /** ADR-0139: the picture for each kind of row (the overlay button's own icon where it has one). */
 const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => ReactNode>> = {
@@ -406,8 +407,8 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
       {mac !== thisMac && (
         <p className="mb-3 text-[13px] text-ui-muted">
           {mac
-            ? 'These are the keys on a Mac (Mac desktop app 1.8.6 or later, or a browser on a Mac).'
-            : 'These are the keys on Windows (Windows desktop app 1.7.10 or later, or a browser on Windows).'}
+            ? 'These are the keys on a Mac (Mac desktop app 1.8.8 or later, or a browser on a Mac).'
+            : 'These are the keys on Windows (Windows desktop app 1.7.12 or later, or a browser on Windows).'}
         </p>
       )}
       {/* ADR-0139: the browser cannot ask an older Mac app which keys it holds, so this says it. */}
@@ -453,7 +454,7 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                     <div className="min-w-0 flex-1 basis-48">
                       <p className="text-[13px] font-semibold text-ui-text">
                         {row.label}
-                        {/* ADR-0162: the four moved ones, while the new keys are the ones shown. */}
+                        {/* ADR-0162: the moved ones, while the new keys are the ones shown. */}
                         {row.changedFrom && isDefault && (
                           <span data-changed="" className="ml-2 text-[12px] font-normal">
                             <span className="rounded-full border border-ui-border px-1.5 text-ui-text">
@@ -469,6 +470,12 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                         {row.description}{' '}
                         <span data-hotkey-where="">· {rowWhere(row, desktop)}</span>
                       </p>
+                      {/* ADR-0174: about today's default keys only, never an older app's. */}
+                      {row.note && isDefault && (
+                        <p data-hotkey-note="" className="mt-1 text-[12px] text-ui-muted">
+                          {row.note}
+                        </p>
+                      )}
                       {clash && (
                         <p
                           data-meeting-clash={isDefault ? 'kept' : 'warning'}

@@ -59,8 +59,6 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** ADR-0161: the punctuation the Mac reads from a key's place while Option is held. */
 const MAC_MARKS: Readonly<Record<string, string>> = {
-  Comma: ',',
-  Period: '.',
   Semicolon: ';',
   BracketLeft: '[',
   BracketRight: ']',
@@ -115,12 +113,13 @@ const PAGE_KEYS = [
 
 /** The place (e.code) of each punctuation key the table uses, and the character Shift types on a US keyboard. */
 const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> = {
-  ',': { code: 'Comma', shifted: '<' },
-  '.': { code: 'Period', shifted: '>' },
   ';': { code: 'Semicolon', shifted: ':' },
   '[': { code: 'BracketLeft', shifted: '{' },
   ']': { code: 'BracketRight', shifted: '}' },
 };
+
+/** ADR-0174: how the browser names the arrow keys an accelerator writes as Left and Right (previous / next). */
+const ARROWS: Readonly<Record<string, string>> = { Left: 'ArrowLeft', Right: 'ArrowRight' };
 
 /**
  * Whether a key press is a combination of the table.
@@ -143,7 +142,7 @@ function isCombination(press: KeyPress, accelerator: string): boolean {
   if (mark) return press.code ? press.code === mark.code : [key, mark.shifted].includes(press.key);
   // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that letter in the
   // page is never taken as a shortcut.
-  return press.key.toLowerCase() === (key === 'Space' ? ' ' : key.toLowerCase());
+  return press.key.toLowerCase() === (key === 'Space' ? ' ' : (ARROWS[key] ?? key).toLowerCase());
 }
 
 /**
