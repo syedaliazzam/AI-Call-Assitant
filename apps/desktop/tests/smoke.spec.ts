@@ -374,9 +374,9 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
   // previous / next are held during a call too (until 1.6.3 they never were); Escape never is.
   expect(statuses.map((status) => status.accelerator)).toEqual(
     expect.arrayContaining([
-      // ADR-0161: the keys clear of Teams, Meet and Zoom.
+      // ADR-0162: the four groups that moved off text-editing keys.
       'CommandOrControl+Alt+Backspace',
-      'CommandOrControl+Alt+Shift+W',
+      'CommandOrControl+Shift+Backspace',
       'CommandOrControl+Alt+,',
       'CommandOrControl+Alt+.',
     ]),
@@ -392,7 +392,7 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
     app.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), accelerator);
   // A shortcut another app on this machine already holds is reported as not registered.
   const answer = statuses.find((status) => status.action === 'answer')!;
-  expect(await isRegistered("CommandOrControl+'")).toBe(answer.registered);
+  expect(await isRegistered('CommandOrControl+Enter')).toBe(answer.registered);
 
   // What the shell does when a global shortcut is pressed (simulated from the main process).
   await app.evaluate(({ BrowserWindow }) => {
@@ -406,7 +406,7 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
     .toEqual(['answer', 'next']);
 
   await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(false));
-  expect(await isRegistered("CommandOrControl+'")).toBe(false);
+  expect(await isRegistered('CommandOrControl+Enter')).toBe(false);
 });
 
 test('screenshot: the Kite page gets a scaled PNG; another origin has no bridge to ask', async () => {
@@ -940,12 +940,12 @@ test('the six positions: 16 from the work area, the bottom row grows upward, the
   await expect(
     page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('middle' as never)),
   ).rejects.toThrow();
-  // The jump and nudge keys are registered during a call (ADR-0161: Ctrl+Alt+Home and the like; Ctrl+Shift+Arrows,
+  // The jump and nudge keys are registered during a call (ADR-0162: Ctrl+Alt+Home and the like; Ctrl+Shift+Arrows,
   // the jumps from 1.7.0 to 1.7.8, is no longer held).
   const statuses = await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(true));
   const keys = statuses.map((status) => status.accelerator);
   expect(keys).toEqual(
-    expect.arrayContaining(['CommandOrControl+Alt+Home', 'CommandOrControl+Alt+Shift+Home']),
+    expect.arrayContaining(['CommandOrControl+Alt+Home', 'CommandOrControl+Alt+Shift+Left']),
   );
   expect(keys).not.toContain('CommandOrControl+Shift+Left');
   await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(false));

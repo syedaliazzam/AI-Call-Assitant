@@ -1,14 +1,15 @@
 /**
  * File: apps/web/src/features/notices/HotkeysMovedNotice.tsx
- * Purpose: ADR-0161: the one-time notice that the default shortcuts moved (they clashed with Teams, Meet and Zoom),
- *          with each old and new key. Shown once per device, inside the window (never a system notification, ADR-0131),
+ * Purpose: ADR-0162: the one-time notice that four shortcuts changed (they took common text-editing and zoom keys from
+ *          every app), compared with the keys people know, with a link to Settings → Hotkeys. Shown once per device
+ *          (again for those who saw ADR-0161's), inside the window (never a system notification, ADR-0131),
  *          to people who had sessions before the change: in the desktop app once it holds the new keys (an app that
  *          has not updated still holds the earlier ones), in a browser at once. People who start afterwards never
  *          see it.
  * Used by: src/features/home/Launcher.tsx (desktop), src/features/dashboard/Dashboard.tsx (browser)
  * Depends on: @kite/shared (movedHotkeys), src/core/storage/hintPrefs.ts, src/platform, src/ui (Button, shownKeys,
- *             useIsMac)
- * Architecture: docs/decisions/ADR-0161-hotkeys-clear-of-meeting-apps.md
+ *             useIsMac), src/features/sync/dashboardLink.ts
+ * Architecture: docs/decisions/ADR-0162-old-hotkeys-back-four-moved.md
  */
 'use client';
 
@@ -22,6 +23,7 @@ import {
 import { useState, useSyncExternalStore } from 'react';
 import { hintSeen, markHintSeen } from '@/core/storage/hintPrefs';
 import { getPlatform } from '@/platform';
+import { openDashboard } from '@/features/sync/dashboardLink';
 import { Button } from '@/ui/Button';
 import { useHeldHotkeys } from '@/ui/shownKeys';
 import { useIsMac } from '@/ui/useIsMac';
@@ -55,8 +57,12 @@ export function hotkeysNoticeDue(input: {
   if (input.seen) return false;
   if (!input.sessions?.some((session) => session.createdAt < HOTKEYS_MOVED_AT)) return false;
   if (!input.desktop) return true;
-  const answer = input.held?.find((status) => status.action === 'answer');
-  return answer?.accelerator === hotkeyAccelerator('answer', input.mac);
+  // Answer tells it from ADR-0161's keys, previous answer from the ones before.
+  return (['answer', 'prev'] as const).every(
+    (action) =>
+      input.held?.find((status) => status.action === action)?.accelerator ===
+      hotkeyAccelerator(action, input.mac),
+  );
 }
 
 /**
@@ -98,7 +104,7 @@ export function HotkeysMovedNotice({
   // Server render: seen, so it never flashes before the browser has read the device's answer.
   const seen = useSyncExternalStore(
     subscribeNever,
-    () => hintSeen('hotkeys-moved'),
+    () => hintSeen('hotkeys-final'),
     () => true,
   );
   const desktop = useSyncExternalStore(
@@ -116,38 +122,39 @@ export function HotkeysMovedNotice({
     >
       <div className="flex items-start justify-between gap-3">
         <p>
-          <strong className="font-semibold text-ui-heading">Some shortcuts changed.</strong> They
-          clashed with Teams, Google Meet or Zoom. Answer is now{' '}
-          <strong className="font-semibold">
-            {inWords(hotkeyAccelerator('answer', mac), mac)}
-          </strong>{' '}
-          (the key beside Enter).
+          <strong className="font-semibold text-ui-heading">Some shortcuts changed.</strong> These
+          four took common typing and zoom keys from other apps. Every other shortcut is as you know
+          it: Answer is {inWords(hotkeyAccelerator('answer', mac), mac)}.
         </p>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => {
-            markHintSeen('hotkeys-moved');
+            markHintSeen('hotkeys-final');
             setClosed(true);
           }}
         >
           Got it
         </Button>
       </div>
-      <details className="mt-2">
-        <summary className="cursor-pointer text-ui-muted">All the changes</summary>
-        <ul role="list" className="mt-1 max-h-48 overflow-y-auto">
-          {movedHotkeys(mac).map((row) => (
-            <li key={row.id} data-moved-row={row.id} className="py-0.5">
-              {row.label}: {inWords(row.from, mac)} → <strong>{inWords(row.to, mac)}</strong>
-            </li>
-          ))}
-        </ul>
-      </details>
+      <ul role="list" className="mt-2">
+        {movedHotkeys(mac).map((row) => (
+          <li key={row.id} data-moved-row={row.id} className="py-0.5">
+            {row.label}: {inWords(row.from, mac)} → <strong>{inWords(row.to, mac)}</strong>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={() => openDashboard('/settings#hotkeys')}
+        className="mt-2 rounded-control text-ui-text underline underline-offset-2 focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+      >
+        See all shortcuts in Settings
+      </button>
       {!desktop && (
         <p className="mt-2 text-ui-muted">
-          The desktop app uses them from Windows 1.7.9 and Mac 1.8.5. Until it updates it keeps the
-          earlier keys.
+          The desktop app uses them from Windows 1.7.10 and Mac 1.8.6. Until it updates it keeps the
+          keys it came with.
         </p>
       )}
     </section>

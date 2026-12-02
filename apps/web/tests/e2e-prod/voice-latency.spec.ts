@@ -223,7 +223,7 @@ test('voice questions: stop speaking → sent → first word', async () => {
       const wait = trackWall(question.start) - 1_200 - Date.now();
       if (wait > 0) await page.waitForTimeout(wait);
       await page.bringToFront();
-      await page.keyboard.press('Control+Shift+Quote');
+      await page.keyboard.press('Control+Shift+Space');
     }
     // The last question's answer.
     const last = questions.at(-1)!;

@@ -44,6 +44,7 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
       'Screenshots',
       'Click-through',
       'Transcript',
+      'Recording',
     ]);
     for (const [, id] of headings) {
       expect(html).toMatch(new RegExp(`<section aria-labelledby="${id}"[^>]*>`));
@@ -63,10 +64,10 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
 
   it('draws the keys as separate chips that screen readers skip, and says them in words', () => {
     const answer = /<li data-hotkey-row="answer"[\s\S]*?<\/li>/.exec(html)![0];
-    expect(answer).toContain('<span class="sr-only">Control, Quote</span>');
+    expect(answer).toContain('<span class="sr-only">Control, Enter</span>');
     expect([...answer.matchAll(/<kbd data-key-chip="([^"]+)"/g)].map((match) => match[1])).toEqual([
       'Ctrl',
-      '&#x27;',
+      '↵',
     ]);
     expect(answer).toMatch(/<span aria-hidden="true"[^>]*><kbd/);
     const prevNext = /<li data-hotkey-row="prev-next"[\s\S]*?<\/li>/.exec(html)![0];
@@ -74,8 +75,12 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
       '<span class="sr-only">Control, Alt, Comma or Control, Alt, Period</span>',
     );
     expect(prevNext.match(/<kbd /g)).toHaveLength(6);
-    // ADR-0161: no default clashes with Teams, Meet or Zoom, so no row warns.
-    expect(html).not.toContain('data-meeting-clash');
+    // ADR-0162: a default kept on purpose says so plainly; none warns.
+    expect(answer).toContain('data-meeting-clash="kept"');
+    expect(html).not.toContain('data-meeting-clash="warning"');
+    // The four moved ones are marked, with what they were.
+    expect(textOf(prevNext)).toContain('Changed Was Ctrl+← / →');
+    expect(html.match(/data-changed/g)).toHaveLength(4);
   });
 
   it('says the keys work only during a call, and keeps the Mac / Windows switch', () => {

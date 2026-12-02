@@ -194,7 +194,7 @@ test('own voice: solo speech → press → answer', async () => {
       await page.bringToFront();
       const seen = await snapshot();
       const wall = Date.now();
-      await page.keyboard.press(line.key === 'space' ? 'Control+Shift+Quote' : 'Control+Quote');
+      await page.keyboard.press(line.key === 'space' ? 'Control+Shift+Space' : 'Control+Enter');
       atPress.push({ line, wall, seen });
     }
     // The last press's answer.

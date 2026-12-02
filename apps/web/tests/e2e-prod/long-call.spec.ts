@@ -243,7 +243,7 @@ test('long simulated call: transcript gaps, sockets and press decisions', async 
       .sort((a, b) => a.at - b.at)) {
       const wait = trackWall(press.at) - Date.now();
       if (wait > 0) await page.waitForTimeout(wait);
-      await page.keyboard.press(press.key === 'own' ? 'Control+Shift+Quote' : 'Control+Quote');
+      await page.keyboard.press(press.key === 'own' ? 'Control+Shift+Space' : 'Control+Enter');
       pressed.push({ at: Date.now(), key: press.key, why: press.why, line: press.line });
     }
     await page.waitForTimeout(Math.max(0, trackWall(limit) + 5_000 - Date.now()));

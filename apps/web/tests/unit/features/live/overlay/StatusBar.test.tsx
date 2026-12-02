@@ -127,17 +127,17 @@ describe('StatusBar (ADR-0118: the transcript bar)', () => {
   });
 });
 
-describe('StatusBar (ADR-0123: what the Answer key answers now)', () => {
+describe('StatusBar (ADR-0123: what Ctrl+Enter answers now)', () => {
   it('shows a small "Them" hint on a call and "You" on your own, with the sentence for screen readers', () => {
     const them = bar({ ...QUIET, pressTarget: 'them' });
     expect(them).toContain('data-press-hint="them"');
     expect(them).toContain(
-      'aria-label="Ctrl+&#x27; answers the other person&#x27;s newest question"',
+      'aria-label="Ctrl+Enter answers the other person&#x27;s newest question"',
     );
     expect(them).toMatch(/>Them</);
     const you = bar({ ...QUIET, pressTarget: 'you' });
     expect(you).toContain('data-press-hint="you"');
-    expect(you).toContain('aria-label="Ctrl+&#x27; answers what you said last"');
+    expect(you).toContain('aria-label="Ctrl+Enter answers what you said last"');
     expect(you).toMatch(/text-ui-you[^>]*>You</);
     // Never a tooltip window (a title is drawn outside the protected overlay).
     expect(them).not.toContain('title=');
@@ -233,8 +233,8 @@ describe('ControlBar (bar 1)', () => {
       () => undefined,
     );
     expect(html).toContain('aria-label="Chat"');
-    expect(html).toContain('aria-keyshortcuts="Ctrl+Alt+Shift+K"');
-    expect(html).toContain('data-tip="Chat: type a question · Ctrl+Alt+Shift+K"');
+    expect(html).toContain('aria-keyshortcuts="Ctrl+Alt+K"');
+    expect(html).toContain('data-tip="Chat: type a question · Ctrl+Alt+K"');
     // A click gives the keyboard back to the meeting (only a click into the chat bar's box takes it).
     expect(html).toMatch(/<button[^>]*aria-label="Chat"[^>]*data-releases-focus=""/);
     // Before Auto answer, inside the part that gives way (data-fit-step).
@@ -252,7 +252,7 @@ describe('ControlBar (bar 1)', () => {
     expect(off).toContain('aria-label="Click-through"');
     expect(off).toMatch(/aria-checked="false"[^>]*aria-label="Click-through"/);
     expect(off).toContain('Click-through: Off');
-    expect(off).toContain('Ctrl+Alt+Shift+X');
+    expect(off).toContain('Ctrl+Alt+X');
     const on = bar1({ ...QUIET, clickThrough: true }, () => undefined);
     expect(on).toMatch(/aria-checked="true"[^>]*aria-label="Click-through"/);
     expect(on).toContain('Click-through: On');
@@ -267,7 +267,7 @@ describe('ControlBar (bar 1)', () => {
       true,
     );
     expect(html).toContain('data-click-through-hint');
-    expect(html).toContain('Click-through on — press Ctrl+Alt+Shift+X to turn off');
+    expect(html).toContain('Click-through on — press Ctrl+Alt+X to turn off');
     // Text, not a control: nothing on the overlay can be pressed in this mode.
     expect(html).not.toMatch(/<button[^>]*data-click-through-hint/);
     expect(html).not.toContain('aria-label="Click-through"');
@@ -278,7 +278,7 @@ describe('ControlBar (bar 1)', () => {
     expect(html).toContain('aria-label="Overlay menu"');
     // A Mac names its own key.
     expect(bar1(on, () => undefined, undefined, true, true)).toContain(
-      'Click-through on — press ⌘ ⌥ ⇧ X to turn off',
+      'Click-through on — press ⌘ ⌥ X to turn off',
     );
   });
 

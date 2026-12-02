@@ -1,7 +1,7 @@
 {
   "name": "@kite/desktop",
-  "version": "1.8.5",
-  "windowsVersion": "1.7.9",
+  "version": "1.8.6",
+  "windowsVersion": "1.7.10",
   "private": true,
   "description": "Kite desktop shell (Electron): opens the deployed Kite web app in a locked-down window and adds native features via window.kiteDesktop.",
   "author": "Paramount Intelligence",

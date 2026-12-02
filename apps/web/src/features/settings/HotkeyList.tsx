@@ -13,8 +13,8 @@
  *          only", and a shortcut another app holds says whether it still works with Paramount AI in front; ADR-0055
  *          (amended 26 Nov 2026) a warning when another app holds the Click-through key; ADR-0128 the list opens on
  *          this computer's set with a Mac / Windows switch, and Help shows this same list. ADR-0161: a row whose keys
- *          Teams, Meet or Zoom also use says which and for what (meetingClashWarning()): the keys an older desktop app
- *          still holds, or any the user picked (there is no picker in the app yet).
+ *          Teams, Meet or Zoom also use says which and for what (meetingClashWarning()). ADR-0162: the list has every
+ *          hotkey, also in a browser (Rec, Escape), and the four moved ones say "Changed" and what they were.
  * Used by: src/features/settings/Settings.tsx, src/features/help/HelpPage.tsx (the Hotkeys section)
  * Depends on: @kite/shared (hotkeyRows, heldRowKeys, keyCombos, spokenKeys, HOTKEY_GROUPS), src/platform,
  *             src/ui/KeyCap.tsx (KEY_ICONS), src/ui/icons.tsx, lucide-react, src/ui/useIsMac.ts, src/ui/shownKeys.ts,
@@ -46,6 +46,7 @@ import {
   Camera,
   Captions,
   Circle,
+  CircleX,
   Crosshair,
   Eraser,
   Eye,
@@ -77,24 +78,17 @@ export function rowHasConflict(row: HotkeyRow, statuses: readonly HotkeyStatus[]
 }
 
 /**
- * The rows for a desktop app with or without the overlay's six positions, and with or without
- * recording (desktop 1.5.0, ADR-0068).
+ * The rows for a desktop app with or without the overlay's six positions. ADR-0162: every other row always shows
+ * (recording's too: in a browser it says "Desktop app only").
  *
  * @param positions True for a desktop app from 1.3.0, or the browser.
- * @param recording True where meetings can be recorded (a desktop app from 1.5.0).
  * @param mac       True on a Mac (ADR-0110: the Mac's keys).
  * @returns The rows to show.
  * Called from: HotkeyList; tests
  */
-export function hotkeyRowsFor(
-  positions: boolean,
-  recording = false,
-  mac = false,
-): readonly HotkeyRow[] {
+export function hotkeyRowsFor(positions: boolean, mac = false): readonly HotkeyRow[] {
   return hotkeyRows(mac).filter(
-    (row) =>
-      (row.shells === undefined || (row.shells === 'positions') === positions) &&
-      (!row.recording || recording),
+    (row) => row.shells === undefined || (row.shells === 'positions') === positions,
   );
 }
 
@@ -222,8 +216,8 @@ export const MAC_CLASH_NOTE =
  */
 export function callOnlyNote(mac: boolean, desktop: boolean): string {
   const examples = mac
-    ? "⌘ ', ⌘ ⌥ G, ⌘ ⌥ ⌫ and the others"
-    : "Ctrl+', Ctrl+Alt+G, Ctrl+Alt+Backspace and the others";
+    ? '⌘ ↵, ⌘ ⇧ ↵, ⌘ ⌥ ⌫ and the others'
+    : 'Ctrl+Enter, Ctrl+Shift+Enter, Ctrl+Alt+Backspace and the others';
   const askAi = askKiteHeldOutsideCalls(mac)
     ? ' Open Ask AI is the one exception: it works whenever the desktop app runs.'
     : '';
@@ -238,11 +232,11 @@ export function callOnlyNote(mac: boolean, desktop: boolean): string {
  * call's own bars show the keys it holds).
  */
 export const OLD_MAC_APP_NOTE =
-  'Mac desktop app 1.8.4 or earlier keeps its earlier keys (Answer ⌘ ↵; ⌃ in place of ⌘ in 1.8.2 or earlier) until it updates itself. The call’s bars show the keys your app holds.';
+  'Mac desktop app 1.8.5 or earlier keeps the keys it came with (1.8.5: Answer ⌘ and the quote key) until it updates itself. The call’s bars show the keys your app holds.';
 
 /** ADR-0161: the same for Windows. */
 export const OLD_WINDOWS_APP_NOTE =
-  'Windows desktop app 1.7.8 or earlier keeps its earlier keys (Answer Ctrl+Enter) until it updates itself. The call’s bars show the keys your app holds.';
+  'Windows desktop app 1.7.9 or earlier keeps the keys it came with (1.7.9: Answer Ctrl and the quote key) until it updates itself. The call’s bars show the keys your app holds.';
 
 /** ADR-0139: the picture for each kind of row (the overlay button's own icon where it has one). */
 const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => ReactNode>> = {
@@ -260,6 +254,7 @@ const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => React
   nudge: lucide(Crosshair),
   screenshot: lucide(Camera),
   'screenshot-voice': lucide(AudioLines),
+  cancel: lucide(CircleX),
   'click-through': lucide(MousePointerClick),
   transcript: lucide(Captions),
   'clear-transcript': lucide(Eraser),
@@ -378,11 +373,6 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
     () => getPlatform().kind !== 'desktop' || getPlatform().overlayPositions(),
     () => true,
   );
-  const recording = useSyncExternalStore(
-    subscribeNever,
-    () => getPlatform().recording !== null,
-    () => false,
-  );
   const thisMac = useIsMac();
   // ADR-0128: the set shown ("mac" shows ⌘ ⌥ ⇧, "windows" Ctrl Alt Shift), this computer's until picked.
   const mac = picked === null ? thisMac : picked === 'mac';
@@ -394,7 +384,7 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
     () => false,
   );
   const idBase = useId();
-  const rows = hotkeyRowsFor(positions, recording, mac);
+  const rows = hotkeyRowsFor(positions, mac);
   const conflicts = rows.filter((row) => rowHasConflict(row, statuses));
   // ADR-0055 (amended 26 Nov 2026): Click-through's key taken gets a warning of its own.
   const clickThroughClash = conflicts.find(isClickThroughRow);
@@ -416,8 +406,8 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
       {mac !== thisMac && (
         <p className="mb-3 text-[13px] text-ui-muted">
           {mac
-            ? 'These are the keys on a Mac (Mac desktop app 1.8.5 or later, or a browser on a Mac).'
-            : 'These are the keys on Windows (Windows desktop app 1.7.9 or later, or a browser on Windows).'}
+            ? 'These are the keys on a Mac (Mac desktop app 1.8.6 or later, or a browser on a Mac).'
+            : 'These are the keys on Windows (Windows desktop app 1.7.10 or later, or a browser on Windows).'}
         </p>
       )}
       {/* ADR-0139: the browser cannot ask an older Mac app which keys it holds, so this says it. */}
@@ -446,8 +436,11 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                 const keys = rowKeys(row, statuses, mac);
                 const taken = rowHasConflict(row, statuses);
                 // A key only Paramount AI's own window reads (Transcript) takes nothing from the meeting.
+                const isDefault = keys === (row.keysOverride ?? row.accelerator);
                 const clash =
-                  row.scope === 'global' ? meetingClashWarning(keyCombos(keys), mac) : null;
+                  row.scope === 'global'
+                    ? meetingClashWarning(keyCombos(keys), mac, isDefault)
+                    : null;
                 return (
                   <li
                     key={row.id}
@@ -458,13 +451,29 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                       <Icon size={16} />
                     </span>
                     <div className="min-w-0 flex-1 basis-48">
-                      <p className="text-[13px] font-semibold text-ui-text">{row.label}</p>
+                      <p className="text-[13px] font-semibold text-ui-text">
+                        {row.label}
+                        {/* ADR-0162: the four moved ones, while the new keys are the ones shown. */}
+                        {row.changedFrom && isDefault && (
+                          <span data-changed="" className="ml-2 text-[12px] font-normal">
+                            <span className="rounded-full border border-ui-border px-1.5 text-ui-text">
+                              Changed
+                            </span>{' '}
+                            <span className="text-ui-muted">
+                              Was {hotkeyLabel(row.changedFrom, mac)}
+                            </span>
+                          </span>
+                        )}
+                      </p>
                       <p className="text-[12px] text-ui-muted">
                         {row.description}{' '}
                         <span data-hotkey-where="">· {rowWhere(row, desktop)}</span>
                       </p>
                       {clash && (
-                        <p data-meeting-clash="" className="mt-1 text-[12px] text-ui-warning">
+                        <p
+                          data-meeting-clash={isDefault ? 'kept' : 'warning'}
+                          className={`mt-1 text-[12px] ${isDefault ? 'text-ui-muted' : 'text-ui-warning'}`}
+                        >
                           {clash}
                         </p>
                       )}

@@ -12,7 +12,7 @@
  * signed-in pages). ADR-0161: the keys are read from the shared table (hotkeyAccelerator()), punctuation by its place
  * on the keyboard, as the desktop app's global shortcuts are. While the user types in a text box no shortcut is taken,
  * except two that edit nothing and are meant for use from the chat box itself (v1.2.0, spec S14): "Answer your own
- * question", and the screenshot and voice question where its key types no letter (AltGr).
+ * question" (Ctrl+Shift+Space), and the screenshot and voice question (Ctrl+Alt+Enter).
  */
 import { hotkeyAccelerator, type HotkeyAction, type KeycapHotkey } from '@kite/shared';
 
@@ -59,10 +59,8 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** ADR-0161: the punctuation the Mac reads from a key's place while Option is held. */
 const MAC_MARKS: Readonly<Record<string, string>> = {
-  Quote: "'",
   Comma: ',',
   Period: '.',
-  Slash: '/',
   Semicolon: ';',
   BracketLeft: '[',
   BracketRight: ']',
@@ -117,10 +115,8 @@ const PAGE_KEYS = [
 
 /** The place (e.code) of each punctuation key the table uses, and the character Shift types on a US keyboard. */
 const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> = {
-  "'": { code: 'Quote', shifted: '"' },
   ',': { code: 'Comma', shifted: '<' },
   '.': { code: 'Period', shifted: '>' },
-  '/': { code: 'Slash', shifted: '?' },
   ';': { code: 'Semicolon', shifted: ':' },
   '[': { code: 'BracketLeft', shifted: '{' },
   ']': { code: 'BracketRight', shifted: '}' },
@@ -147,7 +143,7 @@ function isCombination(press: KeyPress, accelerator: string): boolean {
   if (mark) return press.code ? press.code === mark.code : [key, mark.shifted].includes(press.key);
   // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that letter in the
   // page is never taken as a shortcut.
-  return press.key.toLowerCase() === key.toLowerCase();
+  return press.key.toLowerCase() === (key === 'Space' ? ' ' : key.toLowerCase());
 }
 
 /**
@@ -164,9 +160,7 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
   const press = mac ? macPress(pressed) : pressed;
   const action = PAGE_KEYS.find((one) => isCombination(press, hotkeyAccelerator(one))) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
-  if (action === 'chat') return action;
-  // With AltGr this key may type a character ("{" on a Spanish keyboard): then it is typing.
-  return action === 'screenshot-send' && press.key === "'" ? action : null;
+  return action === 'chat' || action === 'screenshot-send' ? action : null;
 }
 
 /**

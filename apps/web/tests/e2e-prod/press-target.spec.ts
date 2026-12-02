@@ -87,7 +87,7 @@ test('a press while their sound has no words goes to the other side (ADR-0146)',
       (window as unknown as { __kiteLongStart: () => Promise<number> }).__kiteLongStart(),
     );
     await page.waitForTimeout(Math.max(0, startWall + (TONE.to + 1) * 1_000 - Date.now()));
-    await page.keyboard.press('Control+Quote');
+    await page.keyboard.press('Control+Enter');
     await page.waitForTimeout(4_000);
     await page.getByRole('button', { name: 'End', exact: true }).click();
     await page.waitForTimeout(4_000);
