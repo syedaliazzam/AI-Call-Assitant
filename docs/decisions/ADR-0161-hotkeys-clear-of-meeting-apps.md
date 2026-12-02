@@ -3,7 +3,7 @@
 - **Status:** Accepted (2 Dec 2026, the developer's brief: "Fix 2: Windows shortcut keys clash with Teams / Meet")
 - **Date:** 2026-12-02
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.3 (hotkeys), §5 (Settings) (version 4.84.0)
-- **Supersedes / superseded by:** replaces the keys of ADR-0082, ADR-0095, ADR-0123, ADR-0127 and ADR-0139 (their actions are unchanged). Keeps ADR-0128 (one source), ADR-0139 (a Mac: the same keys with ⌘; none held outside a call) and ADR-0149 (taken keys tried again every 10 s).
+- **Supersedes / superseded by:** **key choices replaced by ADR-0162 (2 Dec 2026)**: most of the old keys are back. Replaced the keys of ADR-0082, ADR-0095, ADR-0123, ADR-0127 and ADR-0139 (their actions are unchanged). Keeps ADR-0128 (one source), ADR-0139 (a Mac: the same keys with ⌘; none held outside a call) and ADR-0149 (taken keys tried again every 10 s).
 
 ## Context
 

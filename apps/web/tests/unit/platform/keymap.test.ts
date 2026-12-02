@@ -1,5 +1,5 @@
 /**
- * Tests for apps/web/src/platform/keymap.ts: the shared table's keys (ADR-0161) map to their actions with
+ * Tests for apps/web/src/platform/keymap.ts: the shared table's keys (ADR-0162) map to their actions with
  * ⌘ on macOS and Ctrl elsewhere; the other platform's modifier, held-down repeats and keys typed in a text box are
  * not shortcuts; listenForHotkeys() calls the handler, prevents the browser's default and stops listening.
  * The overlay's Transcript key, Ctrl+Alt+T (v1.3.0, ADR-0056), only outside text boxes and never for AltGr letters.
@@ -29,81 +29,81 @@ function press(key: string, fields: Partial<KeyPress> = {}): KeyPress {
   };
 }
 
-/** A punctuation key with its place, as a US keyboard sends it. */
-const QUOTE = { code: 'Quote' };
-
-describe('hotkeyFor (ADR-0161)', () => {
+describe('hotkeyFor (ADR-0162)', () => {
   it('maps the Windows defaults (Ctrl)', () => {
     const ctrl = { ctrlKey: true };
+    const ctrlShift = { ctrlKey: true, shiftKey: true };
     const ctrlAlt = { ctrlKey: true, altKey: true };
-    expect(hotkeyFor(press("'", { ...ctrl, ...QUOTE }), false)).toBe('answer');
-    expect(hotkeyFor(press('"', { ...ctrl, ...QUOTE, shiftKey: true }), false)).toBe('chat');
-    expect(hotkeyFor(press("'", { ...ctrlAlt, ...QUOTE }), false)).toBe('screenshot-send');
-    expect(hotkeyFor(press('g', ctrlAlt), false)).toBe('screenshot');
+    expect(hotkeyFor(press('Enter', ctrl), false)).toBe('answer');
+    expect(hotkeyFor(press('Enter', ctrlShift), false)).toBe('screenshot');
+    expect(hotkeyFor(press(' ', ctrlShift), false)).toBe('chat');
+    expect(hotkeyFor(press('Enter', ctrlAlt), false)).toBe('screenshot-send');
+    expect(hotkeyFor(press('Backspace', ctrlShift), false)).toBe('clear-transcript');
+    expect(hotkeyFor(press('k', ctrlAlt), false)).toBe('ask-kite');
+    expect(hotkeyFor(press('S', ctrlAlt), false)).toBe('script-bar');
+    // The four moved groups.
     expect(hotkeyFor(press('Backspace', ctrlAlt), false)).toBe('clear');
-    expect(hotkeyFor(press('W', { ...ctrlAlt, shiftKey: true }), false)).toBe('clear-transcript');
     expect(hotkeyFor(press(',', { ...ctrlAlt, code: 'Comma' }), false)).toBe('prev');
     expect(hotkeyFor(press('.', { ...ctrlAlt, code: 'Period' }), false)).toBe('next');
     expect(hotkeyFor(press(']', { ...ctrlAlt, code: 'BracketRight' }), false)).toBe('zoom-in');
     expect(hotkeyFor(press('[', { ...ctrlAlt, code: 'BracketLeft' }), false)).toBe('zoom-out');
     expect(hotkeyFor(press(';', { ...ctrlAlt, code: 'Semicolon' }), false)).toBe('zoom-reset');
-    expect(hotkeyFor(press('S', { ...ctrlAlt, shiftKey: true }), false)).toBe('script-bar');
-    expect(hotkeyFor(press('K', { ...ctrlAlt, shiftKey: true }), false)).toBe('ask-kite');
   });
 
-  it('leaves every earlier key to the page, the browser and the meeting', () => {
-    const ctrl = { ctrlKey: true };
-    for (const key of ['Enter', 'Backspace', 'ArrowLeft', 'ArrowRight', '=', '-', '0', ' ']) {
-      expect(hotkeyFor(press(key, ctrl), false), key).toBeNull();
-      expect(hotkeyFor(press(key, { ...ctrl, shiftKey: true }), false), key).toBeNull();
+  it('leaves the text-editing and zoom keys to the page, the browser and the meeting', () => {
+    for (const key of ['Backspace', 'ArrowLeft', 'ArrowRight', '=', '-', '0']) {
+      expect(hotkeyFor(press(key, { ctrlKey: true }), false), key).toBeNull();
+      expect(hotkeyFor(press(key, { metaKey: true }), true), key).toBeNull();
     }
-    for (const key of ['k', 's', 'Enter']) {
-      expect(hotkeyFor(press(key, { ...ctrl, altKey: true }), false), key).toBeNull();
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      expect(hotkeyFor(press(key, { ctrlKey: true, shiftKey: true }), false), key).toBeNull();
     }
+  });
+
+  it('no longer reads ADR-0161’s keys', () => {
+    expect(hotkeyFor(press("'", { ctrlKey: true, code: 'Quote' }), false)).toBeNull();
+    expect(hotkeyFor(press('g', { ctrlKey: true, altKey: true }), false)).toBeNull();
+    const shift = { ctrlKey: true, altKey: true, shiftKey: true };
+    expect(hotkeyFor(press('K', shift), false)).toBeNull();
+    expect(hotkeyFor(press('W', shift), false)).toBeNull();
   });
 
   it('maps the same keys with Command (⌘) on a Mac, by the key’s place when Option changes it', () => {
     const cmd = { metaKey: true };
     const cmdOpt = { metaKey: true, altKey: true };
-    expect(hotkeyFor(press("'", { ...cmd, ...QUOTE }), true)).toBe('answer');
-    expect(hotkeyFor(press('"', { ...cmd, ...QUOTE, shiftKey: true }), true)).toBe('chat');
-    expect(hotkeyFor(press('æ', { ...cmdOpt, ...QUOTE }), true)).toBe('screenshot-send');
-    expect(hotkeyFor(press('©', { ...cmdOpt, code: 'KeyG' }), true)).toBe('screenshot');
+    expect(hotkeyFor(press('Enter', cmd), true)).toBe('answer');
+    expect(hotkeyFor(press(' ', { ...cmd, shiftKey: true }), true)).toBe('chat');
+    expect(hotkeyFor(press('Enter', { ...cmdOpt, code: 'Enter' }), true)).toBe('screenshot-send');
+    expect(hotkeyFor(press('˚', { ...cmdOpt, code: 'KeyK' }), true)).toBe('ask-kite');
+    expect(hotkeyFor(press('ß', { ...cmdOpt, code: 'KeyS' }), true)).toBe('script-bar');
     expect(hotkeyFor(press('≤', { ...cmdOpt, code: 'Comma' }), true)).toBe('prev');
     expect(hotkeyFor(press('≥', { ...cmdOpt, code: 'Period' }), true)).toBe('next');
+    expect(hotkeyFor(press('‘', { ...cmdOpt, code: 'BracketRight' }), true)).toBe('zoom-in');
     expect(hotkeyFor(press('Backspace', { ...cmdOpt, code: 'Backspace' }), true)).toBe('clear');
-    const shift = { ...cmdOpt, shiftKey: true };
-    expect(hotkeyFor(press('', { ...shift, code: 'KeyK' }), true)).toBe('ask-kite');
-    expect(hotkeyFor(press('Í', { ...shift, code: 'KeyS' }), true)).toBe('script-bar');
     // ⌃ (Mac 1.8.1 and 1.8.2) is no shortcut, with or without ⌘.
-    expect(hotkeyFor(press("'", { ctrlKey: true, ...QUOTE }), true)).toBeNull();
-    expect(hotkeyFor(press("'", { ...cmd, ctrlKey: true, ...QUOTE }), true)).toBeNull();
+    expect(hotkeyFor(press('Enter', { ctrlKey: true }), true)).toBeNull();
+    expect(hotkeyFor(press('Enter', { ...cmd, ctrlKey: true }), true)).toBeNull();
   });
 
   it('ignores other keys, repeats, both modifiers, AltGr letters and typing in a text box', () => {
     expect(hotkeyFor(press('a', { ctrlKey: true }), false)).toBeNull();
-    expect(hotkeyFor(press("'", QUOTE), false)).toBeNull();
-    expect(hotkeyFor(press("'", { ctrlKey: true, repeat: true, ...QUOTE }), false)).toBeNull();
-    expect(hotkeyFor(press("'", { ctrlKey: true, metaKey: true, ...QUOTE }), false)).toBeNull();
-    // A Polish layout: Ctrl+Alt is AltGr and types "Ś"; that is typing, not the shortcut.
-    expect(
-      hotkeyFor(press('Ś', { ctrlKey: true, altKey: true, shiftKey: true }), false),
-    ).toBeNull();
+    expect(hotkeyFor(press('Enter'), false)).toBeNull();
+    expect(hotkeyFor(press('Enter', { ctrlKey: true, repeat: true }), false)).toBeNull();
+    expect(hotkeyFor(press('Enter', { ctrlKey: true, metaKey: true }), false)).toBeNull();
+    // A Polish layout: Ctrl+Alt is AltGr and types "ś"; that is typing, not the shortcut.
+    expect(hotkeyFor(press('ś', { ctrlKey: true, altKey: true }), false)).toBeNull();
     const input = { tagName: 'INPUT' } as unknown as EventTarget;
     expect(
       hotkeyFor(press('Backspace', { ctrlKey: true, altKey: true, target: input }), false),
     ).toBeNull();
     const editable = { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget;
-    expect(hotkeyFor(press("'", { ctrlKey: true, target: editable, ...QUOTE }), false)).toBeNull();
+    expect(hotkeyFor(press('Enter', { ctrlKey: true, target: editable }), false)).toBeNull();
     const button = { tagName: 'BUTTON' } as unknown as EventTarget;
-    expect(hotkeyFor(press("'", { ctrlKey: true, target: button, ...QUOTE }), false)).toBe(
-      'answer',
-    );
+    expect(hotkeyFor(press('Enter', { ctrlKey: true, target: button }), false)).toBe('answer');
   });
 
   it('reads punctuation by its character where the place is unknown', () => {
-    expect(hotkeyFor(press("'", { ctrlKey: true }), false)).toBe('answer');
-    expect(hotkeyFor(press('"', { ctrlKey: true, shiftKey: true }), false)).toBe('chat');
+    expect(hotkeyFor(press(',', { ctrlKey: true, altKey: true }), false)).toBe('prev');
   });
 });
 
@@ -111,23 +111,19 @@ describe('hotkeyFor in the chat bar (spec S14)', () => {
   /** A press in a text box. */
   const input = { tagName: 'INPUT' } as unknown as EventTarget;
 
-  it('the screenshot and voice question works in the box, unless its key types a character (AltGr)', () => {
-    const keys = { ctrlKey: true, altKey: true, target: input, ...QUOTE };
-    expect(hotkeyFor(press("'", keys), false)).toBe('screenshot-send');
-    // A Spanish keyboard: AltGr and this key type "{".
-    expect(hotkeyFor(press('{', keys), false)).toBeNull();
-    expect(hotkeyFor(press('æ', { ...keys, ctrlKey: false, metaKey: true }), true)).toBe(
-      'screenshot-send',
-    );
+  it('the screenshot and voice question works in the box or anywhere else', () => {
+    const keys = { ctrlKey: true, altKey: true };
+    expect(hotkeyFor(press('Enter', keys), false)).toBe('screenshot-send');
+    expect(hotkeyFor(press('Enter', { ...keys, target: input }), false)).toBe('screenshot-send');
+    expect(hotkeyFor(press('Enter', { ...keys, shiftKey: true }), false)).toBeNull();
   });
 
   it('"Answer your own question" works from the box; no other key does', () => {
-    const chat = { ctrlKey: true, shiftKey: true, target: input, ...QUOTE };
-    expect(hotkeyFor(press('"', chat), false)).toBe('chat');
-    expect(hotkeyFor(press("'", { ctrlKey: true, target: input, ...QUOTE }), false)).toBeNull();
+    const chat = { ctrlKey: true, shiftKey: true, target: input };
+    expect(hotkeyFor(press(' ', chat), false)).toBe('chat');
+    expect(hotkeyFor(press('Enter', { ctrlKey: true, target: input }), false)).toBeNull();
     const alt = { ctrlKey: true, altKey: true, target: input };
-    expect(hotkeyFor(press('g', alt), false)).toBeNull();
-    expect(hotkeyFor(press('K', { ...alt, shiftKey: true }), false)).toBeNull();
+    expect(hotkeyFor(press('k', alt), false)).toBeNull();
     expect(hotkeyFor(press(',', { ...alt, code: 'Comma' }), false)).toBeNull();
   });
 });
@@ -148,7 +144,7 @@ describe('listenForHotkeys', () => {
       const { target: _target, ...fields } = press(key, { ctrlKey: ctrl });
       return Object.assign(new Event('keydown', { cancelable: true }), fields);
     };
-    const event = keydown("'", true);
+    const event = keydown('Enter', true);
     target.dispatchEvent(event);
     expect(handler).toHaveBeenCalledWith('answer');
     expect(event.defaultPrevented).toBe(true);
@@ -156,7 +152,7 @@ describe('listenForHotkeys', () => {
     target.dispatchEvent(other);
     expect(other.defaultPrevented).toBe(false);
     stop();
-    target.dispatchEvent(keydown("'", true));
+    target.dispatchEvent(keydown('Enter', true));
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });

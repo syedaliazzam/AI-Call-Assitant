@@ -223,6 +223,7 @@ test('1. keys: Settings opens on Windows, grouped; the switch shows the Mac’s 
     'Screenshots',
     'Click-through',
     'Transcript',
+    'Recording',
   ]);
   await expect(list.getByRole('region', { name: 'Answers' }).getByRole('listitem')).toHaveCount(4);
   await expect(list.locator('[data-call-only-note]')).toContainText(
@@ -230,20 +231,20 @@ test('1. keys: Settings opens on Windows, grouped; the switch shows the Mac’s 
   );
   const answerRow = list.locator('[data-hotkey-row="answer"]');
   await expect(answerRow).toContainText('On a call, their newest question; on your own, your own.');
-  await expect(answerRow.locator('kbd[data-key-chip]')).toHaveText(['Ctrl', "'"]);
-  await expect(answerRow.locator('.sr-only')).toHaveText('Control, Quote');
+  await expect(answerRow.locator('kbd[data-key-chip]')).toHaveText(['Ctrl', '']);
+  await expect(answerRow.locator('.sr-only')).toHaveText('Control, Enter');
   await shot(pageA, 'hotkeys-windows');
   await keySet.getByRole('radio', { name: 'Mac' }).click();
   await expect(answerRow.locator('kbd[data-key-chip="⌘"]')).toHaveCount(1);
   await expect(answerRow.locator('kbd[data-key-chip="⌃"]')).toHaveCount(0);
-  await expect(answerRow.locator('.sr-only')).toHaveText('Command, Quote');
+  await expect(answerRow.locator('.sr-only')).toHaveText('Command, Enter');
   await expect(list.locator('[data-hotkey-row="prev-next"] .sr-only')).toHaveText(
     'Command, Option, Comma or Command, Option, Period',
   );
   await expect(pageA.getByText('These are the keys on a Mac')).toBeVisible();
-  await expect(list.locator('[data-old-app-note]')).toContainText('1.8.4 or earlier keeps');
-  // ADR-0161: no default clashes with Teams, Meet or Zoom.
-  await expect(list.locator('[data-meeting-clash]')).toHaveCount(0);
+  await expect(list.locator('[data-old-app-note]')).toContainText('1.8.5 or earlier keeps');
+  // ADR-0162: the four changed ones are marked.
+  await expect(list.locator('[data-changed]')).toHaveCount(4);
   await shot(pageA, 'hotkeys-mac');
   report('keys: Settings grouped, Windows → Mac switch (⌘)', true);
 

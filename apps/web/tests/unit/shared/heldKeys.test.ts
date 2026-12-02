@@ -6,9 +6,10 @@
  * (ADR-0110 as of 19 Nov 2026: ⌘ for Answer, ⌃⌥ for Clear, previous / next and zoom, ⌃⌘ arrows for the jumps),
  * Windows 1.7.4 (Ctrl+Alt+H for show or hide), Windows 1.6.5 (Ctrl+Alt+Arrows for the jumps), Mac 1.8.1 / 1.8.2
  * (ADR-0110 amended 27 Nov 2026: the Windows keys with Control, ⌃), Mac 1.8.3 / 1.8.4 and Windows 1.7.5 to 1.7.8 (the
- * keys before ADR-0161), and today's Mac 1.8.5 and Windows 1.7.9 (the table itself).
+ * keys before ADR-0161), Windows 1.7.9 (ADR-0161), and today's Mac 1.8.6 and Windows 1.7.10 (the table itself).
  */
 import {
+  HOTKEYS_0161,
   HOTKEYS_BEFORE_0161,
   hotkeyAccelerator,
   GLOBAL_HOTKEYS,
@@ -113,9 +114,13 @@ const MAC_183 = report(
   'Command+Alt+T',
 );
 
-/** Mac 1.8.5 and Windows 1.7.9 (ADR-0161): the table itself. */
-const MAC_185 = report(globalHotkeys(true), hotkeyAccelerator('ask-kite', true), 'Command+Alt+T');
-const WINDOWS_179 = report(
+/** Windows 1.7.9 (ADR-0161's keys). */
+const { 'ask-kite': ASK_0161, ...CALL_0161 } = HOTKEYS_0161;
+const WINDOWS_0161 = report(CALL_0161, ASK_0161, 'CommandOrControl+Alt+T');
+
+/** Mac 1.8.6 and Windows 1.7.10 (ADR-0162): the table itself. */
+const MAC_186 = report(globalHotkeys(true), hotkeyAccelerator('ask-kite', true), 'Command+Alt+T');
+const WINDOWS_1710 = report(
   globalHotkeys(false),
   hotkeyAccelerator('ask-kite'),
   'CommandOrControl+Alt+T',
@@ -138,9 +143,9 @@ function rowWords(mac: boolean, action: string, statuses: HotkeyStatus[] | null)
 
 describe('heldAccelerator (ADR-0128)', () => {
   it('gives the table’s keys with no report: a browser, or before the app answers', () => {
-    expect(heldAccelerator('answer', false, null)).toBe("CommandOrControl+'");
-    expect(heldAccelerator('answer', true, null)).toBe("Command+'");
-    expect(hotkeyLabel(heldAccelerator('ask-kite', true, null), true)).toBe('⌘ ⌥ ⇧ K');
+    expect(heldAccelerator('answer', false, null)).toBe('CommandOrControl+Enter');
+    expect(heldAccelerator('answer', true, null)).toBe('Command+Enter');
+    expect(hotkeyLabel(heldAccelerator('ask-kite', true, null), true)).toBe('⌘ ⌥ K');
   });
 
   it('gives the keys a Mac 1.8.0 app holds until it updates', () => {
@@ -170,8 +175,8 @@ describe('heldAccelerator (ADR-0128)', () => {
 
   it('agrees with the table for today’s apps on both computers', () => {
     for (const action of GLOBAL_HOTKEYS) {
-      expect(heldAccelerator(action, true, MAC_185)).toBe(globalHotkeys(true)[action]);
-      expect(heldAccelerator(action, false, WINDOWS_179)).toBe(globalHotkeys(false)[action]);
+      expect(heldAccelerator(action, true, MAC_186)).toBe(globalHotkeys(true)[action]);
+      expect(heldAccelerator(action, false, WINDOWS_1710)).toBe(globalHotkeys(false)[action]);
     }
   });
 });
@@ -191,6 +196,14 @@ describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
     expect(rowWords(false, 'overlay-up', WINDOWS_175)).toBe('Ctrl+Alt+Shift+Arrows');
     expect(rowWords(true, 'prev', MAC_183)).toBe('⌘ ← / →');
     expect(rowWords(true, 'ask-kite', MAC_183)).toBe('⌘ ⌥ K');
+  });
+
+  it('ADR-0162: shows a Windows 1.7.9 app’s keys until it updates', () => {
+    expect(rowWords(false, 'answer', WINDOWS_0161)).toBe("Ctrl+'");
+    expect(rowWords(false, 'overlay-up', WINDOWS_0161)).toBe(
+      'Ctrl+Alt+Shift+Home / End / PgUp / PgDn',
+    );
+    expect(rowWords(false, 'prev', WINDOWS_0161)).toBe('Ctrl+Alt+, / .');
   });
 
   it('shows only the keys an app reports: one from before the other zoom keys', () => {
@@ -228,7 +241,7 @@ describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
   it('shows every row as the table has it for today’s apps', () => {
     for (const mac of [true, false]) {
       for (const row of hotkeyRows(mac)) {
-        const statuses = mac ? MAC_185 : WINDOWS_179;
+        const statuses = mac ? MAC_186 : WINDOWS_1710;
         expect(heldRowKeys(row, statuses, mac)).toBe(row.keysOverride ?? row.accelerator);
       }
     }

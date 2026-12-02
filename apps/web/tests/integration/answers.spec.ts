@@ -203,7 +203,7 @@ test.afterAll(async () => {
 test('the Answer hotkey streams the answer line before the bullets', async () => {
   // Focus the page body (not a text box), then the §7.3 Windows/Linux shortcut.
   await page.locator('body').click();
-  await page.keyboard.press('Control+Quote');
+  await page.keyboard.press('Control+Enter');
   await expect(page.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
   // The bullets have not arrived yet: the server waits before sending them.
   await expect(page.getByRole('list', { name: 'Answer details' })).toHaveCount(0);
@@ -223,7 +223,7 @@ test('the Answer hotkey streams the answer line before the bullets', async () =>
 });
 
 test('ADR-0055 (amended 26 Nov 2026): the call window turns Click-through off, and the call ending does too', async () => {
-  // The overlay's W (or Ctrl+Alt+Shift+X) turns it on: the command the overlay sends over the session's channel.
+  // The overlay's W (or Ctrl+Alt+X) turns it on: the command the overlay sends over the session's channel.
   const states = await page.evaluateHandle(() => {
     const seen: { clickThrough?: boolean; ended?: boolean }[] = [];
     const channel = new BroadcastChannel('kite-live-harness-session');
@@ -257,7 +257,7 @@ test('ADR-0055 (amended 26 Nov 2026): the call window turns Click-through off, a
 
   await turnOn();
   await expect(notice).toContainText(
-    'Click-through is on: every click on the overlay goes to the app behind it. Press Ctrl+Alt+Shift+X, or turn it off here.',
+    'Click-through is on: every click on the overlay goes to the app behind it. Press Ctrl+Alt+X, or turn it off here.',
   );
   await expect.poll(lastClickThrough).toBe(true);
   // Safety net (b): the button in this window turns it off; the overlay hears it.
@@ -423,7 +423,7 @@ test('the compact view shows the live answer; its Answer and Clear answers keys 
   await expect(bar.getByRole('button', { name: 'Chat', exact: true })).toBeVisible();
   await expect(compact.getByLabel('Type a question')).toHaveCount(0);
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
-  await compact.keyboard.press('Control+Quote');
+  await compact.keyboard.press('Control+Enter');
   await expect(compact.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
   // The live page answered it (the same answer shows there).
   await expect(page.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
@@ -445,7 +445,7 @@ test('the compact view shows the live answer; its Answer and Clear answers keys 
   // New speech, then Answer from the overlay's keyboard: the answer comes back after the clear.
   await page.evaluate(() => window.kiteAnswerHarness.addThem('HOW LONG DOES THE ROLLOUT TAKE'));
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
-  await compact.keyboard.press('Control+Quote');
+  await compact.keyboard.press('Control+Enter');
   await expect
     .poll(() => received.at(-1)?.session?.style)
     .toMatchObject({ tone: 'technical', format: 'bullets' });
@@ -574,7 +574,7 @@ test('an answer survives the parent re-rendering with a fresh session object (v1
   const rerendering = await context.newPage();
   await rerendering.goto(`${origin}/?rerender`);
   await rerendering.locator('body').click();
-  await rerendering.keyboard.press('Control+Quote');
+  await rerendering.keyboard.press('Control+Enter');
   await expect(rerendering.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
   await expect(
     rerendering.getByRole('list', { name: 'Answer details' }).getByRole('listitem'),
@@ -601,7 +601,7 @@ test('ADR-0094: the overlay switches the model mid-call; the streaming answer fi
   // An answer starts on Fast; while it streams (its bullets come 1.5 s later), Smart is picked on the chip.
   await page.evaluate(() => window.kiteAnswerHarness.addThem('WHAT ABOUT THE ONBOARDING FEE'));
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
-  await compact.keyboard.press('Control+Quote');
+  await compact.keyboard.press('Control+Enter');
   await expect(compact.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
   expect(received.at(-1)).toMatchObject({ mode: 'answer', model: 'fast' });
   const warmsBefore = received.filter((body) => body.mode === 'warm').length;
@@ -636,7 +636,7 @@ test('ADR-0094: the overlay switches the model mid-call; the streaming answer fi
   // The next answer uses Smart, and is saved as Smart.
   await page.evaluate(() => window.kiteAnswerHarness.addThem('AND HOW LONG IS THE CONTRACT'));
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
-  await compact.keyboard.press('Control+Quote');
+  await compact.keyboard.press('Control+Enter');
   await expect.poll(() => received.at(-1)).toMatchObject({ mode: 'answer', model: 'smart' });
   await expect.poll(savedSince, { timeout: 10_000 }).toEqual(['fast', 'smart']);
 

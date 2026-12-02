@@ -1,13 +1,15 @@
 /**
  * Tests for packages/shared/src/meetingKeys.ts and the hotkey migration in packages/shared/src/hotkeys.ts (ADR-0161):
  * a key Teams, Meet or Zoom also uses is named with what it does there, whatever the order of its modifiers, on the
- * right computer; a key none of them uses gives no warning; every earlier default that clashed is known to clash; a
- * key still on an earlier default moves to the new one and a key the user chose is kept; the notice lists what moved.
+ * right computer; a key none of them uses gives no warning; a default kept on purpose gets a plain note. ADR-0162: a key
+ * on an earlier default (from before ADR-0161, or ADR-0161's) moves to today's and a key the user chose is kept; the
+ * notice lists the four changes against the keys people know.
  */
 import {
   globalHotkeys,
   groupKeys,
   hotkeyAccelerator,
+  HOTKEYS_0161,
   HOTKEYS_BEFORE_0161,
   keyClashes,
   macKeys,
@@ -48,6 +50,12 @@ describe('the clash warning (ADR-0161)', () => {
     expect(meetingClashWarning([], true)).toBeNull();
   });
 
+  it('a default kept on purpose gets a plain note (ADR-0162)', () => {
+    expect(meetingClashWarning(['CommandOrControl+Enter'], false, true)).toBe(
+      'Also used by Microsoft Teams (send the message (expanded box) or the meeting invitation). During a call the key goes to Paramount AI instead.',
+    );
+  });
+
   it('knows the earlier defaults’ clashes (the reason they moved)', () => {
     for (const action of [
       'answer',
@@ -66,18 +74,22 @@ describe('the clash warning (ADR-0161)', () => {
   });
 });
 
-describe('the hotkey migration (ADR-0161)', () => {
+describe('the hotkey migration (ADR-0162)', () => {
   const actions = Object.keys(HOTKEYS_BEFORE_0161) as MovableHotkey[];
 
-  it('moves every key still on its earlier default to today’s default, on both computers', () => {
+  it('moves every key on ADR-0161’s default, or the one before it, to the final one, on both computers', () => {
     for (const mac of [false, true]) {
       for (const action of actions) {
-        const before = HOTKEYS_BEFORE_0161[action];
-        expect(migrateHotkey(action, mac ? macKeys(before) : before, mac), action).toBe(
-          action === 'ask-kite' ? hotkeyAccelerator(action, mac) : globalHotkeys(mac)[action],
-        );
+        const final =
+          action === 'ask-kite' ? hotkeyAccelerator(action, mac) : globalHotkeys(mac)[action];
+        for (const had of [HOTKEYS_0161[action], HOTKEYS_BEFORE_0161[action]]) {
+          expect(migrateHotkey(action, mac ? macKeys(had) : had, mac), action).toBe(final);
+        }
       }
     }
+    // Answer is back where people know it.
+    expect(migrateHotkey('answer', "CommandOrControl+'", false)).toBe('CommandOrControl+Enter');
+    expect(migrateHotkey('answer', "Command+'", true)).toBe('Command+Enter');
   });
 
   it('keeps a key the user chose, also one that is another shortcut’s earlier default', () => {
@@ -92,31 +104,26 @@ describe('the hotkey migration (ADR-0161)', () => {
     expect(migrateHotkey('record', moved, false)).toBe(moved);
   });
 
-  it('lists each changed row once for the notice, with its old and new keys', () => {
-    const rows = movedHotkeys(false);
-    expect(rows.find((row) => row.id === 'answer')).toEqual({
-      id: 'answer',
-      label: 'Answer',
-      from: 'CommandOrControl+Enter',
-      to: "CommandOrControl+'",
+  it('lists only the four changes for the notice, against the keys people know', () => {
+    expect(movedHotkeys(false).map((row) => [row.id, row.from, row.to])).toEqual([
+      ['prev-next', 'CommandOrControl+Left / Right', 'CommandOrControl+Alt+, / .'],
+      ['clear', 'CommandOrControl+Backspace', 'CommandOrControl+Alt+Backspace'],
+      ['zoom', 'CommandOrControl+= / - / 0', 'CommandOrControl+Alt+] / [ / ;'],
+      [
+        'move',
+        'CommandOrControl+Shift+Arrows',
+        'CommandOrControl+Alt+Home / End / PageUp / PageDown',
+      ],
+    ]);
+    expect(movedHotkeys(true).find((row) => row.id === 'clear')).toMatchObject({
+      from: 'Command+Backspace',
+      to: 'Command+Alt+Backspace',
     });
-    expect(rows.find((row) => row.id === 'prev-next')).toMatchObject({
-      from: 'CommandOrControl+Left / Right',
-      to: 'CommandOrControl+Alt+, / .',
-    });
-    expect(rows.find((row) => row.id === 'move')).toMatchObject({
-      from: 'CommandOrControl+Shift+Arrows',
-      to: 'CommandOrControl+Alt+Home / End / PageUp / PageDown',
-    });
-    // Transcript did not move.
-    expect(rows.some((row) => row.id === 'transcript')).toBe(false);
-    expect(movedHotkeys(true).find((row) => row.id === 'answer')?.from).toBe('Command+Enter');
   });
 
   it('leaves out a row whose keys the user chose', () => {
-    const rows = movedHotkeys(false, { answer: 'CommandOrControl+Alt+J' });
-    expect(rows.some((row) => row.id === 'answer')).toBe(false);
-    expect(rows.some((row) => row.id === 'screenshot')).toBe(true);
+    const rows = movedHotkeys(false, { clear: 'CommandOrControl+Alt+J' });
+    expect(rows.map((row) => row.id)).toEqual(['prev-next', 'zoom', 'move']);
   });
 
   it('writes a group by its shared modifiers, and in full when they differ', () => {

@@ -50,14 +50,14 @@ function ctrl(key: string, fields: Partial<KeyPress> = {}): KeyPress {
 }
 
 describe('the call keys (ADR-0082)', () => {
-  it('clear the answers, clear the transcript, zoom, and ask by voice (ADR-0161 keys)', () => {
+  it('clear the answers, clear the transcript, zoom, and ask by voice (ADR-0162 keys)', () => {
     expect(hotkeyFor(ctrl('Backspace', { altKey: true }), false)).toBe('clear');
-    expect(hotkeyFor(ctrl('W', { altKey: true, shiftKey: true }), false)).toBe('clear-transcript');
+    expect(hotkeyFor(ctrl('Backspace', { shiftKey: true }), false)).toBe('clear-transcript');
     expect(hotkeyFor(ctrl(']', { altKey: true }), false)).toBe('zoom-in');
     expect(hotkeyFor(ctrl('[', { altKey: true }), false)).toBe('zoom-out');
     expect(hotkeyFor(ctrl(';', { altKey: true }), false)).toBe('zoom-reset');
-    expect(hotkeyFor(ctrl("'", { shiftKey: true }), false)).toBe('chat');
-    expect(hotkeyFor(ctrl("'", { altKey: true }), false)).toBe('screenshot-send');
+    expect(hotkeyFor(ctrl(' ', { shiftKey: true }), false)).toBe('chat');
+    expect(hotkeyFor(ctrl('Enter', { altKey: true }), false)).toBe('screenshot-send');
     const box = { tagName: 'INPUT' } as unknown as EventTarget;
     expect(hotkeyFor(ctrl(']', { altKey: true, target: box }), false)).toBeNull();
   });

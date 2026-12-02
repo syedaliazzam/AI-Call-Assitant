@@ -3,7 +3,7 @@
  * Purpose: ADR-0161: the shortcuts of Microsoft Teams, Google Meet and Zoom, and the common Windows, macOS and browser
  *          ones, as published (read 2 Dec 2026), and which of them a key combination clashes with. The desktop app
  *          holds its keys from every app during a call, so a clash takes the key from the meeting. Settings → Hotkeys
- *          warns with it, and the tests check that no default key clashes.
+ *          says so with it; ADR-0162 keeps some clashing defaults on purpose (a test pins which).
  *          Read: Microsoft's "Keyboard shortcuts for Microsoft Teams" (Windows and Mac), Google's Meet shortcuts and
  *          screen-reader pages, Zoom's "Hot keys and keyboard shortcuts" (KB0067050), Microsoft's Windows list,
  *          Apple's "Mac keyboard shortcuts" and Chrome's list. Not readable: Meet's and Teams' in-app lists, so a
@@ -11,7 +11,7 @@
  *          Mac) or Alt that a Paramount AI key could be are listed.
  * Used by: apps/web/src/features/settings/HotkeyList.tsx; apps/web/tests/unit/shared/meetingKeys.test.ts
  * Depends on: nothing (constants only)
- * Architecture: docs/decisions/ADR-0161-hotkeys-clear-of-meeting-apps.md
+ * Architecture: docs/decisions/ADR-0162-old-hotkeys-back-four-moved.md (ADR-0161: the lists)
  */
 
 /** Whose shortcut it is. */
@@ -427,15 +427,20 @@ export function keyClashes(accelerator: string, mac: boolean): KeyClash[] {
 }
 
 /**
- * The warning for keys that Teams, Meet or Zoom also use (Settings → Hotkeys): for the keys shown, whether they are
- * the defaults, an older app's, or ones a user picked.
+ * What Settings → Hotkeys says under keys that Teams, Meet or Zoom also use: a warning for keys that are not the
+ * defaults (an older app's, or ones a user picked), a plain note for a default kept on purpose (ADR-0162).
  *
  * @param accelerators The row's key combinations.
  * @param mac          True on macOS.
- * @returns The warning, or null when no meeting app uses any of them.
+ * @param isDefault    True when they are today's defaults.
+ * @returns The words, or null when no meeting app uses any of them.
  * Called from: HotkeyList.tsx; tests
  */
-export function meetingClashWarning(accelerators: readonly string[], mac: boolean): string | null {
+export function meetingClashWarning(
+  accelerators: readonly string[],
+  mac: boolean,
+  isDefault = false,
+): string | null {
   const uses = new Map<KeyOwner, string[]>();
   for (const accelerator of accelerators) {
     for (const { owner, use } of keyClashes(accelerator, mac)) {
@@ -446,5 +451,5 @@ export function meetingClashWarning(accelerators: readonly string[], mac: boolea
   }
   if (uses.size === 0) return null;
   const words = [...uses].map(([owner, list]) => `${owner} (${list.join('; ')})`).join(', ');
-  return `Clashes with ${words}. During a call the key goes to Paramount AI instead.`;
+  return `${isDefault ? 'Also used by' : 'Clashes with'} ${words}. During a call the key goes to Paramount AI instead.`;
 }

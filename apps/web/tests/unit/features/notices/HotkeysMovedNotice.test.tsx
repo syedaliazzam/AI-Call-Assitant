@@ -1,11 +1,17 @@
 /**
- * Tests for apps/web/src/features/notices/HotkeysMovedNotice.tsx (ADR-0161): the notice shows once, to people with a
+ * Tests for apps/web/src/features/notices/HotkeysMovedNotice.tsx (ADR-0162): the notice shows once (again for those who saw ADR-0161's), to people with a
  * session from before the keys moved: in the desktop app only once it holds the new keys, in a browser at once; new
- * people never see it. It names the new Answer key, lists the changes, and is marked as seen by Got it.
+ * people never see it. It lists only the four changes against the keys people know, links to Settings → Hotkeys, and is
+ * marked as seen by Got it.
  *
  * @vitest-environment happy-dom
  */
-import { hotkeyAccelerator, type HotkeyStatus } from '@kite/shared';
+import {
+  hotkeyAccelerator,
+  HOTKEYS_0161,
+  HOTKEYS_BEFORE_0161,
+  type HotkeyStatus,
+} from '@kite/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,16 +32,18 @@ const OLD = { createdAt: HOTKEYS_MOVED_AT - 1 };
 const NEW = { createdAt: HOTKEYS_MOVED_AT + 1 };
 
 /**
- * A desktop app's report with one Answer key.
+ * A desktop app's report of its Answer and previous-answer keys.
  *
- * @param accelerator The key.
+ * @param answer The Answer key.
+ * @param prev   The previous-answer key.
  * @returns The report.
  */
-const holding = (accelerator: string): HotkeyStatus[] => [
-  { action: 'answer', accelerator, registered: true },
+const holding = (answer: string, prev: string): HotkeyStatus[] => [
+  { action: 'answer', accelerator: answer, registered: true },
+  { action: 'prev', accelerator: prev, registered: true },
 ];
 
-describe('hotkeysNoticeDue (ADR-0161)', () => {
+describe('hotkeysNoticeDue (ADR-0162)', () => {
   const base = { seen: false, sessions: [OLD], desktop: false, held: null, mac: false };
 
   it('is due once, for people who used the earlier keys', () => {
@@ -49,10 +57,17 @@ describe('hotkeysNoticeDue (ADR-0161)', () => {
   it('waits in a desktop app until it holds the new keys', () => {
     const desktop = { ...base, desktop: true };
     expect(hotkeysNoticeDue(desktop)).toBe(false);
-    expect(hotkeysNoticeDue({ ...desktop, held: holding('CommandOrControl+Enter') })).toBe(false);
-    expect(hotkeysNoticeDue({ ...desktop, held: holding(hotkeyAccelerator('answer')) })).toBe(true);
-    const mac = { ...desktop, mac: true, held: holding(hotkeyAccelerator('answer', true)) };
-    expect(hotkeysNoticeDue(mac)).toBe(true);
+    // Before ADR-0161, ADR-0161's, and the final keys.
+    const held = (action: 'answer' | 'prev', keys: typeof HOTKEYS_0161) => keys[action];
+    for (const keys of [HOTKEYS_BEFORE_0161, HOTKEYS_0161]) {
+      expect(
+        hotkeysNoticeDue({ ...desktop, held: holding(held('answer', keys), held('prev', keys)) }),
+      ).toBe(false);
+    }
+    const final = (mac: boolean) =>
+      holding(hotkeyAccelerator('answer', mac), hotkeyAccelerator('prev', mac));
+    expect(hotkeysNoticeDue({ ...desktop, held: final(false) })).toBe(true);
+    expect(hotkeysNoticeDue({ ...desktop, mac: true, held: final(true) })).toBe(true);
   });
 });
 
@@ -67,10 +82,22 @@ describe('HotkeysMovedNotice', () => {
     const root = createRoot(container);
     await act(async () => root.render(<HotkeysMovedNotice sessions={[OLD]} />));
     expect(container.textContent).toContain('Some shortcuts changed.');
-    expect(container.textContent).toContain("Answer is now Ctrl+'");
-    const answer = container.querySelector('[data-moved-row="answer"]')!;
-    expect(answer.textContent).toBe("Answer: Ctrl+↵ → Ctrl+'");
-    await act(async () => container.querySelector('button')!.click());
+    expect(container.textContent).toContain('Answer is Ctrl+↵.');
+    const rows = [...container.querySelectorAll('[data-moved-row]')].map((row) => row.textContent);
+    expect(rows).toEqual([
+      'Previous or next answer: Ctrl+←, Ctrl+→ → Ctrl+Alt+,, Ctrl+Alt+.',
+      'Clear answers: Ctrl+⌫ → Ctrl+Alt+⌫',
+      'Zoom the overlay: Ctrl+=, Ctrl+-, Ctrl+0 → Ctrl+Alt+], Ctrl+Alt+[, Ctrl+Alt+;',
+      'Move the overlay: Ctrl+Shift+Arrows → Ctrl+Alt+Home, Ctrl+Alt+End, Ctrl+Alt+PgUp, Ctrl+Alt+PgDn',
+    ]);
+    // The link opens Settings at its Hotkeys section.
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const buttons = [...container.querySelectorAll('button')];
+    await act(async () =>
+      buttons.find((button) => button.textContent === 'See all shortcuts in Settings')!.click(),
+    );
+    expect(String(open.mock.calls[0]![0])).toMatch(/\/settings#hotkeys$/);
+    await act(async () => buttons.find((button) => button.textContent === 'Got it')!.click());
     expect(container.textContent).toBe('');
     await act(async () => root.unmount());
     const again = createRoot(container);
