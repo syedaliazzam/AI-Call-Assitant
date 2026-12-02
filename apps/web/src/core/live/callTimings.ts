@@ -257,7 +257,7 @@ export interface AnswerTiming {
    */
   fallback?: 'timeout' | 'error' | 'empty';
   /**
-   * ADR-0099: the model that was asked when the answer fell back to Claude Haiku ('groq', or a Gemini or GPT
+   * ADR-0099: the model that was asked when the answer fell back to Claude Haiku ('groq', or a Gemini
    * model). Absent in an older log, where a fallback was always Groq's.
    */
   fallbackFrom?: AnswerModel;
@@ -766,7 +766,7 @@ export function cardTimings(log: CallTimingLog): CardTiming[] {
       ...(answer.rerunOf ? ['rerun'] : []),
       // Batch C (P1-1): sent at the end of turn and held hidden first.
       ...(answer.speculative ? ['speculative'] : []),
-      // ADR-0095: Groq was asked and Claude Haiku answered. ADR-0099: or a Gemini or GPT model.
+      // ADR-0095: Groq was asked and Claude Haiku answered. ADR-0099: or a Gemini model.
       ...(answer.fallback ? [`${answer.fallbackFrom ?? 'groq'}-fallback-${answer.fallback}`] : []),
     ],
     status: answer.status,

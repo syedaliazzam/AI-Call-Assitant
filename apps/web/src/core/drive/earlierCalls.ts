@@ -83,7 +83,8 @@ export function sameTime(
  */
 function hasFiles(session: Session, call: CallView, local: readonly LocalRecording[]): boolean {
   if (session.saveTranscript && (call.lines.length > 0 || call.answers.length > 0)) return true;
-  if (call.notes) return true;
+  // ADR-0168: Compass results are saved in the notes file, also without notes.
+  if (call.notes || call.compass) return true;
   const ids = new Set(call.recordings.map((recording) => recording.id));
   return local.some((recording) => ids.has(recording.id));
 }

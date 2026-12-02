@@ -4,7 +4,7 @@
  *          stored chat (within the request limits), names a chat from its first question, and turns
  *          a past session into text to attach.
  * Used by: src/features/ask-kite/AskKitePage.tsx
- * Depends on: @kite/shared (limits and types), src/core/storage/answerPrefs.ts,
+ * Depends on: @kite/shared (limits and types), src/core/compass/resultsText.ts, src/core/storage/answerPrefs.ts,
  *             src/core/review/conversation.ts, src/core/review/load.ts, src/core/review/ask.ts,
  *             src/core/transcript/display.ts
  * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md
@@ -18,6 +18,7 @@ import {
   type AnswerRequest,
   type KiteTurn,
 } from '@kite/shared';
+import { compassResultsText, compassSetupText } from '../compass/resultsText';
 import { conversationItems, transcriptText } from '../review/conversation';
 import { notesText } from '../review/ask';
 import type { ReviewData } from '../review/load';
@@ -94,7 +95,9 @@ export function kiteRequest(
 
 /**
  * Turns a past session into an attachment: its details, its documents, its AI notes and its
- * conversation, so a chat can pick up from that call.
+ * conversation, so a chat can pick up from that call. ADR-0168: with Compass on, also its meeting goals and the
+ * newest results, so the chat (typed or by voice) can help prepare the next call. Its Compass documents are never
+ * attached.
  *
  * @param review The session's review data.
  * @returns The attachment's name and text.
@@ -113,6 +116,10 @@ export function sessionAttachment(review: ReviewData): Pick<ChatAttachment, 'nam
       `Role or topic: ${session.role}`,
       `Description: ${session.description}`,
       ...(notes ? ['', 'AI notes:', notes] : []),
+      ...(session.compass?.enabled ? ['', ...compassSetupText(session.compass)] : []),
+      ...(session.compass?.enabled && review.compassResults
+        ? ['', ...compassResultsText(review.compassResults)]
+        : []),
       ...review.documents.flatMap((document) => ['', `Document ${document.name}:`, document.text]),
       ...(items.length > 0
         ? ['', 'The call:', transcriptText(session, items, displayTerms(session))]

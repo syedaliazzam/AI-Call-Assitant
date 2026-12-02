@@ -9,15 +9,15 @@
  * Depends on: lucide-react, src/core/meetings/library.ts, src/core/drive/names.ts (sessionTitle),
  *             src/core/transcript (turns, display, theirName), src/features/review/CallsList.tsx
  *             (callLengthText), ./WatchTab.tsx, ./ConversationTab.tsx, ./NotesTab.tsx, ./FilesTab.tsx,
- *             ./useCallDrive.ts, src/ui/Badge.tsx
- * Architecture: docs/decisions/ADR-0096-meetings-library.md
+ *             ./useCallDrive.ts, src/features/review (CompassResultsSection, transcriptLink), src/ui/Badge.tsx
+ * Architecture: docs/decisions/ADR-0096-meetings-library.md; ADR-0168 (Compass results under the notes)
  *
  * Call details are shown on screen only; nothing is logged.
  */
 'use client';
 
 import { ArrowLeft } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { sessionTitle } from '@/core/drive/names';
 import { callTheirName, recordingStatus, type LibraryFolder } from '@/core/meetings/library';
 import type { CallView } from '@/core/review/calls';
@@ -25,6 +25,8 @@ import { displayTerms } from '@/core/transcript/display';
 import { withTheirName } from '@/core/transcript/theirName';
 import { speakerNames } from '@/core/transcript/turns';
 import { callLengthText } from '@/features/review/CallsList';
+import { CompassResultsSection, compassEmptyText } from '@/features/review/CompassResultsSection';
+import { showTranscriptLine } from '@/features/review/transcriptLink';
 import type { RecordingHost } from '@/platform/types';
 import { Badge, type BadgeTone } from '@/ui/Badge';
 import { ConversationTab } from './ConversationTab';
@@ -102,6 +104,14 @@ export function CallPane({
   const { session } = folder;
   const [tab, setTab] = useState<TabName>(call.recordings.length > 0 ? 'watch' : 'conversation');
   const tabRefs = useRef(new Map<TabName, HTMLButtonElement>());
+  // ADR-0168: the line a Compass quote asked for, shown once the Conversation tab is there.
+  const wantedLine = useRef<string | null>(null);
+  useEffect(() => {
+    if (tab !== 'conversation' || !wantedLine.current) return;
+    showTranscriptLine(wantedLine.current);
+    wantedLine.current = null;
+  }, [tab]);
+  const lineIds = useMemo(() => new Set(call.lines.map((line) => line.id)), [call.lines]);
   const baseId = useId();
   const status = recordingStatus(call);
   const them = callTheirName(session, call);
@@ -216,7 +226,20 @@ export function CallPane({
           <WatchTab call={call} names={names} localIds={localIds} status={status} drive={drive} />
         )}
         {tab === 'conversation' && <ConversationTab call={call} names={names} terms={terms} />}
-        {tab === 'notes' && <NotesTab session={session} call={call} onChanged={onChanged} />}
+        {tab === 'notes' && (
+          <div className="flex flex-col gap-4">
+            <NotesTab session={session} call={call} onChanged={onChanged} />
+            <CompassResultsSection
+              row={call.compass}
+              emptyText={compassEmptyText(call.record?.compass)}
+              lineIds={lineIds}
+              onShowLine={(lineId) => {
+                wantedLine.current = lineId;
+                setTab('conversation');
+              }}
+            />
+          </div>
+        )}
         {tab === 'files' && (
           <FilesTab
             session={session}

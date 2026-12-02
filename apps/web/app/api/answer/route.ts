@@ -14,9 +14,10 @@
  *             global prompt, ADR-0089, from the call's pinned version, ADR-0083)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6 (answer flow), §7.2 (/api/answer);
  *               day-04-answers.md Stage 3; ADR-0095 (Groq as a third answer model, with Claude Haiku as
- *               its fallback: src/server/groq.ts); ADR-0099 (Google's Gemini and OpenAI as answer models for
+ *               its fallback: src/server/groq.ts); ADR-0099 (Google's Gemini as an answer model for
  *               the accounts in the rollout, screenshots included, with the same Claude Haiku fallback:
- *               src/server/gemini.ts, src/server/openai.ts, src/server/providerStream.ts)
+ *               src/server/gemini.ts, src/server/providerStream.ts); ADR-0163 (the GPT models are retired: a
+ *               request for one is answered by Claude Haiku, and nothing here calls OpenAI)
  *
  * The reply must stream, not be collected and sent at the end: "time to first word" is the main
  * latency number, and buffering would turn it into "time to last word". Each Claude text piece
@@ -51,10 +52,9 @@ import {
   type ContractStats,
   type ReplyItem,
 } from '@/server/answer-meta';
-import { getClaudeEnv, getGeminiEnv, getGroqEnv, getOpenAIEnv } from '@/server/env';
+import { getClaudeEnv, getGeminiEnv, getGroqEnv } from '@/server/env';
 import { streamGeminiReply, warmGemini } from '@/server/gemini';
 import { streamGroqReply } from '@/server/groq';
-import { streamOpenAIReply, warmOpenAI } from '@/server/openai';
 import {
   FIRST_TOKEN_MS,
   ProviderError,
@@ -133,14 +133,10 @@ interface WarmReplyOptions {
   /** The global prompt the answers of this call use (ADR-0089), so the warm-up writes their cache. */
   company: BlockSettings;
   /**
-   * ADR-0099: the Gemini or OpenAI model the session uses, warmed together with Claude Haiku (its fallback,
+   * ADR-0099: the Gemini model the session uses, warmed together with Claude Haiku (its fallback,
    * which the warm-up warms as before). Absent or null: Claude only.
    */
   thirdParty?: ThirdParty | null;
-  /** ADR-0099: the call's id, OpenAI's prompt_cache_key. */
-  cacheKey?: string | undefined;
-  /** ADR-0099 measurement only: OpenAI priority processing (admins, /dev/latency). */
-  serviceTier?: 'priority' | undefined;
   /** ADR-0099: the request's id, for the provider warm-up's log line. */
   requestId: string;
 }
@@ -148,7 +144,7 @@ interface WarmReplyOptions {
 /** ADR-0095 and ADR-0099: the third-party model a request is sent to, with its key (never logged). */
 interface ThirdParty {
   /** Who serves it. */
-  provider: Exclude<AnswerProvider, 'claude'>;
+  provider: Exclude<AnswerProvider, 'claude' | 'openai'>;
   /** The provider's API key. */
   apiKey: string;
   /** The model id, for example 'gemini-3.5-flash-lite'. */
@@ -157,7 +153,7 @@ interface ThirdParty {
 
 /**
  * ADR-0095 and ADR-0099: whether a request goes to a third-party model, and which. Groq answers text questions
- * only ('answer' and 'chat' without an image); Gemini and OpenAI answer those, screenshots (any request with
+ * only ('answer' and 'chat' without an image); Gemini answers those, screenshots (any request with
  * an image) and warm-ups. Everything else (the hello test, Ask AI) stays on Claude.
  *
  * @param chosen The model the request may use (after the switches).
@@ -177,13 +173,13 @@ function thirdPartyFor(
     const env = getGroqEnv();
     return env ? { provider, apiKey: env.apiKey, model: env.model } : null;
   }
-  if (provider === 'gemini' || provider === 'openai') {
+  if (provider === 'gemini') {
     if (mode !== 'answer' && mode !== 'chat' && mode !== 'screenshot' && mode !== 'warm') {
       return null;
     }
-    const env = provider === 'gemini' ? getGeminiEnv() : getOpenAIEnv();
+    const env = getGeminiEnv();
     if (!env) return null;
-    const smarter = chosen === 'gemini-flash' || chosen === 'gpt-terra';
+    const smarter = chosen === 'gemini-flash';
     return { provider, apiKey: env.apiKey, model: smarter ? env.modelSmart : env.modelFast };
   }
   return null;
@@ -217,7 +213,7 @@ async function* warmReply(
     options.onResponse();
     return result;
   }
-  // ADR-0099: the session's Gemini or GPT model is warmed at the same time as Claude Haiku (its fallback). One
+  // ADR-0099: the session's Gemini model is warmed at the same time as Claude Haiku (its fallback). One
   // token is asked for; its usage shows the cache.
   const input = {
     apiKey: third.apiKey,
@@ -226,13 +222,8 @@ async function* warmReply(
     messages: prompt.messages,
     maxTokens: 1,
     signal: options.signal,
-    cacheKey: options.cacheKey,
-    serviceTier: options.serviceTier,
   };
-  const [claudeResult, thirdResult] = await Promise.allSettled([
-    claude,
-    third.provider === 'gemini' ? warmGemini(input) : warmOpenAI(input),
-  ]);
+  const [claudeResult, thirdResult] = await Promise.allSettled([claude, warmGemini(input)]);
   options.onResponse();
   // Ids, status and token counts only.
   console.info('answer: provider warm', {
@@ -318,10 +309,7 @@ async function respond(
   // The rollback switch is for admins (ADR-0032): the setting is shown only to them, and this is
   // what enforces it. Anyone else gets the current rules whatever the request asked for.
   const data: AnswerRequest =
-    session.user.role === 'admin'
-      ? parsed.data
-      : // ADR-0099: OpenAI priority processing is a measurement for admins too (/dev/latency).
-        { ...parsed.data, styleVersion: undefined, serviceTier: undefined };
+    session.user.role === 'admin' ? parsed.data : { ...parsed.data, styleVersion: undefined };
 
   const { mode } = data;
   // ADR-0089: the admin's global prompt (after the locked contract). Live answers (and their warm-ups)
@@ -339,7 +327,7 @@ async function respond(
 
   // Ask Kite has no call to keep up with, so it defaults to the smart model (ADR-0030). ADR-0095: Ask AI keeps
   // its Claude model, so a Groq request there is answered as Ask AI's default. ADR-0099: the same for the
-  // Gemini and GPT models.
+  // Gemini models.
   const wanted: AnswerModel =
     mode === 'kite'
       ? data.model && providerOf(data.model) === 'claude'
@@ -348,9 +336,9 @@ async function respond(
       : (data.model ?? 'fast');
   const wantedProvider = providerOf(wanted);
   // A session's deeper model, and Groq (ADR-0095), can be turned off by an admin (spec §6): its calls keep
-  // working on the fast one. ADR-0099: Gemini and OpenAI too, and they are on only for the accounts in the
-  // rollout, with the provider's key set. Ask AI's page has no per-session model. Reads a setting only for
-  // such a request.
+  // working on the fast one. ADR-0099: Gemini too, and it is on only for the accounts in the
+  // rollout, with its key set. ADR-0163: a GPT model is always answered by the fast one. Ask AI's page has no
+  // per-session model. Reads a setting only for such a request.
   const chosen: AnswerModel =
     mode === 'kite'
       ? wanted
@@ -361,15 +349,11 @@ async function respond(
             wantedProvider === 'gemini'
               ? await getProviderEnabled('gemini', session.user.id)
               : false,
-          openai:
-            wantedProvider === 'openai'
-              ? await getProviderEnabled('openai', session.user.id)
-              : false,
         });
   // ADR-0095: Groq answers text questions only; screenshots and anything with an image, warm-ups and the hello
   // test use Claude (Haiku for a Groq session, which is also what a Groq answer falls back to, so the warm-up
-  // writes the cache the fallback and the screenshots read). ADR-0099: Gemini and OpenAI answer screenshots
-  // too, and a warm-up warms them with Claude Haiku. The user is shown nothing about it.
+  // writes the cache the fallback and the screenshots read). ADR-0099: Gemini answers screenshots
+  // too, and a warm-up warms it with Claude Haiku. The user is shown nothing about it.
   const thirdParty = thirdPartyFor(chosen, mode, Boolean(data.image));
   const tier: ModelTier = chosen === 'smart' ? 'smart' : 'fast';
   // ADR-0095: why a third-party answer moved to Claude Haiku (null while it has not).
@@ -391,8 +375,8 @@ async function respond(
   // (one database round trip, 30–100 ms, no longer in front of Claude's first token). Over the limit, the
   // Claude request is stopped at once and the reply is the same 429 as before: no text is ever sent. Its
   // time is logged as msLimit.
-  // ADR-0095: a Groq answer is also counted as a Groq request (Admin → Usage). ADR-0099: Gemini and OpenAI the
-  // same, each in its own column.
+  // ADR-0095: a Groq answer is also counted as a Groq request (Admin → Usage). ADR-0099: Gemini the
+  // same, in its own column.
   const counting = COUNTED_MODES.has(mode)
     ? countRequest(session.user.id, undefined, { provider: thirdParty?.provider })
     : null;
@@ -426,8 +410,6 @@ async function respond(
     images: data.images?.length ?? 0,
     // Which answer rules were used: 'previous' only after an admin's rollback (ADR-0032).
     styleVersion: data.styleVersion ?? 'current',
-    // ADR-0099 measurement only: OpenAI priority processing asked for (admins, /dev/latency).
-    serviceTier: data.serviceTier ?? 'default',
     // How long the daily-limit check took (ADR-0036); null for modes that do not count (set below).
     msLimit: null as number | null,
     // ADR-0089: the global prompt's size, and whether it is the default (never its text or version id).
@@ -448,8 +430,6 @@ async function respond(
       onResponse: markOpen,
       company,
       thirdParty,
-      cacheKey: data.callId,
-      serviceTier: data.serviceTier,
       requestId,
     });
   } else if (mode === 'hello') {
@@ -485,7 +465,7 @@ async function respond(
       });
     // ADR-0095: Groq gets the same prompt (locked contract, global prompt, preferences, end reminder). When it
     // fails or sends no first token within 4 s, the same answer is asked of Claude Haiku, and that is recorded.
-    // ADR-0099: Gemini and OpenAI the same (with the screenshot when there is one).
+    // ADR-0099: Gemini the same (with the screenshot when there is one).
     const third = thirdParty;
     const reply = third
       ? withFirstTokenFallback(
@@ -500,13 +480,6 @@ async function respond(
               onStreamOpen: markOpen,
             };
             if (third.provider === 'gemini') return streamGeminiReply(input);
-            if (third.provider === 'openai') {
-              return streamOpenAIReply({
-                ...input,
-                cacheKey: data.callId,
-                serviceTier: data.serviceTier,
-              });
-            }
             return streamGroqReply(input);
           },
           () => {
@@ -596,7 +569,7 @@ async function respond(
         total: elapsed(startedAt, doneAt),
       };
       // ADR-0095: the model that really answered (Groq, or Claude after a fallback or for an image). ADR-0099:
-      // the Gemini or GPT model the same way (a warm-up reports the session's model it warmed).
+      // the Gemini model the same way (a warm-up reports the session's model it warmed).
       const answeredBy: AnswerModel = thirdParty && fallback === null ? chosen : tier;
       console.info('answer: done', {
         requestId,
@@ -640,7 +613,7 @@ async function respond(
     },
     onError: (error): AnswerEvent => {
       // ADR-0095: an error after Groq's first words (no fallback then: they were already shown).
-      // ADR-0099: the same for Gemini and OpenAI.
+      // ADR-0099: the same for Gemini.
       const described =
         error instanceof ProviderError
           ? { code: 'upstream_error' as const, message: 'The answer model returned an error.' }

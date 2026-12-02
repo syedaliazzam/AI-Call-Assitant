@@ -15,6 +15,7 @@ import type {
   StoredAnswer,
   StoredCall,
   StoredCallNotes,
+  StoredCompassResults,
   StoredNotes,
   StoredRecording,
   StoredUtterance,
@@ -149,6 +150,15 @@ describe('callIdInLineId', () => {
 });
 
 describe('calls with a record', () => {
+  it('ADR-0168: each call has its own Compass results, or none', () => {
+    const row = { callId: 'call-1', sessionId: S } as StoredCompassResults;
+    const views = build({
+      calls: [record('call-1', T0), record('call-2', T0 + 3_600_000)],
+      compassResults: [row],
+    });
+    expect(views.map((view) => view.compass)).toEqual([null, row]);
+  });
+
   it('"Start again": each call has its own lines, answers, notes and recordings, newest first', () => {
     const first = record('call-1', T0);
     const second = record('call-2', T0 + 3_600_000, { notesState: 'writing' });

@@ -50,6 +50,7 @@ import { Button } from '@/ui/Button';
 import { Dialog } from '@/ui/Dialog';
 import { ChevronDownIcon, FlagIcon, ThumbDownIcon, ThumbUpIcon } from '@/ui/icons';
 import { Tabs } from '@/ui/Tabs';
+import { LINE_IDS_ATTRIBUTE, lineIdsOf, MARKED_CLASSES } from './transcriptLink';
 
 /** Clock time of a line or answer, in the user's locale (for example "14:05:32"). */
 const CLOCK = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
@@ -548,7 +549,9 @@ export function ConversationSection({
               <li
                 key={entry.turn.id}
                 aria-label={you ? 'You said' : 'Them said'}
-                className="flex flex-col gap-0.5"
+                // ADR-0168: a Compass quote goes to its line here.
+                {...{ [LINE_IDS_ATTRIBUTE]: lineIdsOf(entry.turn.parts) }}
+                className={`flex flex-col gap-0.5 ${MARKED_CLASSES}`}
               >
                 <span className="flex items-center gap-2 text-[13px] leading-5">
                   {you ? (

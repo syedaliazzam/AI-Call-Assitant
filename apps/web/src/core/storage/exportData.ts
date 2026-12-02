@@ -16,6 +16,7 @@
 import {
   ANSWER_MODELS,
   ANSWER_TYPES,
+  MEETING_TYPES,
   normaliseKeyTerms,
   type AnswerModel,
   type AnswerType,
@@ -31,6 +32,10 @@ import type {
   Session,
   StoredAnswer,
   StoredChat,
+  StoredCompassDocument,
+  StoredCompassResults,
+  StoredCompassState,
+  StoredCompassTemplate,
   StoredLesson,
   StoredNotes,
   StoredUtterance,
@@ -42,9 +47,10 @@ export const EXPORT_FORMAT = 'kite-export';
 /**
  * The file layout version. Raise it when the layout changes, and keep reading older ones.
  * 1: documents as metadata only. 2: documents with their extracted text. 3: adds the Resume and
- * Document libraries. 4: adds the question banks.
+ * Document libraries. 4: adds the question banks. 5: the Ask AI chats. 6 (ADR-0164): Compass's
+ * documents, results, states and personal templates, and each session's Compass setup.
  */
-export const EXPORT_VERSION = 5;
+export const EXPORT_VERSION = 6;
 
 /** Largest file accepted for import (50 MB): far above a year of calls, below browser limits. */
 export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -97,12 +103,43 @@ export interface ExportFile {
   questionBanks?: StoredQuestionBank[];
   /** The Ask Kite chats (version 5; absent in older files). */
   chats?: StoredChat[];
+  /** Compass's documents (version 6; absent in older files). */
+  compassDocuments?: StoredCompassDocument[];
+  /** Compass's results. */
+  compassResults?: StoredCompassResults[];
+  /** Compass's running states. */
+  compassStates?: StoredCompassState[];
+  /** Personal Compass templates. */
+  compassTemplates?: StoredCompassTemplate[];
 }
 
 // Older files hold the old types and tones; they are read as today's (core/storage/migrate.ts).
 const sessionType = z
   .enum(['interview', 'regular', 'mock', 'sales', 'support', 'internal'])
   .transform(currentSessionType);
+
+/** A Compass goal (ADR-0164). */
+const GoalSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  kind: z.enum(['learn', 'say']),
+  description: z.string().optional(),
+  signals: z.array(z.string()).optional(),
+  priority: z.number(),
+});
+
+/** A session's Compass setup (ADR-0164). */
+const CompassSetupSchema = z.object({
+  enabled: z.boolean(),
+  meetingType: z.enum(MEETING_TYPES),
+  templateId: z.string().optional(),
+  templateVersion: z.number().optional(),
+  goal: z.string(),
+  goals: z.array(GoalSchema),
+  instructions: z.string().optional(),
+  docIds: z.array(z.string()),
+  plannedMinutes: z.number().optional(),
+});
 
 /** Validation for each record type (matching core/storage/types.ts). */
 const SessionSchema = z.object({
@@ -137,6 +174,11 @@ const SessionSchema = z.object({
   handoffAt: z.number().optional(),
   // ADR-0129: a copy's own name ("Copy of Acme"); absent in older files and on other sessions.
   name: z.string().optional(),
+  // ADR-0164: absent in older files and on sessions without Compass.
+  compass: CompassSetupSchema.optional(),
+  compassDigest: z
+    .object({ fingerprint: z.string(), text: z.string(), createdAt: z.number() })
+    .optional(),
 });
 const DocumentSchema = z.object({
   id: z.string().min(1),
@@ -256,6 +298,60 @@ const LessonSchema = z.object({
   decidedAt: z.number(),
   approvedAt: z.number().nullable(),
 });
+/** A Compass document (ADR-0164). */
+const CompassDocumentSchema = z.object({
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+  name: z.string(),
+  text: z.string(),
+  chars: z.number(),
+  addedAt: z.number(),
+});
+
+/** A call's Compass results (ADR-0164): checked on what the pages read, the rest kept whole. */
+const CompassResultsSchema = z.object({
+  callId: z.string().min(1),
+  sessionId: z.string().min(1),
+  goals: z.array(GoalSchema),
+  results: z.looseObject({
+    scorecard: z.array(z.looseObject({ goalId: z.string() })),
+    facts: z.array(z.looseObject({ key: z.string(), value: z.string() })),
+    missing: z.array(z.string()),
+    followUps: z.array(z.string()),
+    nextSteps: z.array(z.string()),
+    summary: z.string(),
+    practice: z.boolean(),
+  }),
+  log: z.array(z.looseObject({ text: z.string(), goalId: z.string() })),
+  minutesUsed: z.number(),
+  plannedMinutes: z.number().optional(),
+  createdAt: z.number(),
+});
+
+/** A call's running Compass state (ADR-0164). */
+const CompassStateSchema = z.object({
+  callId: z.string().min(1),
+  sessionId: z.string().min(1),
+  state: z.looseObject({ callId: z.string() }),
+  practice: z.boolean(),
+  updatedAt: z.number(),
+});
+
+/** A personal Compass template (ADR-0164). */
+const CompassTemplateSchema = z.object({
+  id: z.string().min(1),
+  scope: z.literal('personal'),
+  version: z.number(),
+  name: z.string(),
+  meetingType: z.enum(MEETING_TYPES),
+  goal: z.string(),
+  goals: z.array(GoalSchema),
+  playbook: z.string(),
+  plannedMinutes: z.number().optional(),
+  updatedAt: z.number(),
+});
+
+/** The whole file. */
 const ExportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
   version: z.number().int(),
@@ -269,6 +365,10 @@ const ExportSchema = z.object({
   library: z.array(LibrarySchema).optional(),
   questionBanks: z.array(QuestionBankSchema).optional(),
   chats: z.array(ChatSchema).optional(),
+  compassDocuments: z.array(CompassDocumentSchema).optional(),
+  compassResults: z.array(CompassResultsSchema).optional(),
+  compassStates: z.array(CompassStateSchema).optional(),
+  compassTemplates: z.array(CompassTemplateSchema).optional(),
 });
 
 /**
@@ -306,6 +406,10 @@ export async function exportData(now = Date.now()): Promise<ExportFile> {
     library: await db.library.toArray(),
     questionBanks: await db.questionBanks.toArray(),
     chats: await db.chats.toArray(),
+    compassDocuments: await db.compassDocuments.toArray(),
+    compassResults: await db.compassResults.toArray(),
+    compassStates: await db.compassStates.toArray(),
+    compassTemplates: await db.compassTemplates.toArray(),
   };
 }
 
@@ -457,6 +561,10 @@ export async function importData(file: ExportFile): Promise<ImportSummary> {
       db.library,
       db.questionBanks,
       db.chats,
+      db.compassDocuments,
+      db.compassResults,
+      db.compassStates,
+      db.compassTemplates,
     ],
     async () => {
       const sessions = missing(
@@ -504,7 +612,29 @@ export async function importData(file: ExportFile): Promise<ImportSummary> {
       const fileChats = file.chats ?? [];
       const chats = missing(await db.chats.bulkGet(fileChats.map((chat) => chat.id)), fileChats);
 
+      // ADR-0164: Compass's records follow the same rule (what is here already stays).
+      const compassDocuments = missing(
+        await db.compassDocuments.bulkGet((file.compassDocuments ?? []).map((row) => row.id)),
+        file.compassDocuments ?? [],
+      );
+      const compassResults = missing(
+        await db.compassResults.bulkGet((file.compassResults ?? []).map((row) => row.callId)),
+        file.compassResults ?? [],
+      );
+      const compassStates = missing(
+        await db.compassStates.bulkGet((file.compassStates ?? []).map((row) => row.callId)),
+        file.compassStates ?? [],
+      );
+      const compassTemplates = missing(
+        await db.compassTemplates.bulkGet((file.compassTemplates ?? []).map((row) => row.id)),
+        file.compassTemplates ?? [],
+      );
+
       await db.sessions.bulkAdd(sessions.toAdd);
+      await db.compassDocuments.bulkAdd(compassDocuments.toAdd);
+      await db.compassResults.bulkAdd(compassResults.toAdd);
+      await db.compassStates.bulkAdd(compassStates.toAdd);
+      await db.compassTemplates.bulkAdd(compassTemplates.toAdd);
       await db.chats.bulkAdd(chats.toAdd);
       await db.questionBanks.bulkAdd(questionBanks.toAdd);
       await db.documents.bulkAdd(

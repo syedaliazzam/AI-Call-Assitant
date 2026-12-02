@@ -4,7 +4,7 @@
  *          Google Drive saving can see and do (drive.file only), what the "call saved" email holds, who
  *          else handles data, and whom to contact. Google's OAuth consent screen links here. Keep it in
  *          step with how the app works (ADR-0049 encryption, ADR-0072 Drive and email, ADR-0095 Groq and
- *          ADR-0099 Google's Gemini and OpenAI as answer providers).
+ *          ADR-0099 Google's Gemini as an answer provider; ADR-0163 OpenAI no longer one).
  * Used by: app/privacy/page.tsx
  * Depends on: ./LegalPage.tsx
  * Architecture: ADR-0049 (encrypted call records), ADR-0072 (Google Drive saving, the saved email),
@@ -60,10 +60,16 @@ export function PrivacyPolicy() {
         <p>
           To write answers and notes, the relevant transcript and document text (and any screenshot
           you ask about) is sent to Anthropic&apos;s Claude API. When a session is set to another
-          answer model, its live answers (and, for Gemini and GPT models, its screenshots) go to
-          that model&apos;s provider instead: Google (Gemini API), OpenAI (OpenAI API) or Groq. If
-          that provider cannot answer quickly, the same request goes to Claude. Notes and Ask AI
-          always use Claude. Call audio is never sent to any of these providers.
+          answer model, its live answers (and, for Gemini models, its screenshots) go to that
+          model&apos;s provider instead: Google (Gemini API) or Groq. If that provider cannot answer
+          quickly, the same request goes to Claude. Notes and Ask AI always use Claude. Call audio
+          is never sent to any of these providers.
+        </p>
+        <p>
+          When you turn on Compass for a session, the transcript text, the meeting goals and the
+          Compass documents are sent to OpenAI (OpenAI API) to track the goals. OpenAI does not use
+          them for training, may keep them for up to 30 days to check for abuse, and stores nothing
+          else (we ask it not to store the requests).
         </p>
       </LegalSection>
 
@@ -96,8 +102,8 @@ export function PrivacyPolicy() {
           We don&apos;t sell your data or share it with anyone. The only other services that handle
           it are the ones that do the work described above: our hosting and database providers,
           Deepgram (speech to text), Anthropic&apos;s Claude API, the other answer providers (Google
-          Gemini API, OpenAI API and Groq) when a session uses one of their models, and Google Drive
-          when you turn it on.
+          Gemini API and Groq) when a session uses one of their models, OpenAI when a session uses
+          Compass, and Google Drive when you turn it on.
         </p>
       </LegalSection>
 

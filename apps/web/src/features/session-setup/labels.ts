@@ -65,8 +65,8 @@ export const STATUS_LABELS: Record<SessionStatus, string> = {
 };
 
 /**
- * ADR-0099: the model choices this account sees, as rows (core/session/modelChoices.ts): ADR-0102: the GPT
- * models, Claude Haiku, Claude Sonnet and Groq for every account, with the Gemini rows for an account in their
+ * ADR-0099: the model choices this account sees, as rows (core/session/modelChoices.ts): Claude Haiku and Claude
+ * Sonnet for every account (ADR-0163: the GPT models are retired), with the Gemini rows for an account in their
  * rollout. The server maps each stored value to the real model name from its environment and rejects anything
  * else. These are the words a person reads, the same here, in AI preferences and in the overlay.
  *

@@ -27,7 +27,7 @@
  */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { notesFailureText } from '@/core/answer/unavailable';
 import { notesUnavailableOf } from '@/core/live/afterCall';
 import { regenerateCallNotes } from '@/core/notes/regenerate';
@@ -57,9 +57,11 @@ import { LinkButton } from '@/ui/LinkButton';
 import { PageShell } from '@/ui/PageShell';
 import { AskSection } from './AskSection';
 import { CallsList, callDriveText, callLengthText, callNotesText } from './CallsList';
+import { CompassResultsSection, compassEmptyText } from './CompassResultsSection';
 import { ConversationSection } from './ConversationSection';
 import { DocumentsSummaryNote } from './DocumentsSummaryNote';
 import { NotesSection } from './ReviewSections';
+import { showTranscriptLine } from './transcriptLink';
 
 /** The session window's sections. */
 type SectionName = 'notes' | 'transcript' | 'ask' | 'details';
@@ -122,14 +124,19 @@ function notesEmptyText(call: CallView | null, saveTranscript: boolean): string 
 }
 
 /**
- * ADR-0077: whether a call is still being finished (running, or its notes not written yet), so the page
- * keeps looking for it.
+ * ADR-0077: whether a call is still being finished (running, or its notes or, ADR-0168, its Compass results not
+ * written yet), so the page keeps looking for it.
  *
  * @param call The call.
  * @returns True while it is.
  */
 function stillFinishing(call: CallView): boolean {
-  return call.record !== null && (call.record.phase !== 'ended' || call.notesState === 'writing');
+  return (
+    call.record !== null &&
+    (call.record.phase !== 'ended' ||
+      call.notesState === 'writing' ||
+      call.record.compass === 'waiting')
+  );
 }
 
 /**
@@ -178,6 +185,13 @@ export function SessionReview({
     failed: false,
   });
   const [section, setSection] = useState<SectionName>('notes');
+  // ADR-0168: the line a Compass quote asked for, shown once the Transcript section is there.
+  const wantedLine = useRef<string | null>(null);
+  useEffect(() => {
+    if (section !== 'transcript' || !wantedLine.current) return;
+    showTranscriptLine(wantedLine.current);
+    wantedLine.current = null;
+  }, [section]);
   // ADR-0077: the call shown (null: the newest), and whether the first sync pull is still running.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -524,7 +538,7 @@ export function SessionReview({
                 <div>
                   <dt className="text-[13px] text-ui-muted">Answers</dt>
                   <dd>
-                    {/* ADR-0099: a Gemini or GPT model by its own name. */}
+                    {/* ADR-0099: a Gemini model by its own name (ADR-0163: a retired GPT one reads Claude Haiku). */}
                     {modelEntry(session.preferences.model).title};{' '}
                     {labelOf(FORMAT_OPTIONS, style.format)},{' '}
                     {labelOf(LENGTH_OPTIONS, style.length).toLowerCase()},{' '}
@@ -601,6 +615,18 @@ export function SessionReview({
               sessionType={session.type}
               lessonDecisions={review.lessonDecisions}
               onLessonsChanged={() => void reload()}
+            />
+          )}
+          {section === 'notes' && call && (
+            // ADR-0168: the same call's Compass results, under its notes.
+            <CompassResultsSection
+              row={call.compass}
+              emptyText={compassEmptyText(call.record?.compass)}
+              lineIds={new Set(lines.map((line) => line.id))}
+              onShowLine={(lineId) => {
+                wantedLine.current = lineId;
+                setSection('transcript');
+              }}
             />
           )}
           {section === 'transcript' && (

@@ -1,8 +1,8 @@
 /**
  * File: apps/web/app/(app)/admin/usage/actions.ts
  * Purpose: Server actions behind Admin → Usage: set the daily limit (v1.0.2, ADR-0036), the deeper
- *          model's switch (v1.2.0, spec §6), Groq's switch (ADR-0095) and the Gemini and
- *          OpenAI switches (ADR-0099). Check the
+ *          model's switch (v1.2.0, spec §6), Groq's switch (ADR-0095) and the Gemini
+ *          switch (ADR-0099). Check the
  *          caller is an admin (layouts do not protect actions), validates with zod, saves through
  *          src/server/usage.ts and returns a result; errors are returned, never thrown to the UI.
  * Used by: app/(app)/admin/usage/page.tsx (passed to DailyLimitForm)
@@ -123,12 +123,12 @@ export async function setGroqModelAction(enabled: boolean): Promise<boolean> {
 }
 
 /**
- * ADR-0099: saves Gemini's or OpenAI's switch (admins only).
+ * ADR-0099: saves Gemini's switch (admins only).
  *
  * @param provider Which provider.
  * @param enabled  The new state (anything but a real boolean is refused).
  * @returns True when saved.
- * Called from: setGeminiModelAction(), setOpenAIModelAction()
+ * Called from: setGeminiModelAction()
  */
 async function setProviderAction(provider: RolloutProvider, enabled: boolean): Promise<boolean> {
   const session = await requireAdmin();
@@ -160,15 +160,4 @@ async function setProviderAction(provider: RolloutProvider, enabled: boolean): P
  */
 export async function setGeminiModelAction(enabled: boolean): Promise<boolean> {
   return setProviderAction('gemini', enabled);
-}
-
-/**
- * ADR-0099: turns the OpenAI (GPT) models on or off for sessions.
- *
- * @param enabled The new state.
- * @returns True when saved.
- * Called from: the OpenAI DeepModelSwitch on app/(app)/admin/usage/page.tsx
- */
-export async function setOpenAIModelAction(enabled: boolean): Promise<boolean> {
-  return setProviderAction('openai', enabled);
 }

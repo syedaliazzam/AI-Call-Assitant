@@ -235,6 +235,9 @@ async function toOp(db: KiteDb, change: PendingChange): Promise<SyncOp | null> {
     // ADR-0077: a call and its notes belong to their session.
     'calls',
     'callNotes',
+    // ADR-0164: so do its Compass documents and results.
+    'compassDocuments',
+    'compassResults',
   ].includes(store);
   if (childOfSession && sessionId === undefined) return null;
   if (jsonBytes(record) > SYNC_LIMITS.recordBytes) return null;

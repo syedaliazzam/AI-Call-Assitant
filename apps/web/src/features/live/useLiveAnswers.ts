@@ -34,6 +34,7 @@
 
 import {
   DEFAULT_SCREENSHOT_QUESTION,
+  MAX_EXTRA_CONTEXT_CHARS,
   type AnswerMeta,
   type AnswerModel,
   type AnswerType,
@@ -477,6 +478,14 @@ export interface LiveAnswersInput {
    * spoke waits for the words. Absent: both rules work as before ADR-0144.
    */
   hearing?: ChannelHearing;
+  /**
+   * ADR-0166: plain text about this call, read when the user asks the assistant something (a typed or spoken
+   * question; never an answer to the other person), and sent as the request's extraContext. Absent or '': nothing
+   * is added.
+   *
+   * @returns The text ('' for none).
+   */
+  assistantContext?: () => string;
 }
 
 /** What useLiveAnswers() returns. */
@@ -493,6 +502,10 @@ export interface LiveAnswers {
    * list shows nothing streaming; the page still shows that an answer is on its way).
    */
   retrying: boolean;
+  /**
+   * ADR-0165: true while an answer request (a hidden, held one too) is waiting for its first word.
+   */
+  waitingFirstWord: boolean;
   /** A short notice for the user (for example "nothing to answer yet"), or null. */
   notice: string | null;
   /** ADR-0148: when the notice was last set (Unix ms; a second press with the same notice sets it again), or 0. */
@@ -808,6 +821,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   const themConnectedRef = useRef(input.themConnected ?? true);
   // ADR-0144: what the call's meters heard (read when a key is pressed).
   const hearingRef = useRef(input.hearing);
+  // ADR-0166: the assistant context, read when a question to the assistant is asked.
+  const assistantContextRef = useRef(input.assistantContext);
   // ADR-0101: when the answer's prompt cache was last warmed for a voice question (Unix ms).
   const lastPrewarmRef = useRef(0);
   // Batch C (P1-1): an answer's finishing work (save, history) when it finished while still held, by id;
@@ -858,7 +873,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   // below depends only on what makes a new call (session id, call start): a caller passing a
   // fresh but equal session object on each render must not cancel the answer in flight (v1.0.0).
   const warmInputRef = useRef({ session, documents, lessons });
-  // ADR-0099: the call's id for the re-warms (OpenAI's prompt_cache_key), read when they run.
+  // ADR-0099: the call's id for the re-warms, read when they run.
   const callIdRef = useRef(callId);
   useEffect(() => {
     callIdRef.current = callId;
@@ -867,6 +882,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     warmInputRef.current = { session, documents, lessons };
     themConnectedRef.current = input.themConnected ?? true;
     hearingRef.current = input.hearing;
+    assistantContextRef.current = input.assistantContext;
   });
 
   // A new call: a new conversation; End (unmount) stops any answer still streaming.
@@ -915,7 +931,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           lessons: latest.lessons,
           // ADR-0083: the call's company instructions version, as its answers send it.
           callStartedAt,
-          // ADR-0099: OpenAI's prompt_cache_key, as the call's answers send it.
+          // ADR-0099: the call's id, as the call's answers send it.
           callId: callIdRef.current,
         });
       },
@@ -938,7 +954,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
   // warm-up (Connect) covers the model it started with. warmInputRef already holds the new session: its
   // effect is declared above, so it runs first.
   // ADR-0095: a Groq session's Claude parts (screenshots, the fallback) use Haiku, so Fast and Groq share one
-  // cache: switching between them needs no warm-up. ADR-0099: each Gemini and GPT model has a cache of its own,
+  // cache: switching between them needs no warm-up. ADR-0099: each Gemini model has a cache of its own,
   // so switching to one warms it (and Claude Haiku, its fallback).
   const modelNow = warmGroup(session.preferences.model);
   const warmedModel = useRef(modelNow);
@@ -952,7 +968,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       lessons: latest.lessons,
       // ADR-0083: the call's company instructions version, as its answers send it.
       callStartedAt,
-      // ADR-0099: OpenAI's prompt_cache_key, as the call's answers send it.
+      // ADR-0099: the call's id, as the call's answers send it.
       callId: callIdRef.current,
     });
   }, [modelNow, callStartedAt]);
@@ -1215,6 +1231,12 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           ? { question: picked.selected.text }
           : {}),
       });
+      // ADR-0166: a question to the assistant carries what the app knows about the meeting, as plain text.
+      const extra =
+        mode === 'chat' || (mode === 'screenshot' && !options.screenOnly)
+          ? (assistantContextRef.current?.() ?? '')
+          : '';
+      if (extra) built.request.extraContext = extra.slice(0, MAX_EXTRA_CONTEXT_CHARS);
       // ADR-0107: the press's trace id goes to the server log, next to its own request id.
       if (options.traceId) built.request.traceId = options.traceId;
       // Answer is idempotent (v1.0.1): the shortcut, the overlay, auto-answer and a bubble's
@@ -1639,7 +1661,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       ]);
       const shownText = (raw: string, finished: boolean) =>
         cleanLiveAnswer(raw, { finished, keepPromises });
-      // ADR-0099: the call's id goes with the request (OpenAI's prompt_cache_key; nothing else reads it).
+      // ADR-0099: the call's id goes with the request (nothing reads it since ADR-0163).
       // ADR-0101: a voice question is marked spoken (the prompt says speech recognition wrote it).
       const sent = {
         ...built.request,
@@ -2717,6 +2739,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     entries: list,
     index,
     retrying: retryingId !== null,
+    waitingFirstWord:
+      retryingId !== null ||
+      entries.some((entry) => entry.status === 'streaming' && entry.text.trim() === ''),
     notice,
     noticeAt: noticeState.at,
     answer: useCallback(

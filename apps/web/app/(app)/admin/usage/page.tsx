@@ -2,7 +2,7 @@
  * File: apps/web/app/(app)/admin/usage/page.tsx
  * Purpose: The /admin/usage route (v1.0.2, ADR-0036): the daily limit, the deeper model's switch
  *          (v1.2.0) and each person's AI requests today and over the last 7 days (with how many went to
- *          Groq). ADR-0121: Groq's switch (ADR-0095) is no longer shown: Groq is hidden and its switch stays off. ADR-0099: the Gemini and OpenAI switches and counts too. Counts only,
+ *          Groq). ADR-0121: Groq's switch (ADR-0095) is no longer shown: Groq is hidden and its switch stays off. ADR-0099: the Gemini switch and counts too (ADR-0163: OpenAI's are gone). Counts only,
  *          never text. Kept thin: loads the
  *          data and passes it, with the server action, to the feature UI.
  * Used by: Next.js App Router (admins only, see ../layout.tsx)
@@ -14,20 +14,15 @@ import { DailyLimitForm } from '@/features/admin/DailyLimitForm';
 import { DeepModelSwitch } from '@/features/admin/DeepModelSwitch';
 import { UsageTable } from '@/features/admin/UsageTable';
 import { requireAdmin } from '@/server/guard';
-import { getGeminiEnv, getOpenAIEnv } from '@/server/env';
+import { getGeminiEnv } from '@/server/env';
 import { getDeepModelEnabled, getProviderSwitch } from '@/server/modelAccess';
 import { DEFAULT_DAILY_LIMIT, getDailyLimit, usageReport } from '@/server/usage';
 import { LinkButton } from '@/ui/LinkButton';
 import { PageShell } from '@/ui/PageShell';
-import {
-  setDailyLimitAction,
-  setDeepModelAction,
-  setGeminiModelAction,
-  setOpenAIModelAction,
-} from './actions';
+import { setDailyLimitAction, setDeepModelAction, setGeminiModelAction } from './actions';
 
 /**
- * ADR-0099: the hint under the Gemini or OpenAI switch.
+ * ADR-0099: the hint under the Gemini switch.
  *
  * @param name       The provider's name, as shown.
  * @param keyName    Its key's variable name.
@@ -52,18 +47,17 @@ export const dynamic = 'force-dynamic';
 export default async function AdminUsagePage() {
   // The layout already checked; cached per request.
   await requireAdmin();
-  const [limit, rows, deepModel, gemini, openai] = await Promise.all([
+  const [limit, rows, deepModel, gemini] = await Promise.all([
     getDailyLimit(),
     usageReport(7),
     getDeepModelEnabled(),
     getProviderSwitch('gemini'),
-    getProviderSwitch('openai'),
   ]);
   return (
     <PageShell
       title="Usage"
       width="lg"
-      description="AI requests per person: today and the last 7 days (UTC), with how many went to Groq, Gemini and OpenAI. Counts only."
+      description="AI requests per person: today and the last 7 days (UTC), with how many went to Groq and Gemini. Counts only."
       actions={
         <LinkButton href="/admin/users" variant="secondary">
           Users
@@ -83,12 +77,6 @@ export default async function AdminUsagePage() {
         action={setGeminiModelAction}
         label="Allow Gemini models in sessions"
         hint={providerHint('Gemini', 'GEMINI_API_KEY', getGeminiEnv() !== null)}
-      />
-      <DeepModelSwitch
-        enabled={openai}
-        action={setOpenAIModelAction}
-        label="Allow OpenAI (GPT) models in sessions"
-        hint={providerHint('OpenAI', 'OPENAI_API_KEY', getOpenAIEnv() !== null)}
       />
       <UsageTable rows={rows} limit={limit} />
     </PageShell>

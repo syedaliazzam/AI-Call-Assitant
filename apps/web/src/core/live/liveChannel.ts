@@ -30,6 +30,12 @@ import {
   type ScreenshotScreen,
   type TargetChoice,
 } from '@kite/shared';
+import {
+  isCompassCommand,
+  isCompassPanel,
+  type CompassCommand,
+  type CompassPanel,
+} from '../compass/panel';
 import type { CallNotice } from './callNotice';
 import type { AnswerModel, AnswerStyle } from '@/core/storage/types';
 
@@ -239,8 +245,6 @@ export interface CompactState {
   moreModels?: boolean;
   /** ADR-0099: true when the Gemini models may be chosen. Absent or false: shown disabled. */
   geminiAllowed?: boolean;
-  /** ADR-0099: true when the GPT models may be chosen. Absent or false: shown disabled. */
-  openaiAllowed?: boolean;
   /** True while the overlay is the slim script bar (v1.0.2; Ctrl+Alt+S or the ⋮ menu). */
   scriptBar?: boolean;
   /**
@@ -420,8 +424,7 @@ export interface ModelCommand {
   /** Command type. */
   type: 'model';
   /**
-   * 'fast' (Claude Haiku), 'smart' (Claude Sonnet) or, ADR-0095, 'groq' (Groq); ADR-0099: or a Gemini or GPT
-   * model.
+   * 'fast' (Claude Haiku), 'smart' (Claude Sonnet) or, ADR-0095, 'groq' (Groq); ADR-0099: or a Gemini model.
    */
   model: AnswerModel;
 }
@@ -586,7 +589,9 @@ export type CompactCommand =
   | MicCommand
   | RecordStartCommand
   | RecordKindCommand
-  | RenameThemCommand;
+  | RenameThemCommand
+  // ADR-0166: the Compass card's buttons.
+  | CompassCommand;
 
 /** One message on the channel. */
 type Message =
@@ -607,6 +612,12 @@ type Message =
       kind: 'levels';
       /** The levels. */
       levels: CompactLevels;
+    }
+  | {
+      /** ADR-0166: what the Compass card shows (null: Compass is not in the call). */
+      kind: 'compass';
+      /** The card. */
+      panel: CompassPanel | null;
     };
 
 /** The parts of a BroadcastChannel used here (a fake in tests). */
@@ -635,6 +646,13 @@ export interface LiveChannel {
    */
   publishLevels(levels: CompactLevels): void;
   /**
+   * ADR-0166: publishes what the Compass card shows (live page): its own message, at most every publishEveryMs, so a
+   * Compass update never re-renders the answers.
+   *
+   * @param panel The card, or null when Compass is not in the call.
+   */
+  publishCompass(panel: CompassPanel | null): void;
+  /**
    * Sends a command (compact view).
    *
    * @param command What the user pressed.
@@ -652,6 +670,12 @@ export interface LiveChannel {
    * @param listener Called with each update.
    */
   onLevels(listener: (levels: CompactLevels) => void): void;
+  /**
+   * ADR-0166: listens for the Compass card (compact view).
+   *
+   * @param listener Called with each update.
+   */
+  onCompass(listener: (panel: CompassPanel | null) => void): void;
   /**
    * Listens for commands (live page).
    *
@@ -689,6 +713,8 @@ export function isCommand(value: unknown): value is CompactCommand {
     note: unknown;
   }> | null;
   if (!command || typeof command.type !== 'string') return false;
+  // ADR-0166: the Compass card's buttons.
+  if (command.type === 'compass') return isCompassCommand(value);
   if (command.type === 'rate') {
     return (
       typeof command.id === 'string' &&
@@ -863,6 +889,7 @@ export function openLiveChannel(
   const stateListeners: ((state: CompactState) => void)[] = [];
   const commandListeners: ((command: CompactCommand) => void)[] = [];
   const levelListeners: ((levels: CompactLevels) => void)[] = [];
+  const compassListeners: ((panel: CompassPanel | null) => void)[] = [];
   port.onmessage = (event: MessageEvent) => {
     const message = event.data as Partial<Message> | null;
     if (message?.kind === 'state' && isState(message.state)) {
@@ -875,7 +902,22 @@ export function openLiveChannel(
       typeof message.levels?.them === 'number'
     ) {
       for (const listener of levelListeners) listener(message.levels);
+    } else if (message?.kind === 'compass' && isCompassPanel(message.panel)) {
+      for (const listener of compassListeners) listener(message.panel);
     }
+  };
+  // ADR-0166: the Compass card waiting to be sent (undefined: none).
+  let pendingCompass: CompassPanel | null | undefined;
+  let compassSentAt = -Infinity;
+  let compassTimer: ReturnType<typeof setTimeout> | null = null;
+  const flushCompass = () => {
+    if (compassTimer) clearTimeout(compassTimer);
+    compassTimer = null;
+    if (pendingCompass === undefined) return;
+    const panel = pendingCompass;
+    pendingCompass = undefined;
+    compassSentAt = Date.now();
+    port.postMessage({ kind: 'compass', panel } satisfies Message);
   };
   // The state waiting to be sent, when the last one went out less than publishEveryMs ago.
   let pending: CompactState | null = null;
@@ -915,12 +957,20 @@ export function openLiveChannel(
       timer ??= setTimeout(flush, wait);
     },
     publishLevels: (levels) => port.postMessage({ kind: 'levels', levels } satisfies Message),
+    publishCompass: (panel) => {
+      pendingCompass = panel;
+      const wait = compassSentAt + publishEveryMs - Date.now();
+      if (wait <= 0 || panel === null) flushCompass();
+      else compassTimer ??= setTimeout(flushCompass, wait);
+    },
     send: (command) => port.postMessage({ kind: 'command', command } satisfies Message),
     onState: (listener) => stateListeners.push(listener),
     onLevels: (listener) => levelListeners.push(listener),
+    onCompass: (listener) => compassListeners.push(listener),
     onCommand: (listener) => commandListeners.push(listener),
     close: () => {
       flush();
+      flushCompass();
       port.onmessage = null;
       port.close();
     },

@@ -16,6 +16,7 @@
 import { buildCallViews, type CallView } from '../review/calls';
 import { listAnswers } from '../storage/answers';
 import { listCallNotes } from '../storage/callNotes';
+import { listCompassResults } from '../storage/compass';
 import { listCalls } from '../storage/calls';
 import { getNotes } from '../storage/notes';
 import { listRecordings } from '../storage/recordings';
@@ -36,12 +37,13 @@ export async function loadLibrary(now: number = Date.now()): Promise<LibraryFold
   const calls = new Map<string, CallView[]>();
   await Promise.all(
     sessions.map(async (session) => {
-      const [records, lines, answers, callNotes, legacyNotes] = await Promise.all([
+      const [records, lines, answers, callNotes, legacyNotes, compassResults] = await Promise.all([
         listCalls(session.id),
         listUtterances(session.id),
         listAnswers(session.id),
         listCallNotes(session.id),
         getNotes(session.id),
+        listCompassResults(session.id),
       ]);
       calls.set(
         session.id,
@@ -53,6 +55,7 @@ export async function loadLibrary(now: number = Date.now()): Promise<LibraryFold
           callNotes,
           legacyNotes,
           recordings,
+          compassResults,
           now,
         }),
       );

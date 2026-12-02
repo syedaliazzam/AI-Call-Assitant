@@ -30,6 +30,10 @@ export const SYNC_KINDS = [
   // ADR-0077: one record per call (every start of a session is a call), and each call's own AI notes.
   'call',
   'callNotes',
+  // ADR-0164 (Compass): a session's Compass documents, each call's Compass results, and personal templates.
+  'compassDocument',
+  'compassResult',
+  'compassTemplate',
 ] as const;
 
 /** One kind of synced record. */
@@ -48,6 +52,8 @@ export const SESSION_CHILD_KINDS = [
   'recording',
   'call',
   'callNotes',
+  'compassDocument',
+  'compassResult',
 ] as const satisfies readonly SyncKind[];
 
 /** Size limits for the sync routes (the server enforces them; the client stays under them). */

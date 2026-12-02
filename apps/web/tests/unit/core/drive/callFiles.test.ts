@@ -24,7 +24,12 @@ import { CALL_LOCK_NAME } from '@/core/live/callLock';
 import { NOTES_CUT_OFF_TEXT } from '@/core/notes/cutOff';
 import { saveNotes } from '@/core/storage/notes';
 import { saveUtterance } from '@/core/storage/utterances';
-import type { Session, StoredAnswer, StoredUtterance } from '@/core/storage/types';
+import type {
+  Session,
+  StoredAnswer,
+  StoredCompassResults,
+  StoredUtterance,
+} from '@/core/storage/types';
 import { resetDb } from '../storage/helpers';
 
 beforeEach(resetDb);
@@ -37,6 +42,60 @@ const NOTES: CallNotes = {
   unclear: [{ from: 120, to: 130, reason: 'crosstalk' }],
   lessons: [{ text: 'A PRIVATE LESSON', evidence: 'x' }],
 };
+
+describe('ADR-0168: Compass results in the notes PDF', () => {
+  /** Invented results. */
+  const COMPASS = {
+    callId: 'c1',
+    sessionId: 's1',
+    goals: [{ id: 'b', label: 'Budget range', kind: 'learn', priority: 0 }],
+    results: {
+      scorecard: [{ goalId: 'b', status: 'achieved', evidence: [], note: '' }],
+      facts: [],
+      missing: [],
+      followUps: [],
+      nextSteps: [],
+      summary: 'Short call.',
+      practice: false,
+    },
+    log: [],
+    minutesUsed: 4,
+    createdAt: 1,
+  } as StoredCompassResults;
+
+  /**
+   * The text of the only file.
+   *
+   * @param call The call's notes and results.
+   * @returns Its kinds and the PDF's bytes as text.
+   */
+  async function files(call: Parameters<typeof buildCallViewFiles>[1]) {
+    const session = { id: 's1', type: 'regular', saveTranscript: false } as Session;
+    const made = await buildCallViewFiles(session, call, 'Acme', null);
+    return { kinds: made.map((file) => file.kind), text: (await made[0]?.blob.text()) ?? '' };
+  }
+
+  it('follow the notes in the same file', async () => {
+    const { kinds, text } = await files({
+      lines: [],
+      answers: [],
+      notes: { notes: NOTES, callStartedAt: 1, createdAt: 2 },
+      compass: COMPASS,
+    });
+    expect(kinds).toEqual(['notes-pdf']);
+    expect(text.indexOf('Discussed the plan')).toBeGreaterThan(0);
+    expect(text.indexOf('Compass results')).toBeGreaterThan(text.indexOf('Discussed the plan'));
+    expect(text).toContain('Achieved: Budget range');
+  });
+
+  it('make the file on their own, and nothing changes without them', async () => {
+    const alone = await files({ lines: [], answers: [], notes: null, compass: COMPASS });
+    expect(alone.kinds).toEqual(['notes-pdf']);
+    expect(alone.text).toContain('Compass results');
+    const none = await files({ lines: [], answers: [], notes: null, compass: null });
+    expect(none.kinds).toEqual([]);
+  });
+});
 
 describe('call files', () => {
   it('slices one call out of the session', () => {

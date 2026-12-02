@@ -36,8 +36,10 @@ import { isVoiceCancelKey } from '@/platform/keymap';
 import { useAppearance } from '@/features/appearance/useAppearance';
 import { usePrivate } from '@/features/privacy/usePrivate';
 import { getPlatform } from '@/platform';
+import type { CompassPanel } from '@/core/compass/panel';
 import { CompactView } from './CompactView';
 import { openDashboard } from '@/features/sync/dashboardLink';
+import type { CompassStore } from './overlay/CompassSide';
 import type { LevelStore } from './overlay/parts';
 
 /** Props for CompactLive. */
@@ -93,6 +95,31 @@ function createLevelStore(): LevelStore & {
 }
 
 /**
+ * ADR-0166: creates the store the Compass pieces read, so a Compass update redraws only them (never the answers).
+ *
+ * @returns The store, and how to give it a new card.
+ * Called from: CompactLive
+ */
+function createCompassStore(): CompassStore & {
+  /** Gives it a new card. */
+  set: (panel: CompassPanel | null) => void;
+} {
+  let current: CompassPanel | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => current,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (panel) => {
+      current = panel;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/**
  * The overlay, connected to the live page of the same session.
  *
  * @param props See CompactLiveProps.
@@ -113,6 +140,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   const channel = useRef<LiveChannel | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const levels = useMemo(() => createLevelStore(), []);
+  const compass = useMemo(() => createCompassStore(), []);
   // The latest state, for the shortcut handler (added once).
   const stateRef = useRef<CompactState | null>(null);
   useEffect(() => {
@@ -159,13 +187,14 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     channel.current = link;
     link.onState(setState);
     link.onLevels(levels.set);
+    link.onCompass(compass.set);
     // Ask the live page for what it shows now (it answers with a state update).
     link.send({ type: 'hello' });
     return () => {
       link.close();
       channel.current = null;
     };
-  }, [sessionId, levels]);
+  }, [sessionId, levels, compass]);
 
   // The picture-in-picture window has no route of its own to give the email. It is only for the menu.
   useEffect(() => {
@@ -227,7 +256,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
       } else if (action === 'record') {
         // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R with the overlay focused: the bars ask Start or Stop.
         channel.current?.send({ type: 'record-prompt' });
-      } else channel.current?.send({ type: action });
+      } else if (action !== 'transcript') channel.current?.send({ type: action });
     });
     // ADR-0082: Escape with the overlay focused cancels a voice question while it listens (a menu that is
     // open closes first: CompactView's own Escape). ADR-0123: Voice mode is gone, so nothing else to turn off.
@@ -282,6 +311,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         zoom={zoom}
         fontScale={fontScale}
         levels={levels}
+        compass={compass}
         onCommand={(command) => channel.current?.send(command)}
         onMode={(mode) => getPlatform().setOverlayMode(mode)}
         onLayout={(layout: OverlayLayout) => getPlatform().setOverlayLayout(layout)}

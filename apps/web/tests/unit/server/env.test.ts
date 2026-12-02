@@ -9,7 +9,6 @@ import {
   DEFAULT_ANSWER_MODEL_IDS,
   DEFAULT_GROQ_MODEL,
   getGeminiEnv,
-  getOpenAIEnv,
   getAuthEnv,
   getClaudeEnv,
   getGroqEnv,
@@ -161,22 +160,17 @@ describe('getGroqEnv (ADR-0095)', () => {
   });
 });
 
-describe('getGeminiEnv and getOpenAIEnv (ADR-0099)', () => {
-  it('are null without a key (the provider is then off)', () => {
+describe('getGeminiEnv (ADR-0099)', () => {
+  it('is null without a key (the provider is then off)', () => {
     expect(getGeminiEnv({})).toBeNull();
-    expect(getOpenAIEnv({ OPENAI_API_KEY: '' })).toBeNull();
+    expect(getGeminiEnv({ GEMINI_API_KEY: '' })).toBeNull();
   });
 
-  it('use the default model ids unless their variables name others', () => {
+  it('uses the default model ids unless its variables name others', () => {
     expect(getGeminiEnv({ GEMINI_API_KEY: 'g' })).toEqual({
       apiKey: 'g',
       modelFast: 'gemini-3.5-flash-lite',
       modelSmart: 'gemini-3.6-flash',
-    });
-    expect(getOpenAIEnv({ OPENAI_API_KEY: 'o' })).toEqual({
-      apiKey: 'o',
-      modelFast: 'gpt-5.6-luna',
-      modelSmart: 'gpt-5.6-terra',
     });
     expect(DEFAULT_ANSWER_MODEL_IDS.geminiLite).toBe('gemini-3.5-flash-lite');
     expect(
@@ -184,13 +178,6 @@ describe('getGeminiEnv and getOpenAIEnv (ADR-0099)', () => {
         GEMINI_API_KEY: 'g',
         KITE_MODEL_GEMINI_LITE: 'x',
         KITE_MODEL_GEMINI_FLASH: 'y',
-      }),
-    ).toMatchObject({ modelFast: 'x', modelSmart: 'y' });
-    expect(
-      getOpenAIEnv({
-        OPENAI_API_KEY: 'o',
-        KITE_MODEL_OPENAI_FAST: 'x',
-        KITE_MODEL_OPENAI_SMART: 'y',
       }),
     ).toMatchObject({ modelFast: 'x', modelSmart: 'y' });
   });

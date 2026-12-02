@@ -39,7 +39,6 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: true,
       moreModels: false,
       gemini: false,
-      openai: false,
     });
     // An older server says nothing about Groq: it is not offered.
     expect(await answerModelAccess(reply(200, { deepModel: false }))).toEqual({
@@ -47,7 +46,6 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: false,
       moreModels: false,
       gemini: false,
-      openai: false,
     });
   });
 
@@ -57,18 +55,16 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: false,
       moreModels: false,
       gemini: false,
-      openai: false,
     });
   });
 
-  it('says when this account is in the new-models rollout, and which providers it may use (ADR-0099)', async () => {
-    const body = { deepModel: true, groq: true, moreModels: true, gemini: true, openai: false };
+  it('says when this account is in the Gemini rollout; ADR-0163: an older server saying openai changes nothing', async () => {
+    const body = { deepModel: true, groq: true, moreModels: true, gemini: true, openai: true };
     expect(await answerModelAccess(reply(200, body))).toEqual({
       smart: true,
       groq: true,
       moreModels: true,
       gemini: true,
-      openai: false,
     });
   });
 });

@@ -28,6 +28,7 @@ import {
 import type { StoredAnswer } from '@/core/storage/types';
 import type { DisplayTerm } from '@/core/transcript/display';
 import { formatElapsed, type SpeakerNames } from '@/core/transcript/turns';
+import { LINE_IDS_ATTRIBUTE, lineIdsOf } from '@/features/review/transcriptLink';
 
 /** The small tag beside "Paramount AI" for an answer that was not to something said ('' for none). */
 const MODE_TAGS: Readonly<Record<StoredAnswer['mode'], string>> = {
@@ -200,8 +201,10 @@ export function ConversationTab({ call, names, terms }: ConversationTabProps) {
             return (
               <li key={entry.turn.id} className={mine ? 'flex justify-end' : 'flex justify-start'}>
                 <div
+                  // ADR-0168: a Compass quote goes to its line here.
+                  {...{ [LINE_IDS_ATTRIBUTE]: lineIdsOf(entry.turn.parts) }}
                   className={[
-                    'max-w-[85%] rounded-card px-4 py-2.5',
+                    'max-w-[85%] rounded-card px-4 py-2.5 data-[marked]:ring-2 data-[marked]:ring-ui-accent',
                     mine ? 'border border-ui-border bg-ui-surface' : 'bg-ui-subtle',
                   ].join(' ')}
                 >

@@ -168,11 +168,12 @@ export const PAIR_SCREEN_MARGIN = 16;
  * column (100 % is bar 1's width): 1.4 × bar 1, at least PAIR_ROW_MIN, never wider than the window (100cqw: the
  * overlay's root, the nearest named container). The user's dragged share (ADR-0113) applies to the answer alone.
  *
+ * @param rowMin The narrowest the row is made, CSS px (ADR-0166: wider with Compass in the row).
  * @returns A CSS width.
  * Called from: CompactView.tsx; tests
  */
-export function pairWidthStyle(): string {
-  return `min(100cqw, max(${PAIR_ROW_MIN}px, ${Math.round(PAIR_WIDTH_FACTOR * 100)}%))`;
+export function pairWidthStyle(rowMin = PAIR_ROW_MIN): string {
+  return `min(100cqw, max(${rowMin}px, ${Math.round(PAIR_WIDTH_FACTOR * 100)}%))`;
 }
 
 /**
@@ -184,6 +185,7 @@ export function pairWidthStyle(): string {
  * @param input.root   The overlay root's width, CSS px of the page (the window at the page's zoom).
  * @param input.window The window's width, DIPs (window.innerWidth).
  * @param input.screen The width of the screen's work area, DIPs (screen.availWidth).
+ * @param input.rowMin The narrowest the row is made, CSS px (default PAIR_ROW_MIN).
  * @returns The window's width, whole DIPs.
  * Called from: usePairWindow.ts; tests
  */
@@ -196,12 +198,14 @@ export function pairWindowWidth(input: {
   window: number;
   /** The screen's work area width, DIPs. */
   screen: number;
+  /** ADR-0166: the narrowest the row is made, CSS px (default PAIR_ROW_MIN). */
+  rowMin?: number;
 }): number {
-  const { bar1, root, window, screen } = input;
+  const { bar1, root, window, screen, rowMin = PAIR_ROW_MIN } = input;
   if (!(root > 0) || !(window > 0)) return Math.round(window);
   // DIPs per CSS px: the page's zoom (CSS zoom on the page; the window itself is in DIPs).
   const scale = window / root;
-  const row = Math.max(PAIR_ROW_MIN, PAIR_WIDTH_FACTOR * bar1);
+  const row = Math.max(rowMin, PAIR_WIDTH_FACTOR * bar1);
   const most = screen > 0 ? screen - 2 * PAIR_SCREEN_MARGIN : Infinity;
   return Math.round(Math.max(window, Math.min(most, Math.ceil(row * scale))));
 }

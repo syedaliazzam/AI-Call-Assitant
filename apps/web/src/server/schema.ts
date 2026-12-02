@@ -227,7 +227,7 @@ export const usageDay = pgTable(
      * Claude Haiku still counts here. Added by migration 0011 with 0 for every existing row.
      */
     geminiRequests: integer('gemini_requests').default(0).notNull(),
-    /** ADR-0099: the same for OpenAI (the GPT answer models). Added by migration 0011. */
+    /** ADR-0099: the same for OpenAI (the GPT answer models). Added by migration 0011. ADR-0163: old counts only. */
     openaiRequests: integer('openai_requests').default(0).notNull(),
   },
   // One row per user and day: the counter is increased in place (INSERT … ON CONFLICT).
@@ -645,4 +645,109 @@ export const liveCallLock = pgTable(
     // One lock per session of an account; another account's identical session id is a different row.
     primaryKey({ columns: [table.userId, table.sessionId] }),
   ],
+);
+
+/**
+ * ADR-0167 (Compass): every version of the company's Compass instructions an admin saved, one row per save,
+ * never changed or deleted; the newest is in force. Company text only, never call data; never logged.
+ */
+export const compassInstructions = pgTable(
+  'compass_instructions',
+  {
+    /** Random UUID (crypto.randomUUID()). */
+    id: text('id').primaryKey(),
+    /** The instructions as the admin wrote them; '' means none. */
+    text: text('text').notNull(),
+    /** The admin's short note about this version, or null. */
+    note: text('note'),
+    /** The admin who saved it; null once that account is deleted (the version stays). */
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    /** When it was saved. */
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // The same limits as the page and the server (COMPASS_LIMITS.companyInstructions; a short note).
+    check('compass_instructions_text_check', sql`char_length(${table.text}) <= 2000`),
+    // A note is one short line.
+    check(
+      'compass_instructions_note_check',
+      sql`${table.note} is null or char_length(${table.note}) <= 200`,
+    ),
+  ],
+);
+
+/**
+ * ADR-0167 (Compass): every version of each company template, one row per save, never changed or deleted. The
+ * highest version is the one offered; one with archived = true takes the template off the lists, and sessions
+ * made from an older version still find it. Company text only, never call data; never logged.
+ */
+export const compassTemplates = pgTable(
+  'compass_templates',
+  {
+    /** The template's id (a random UUID; 'company:<id>' everywhere else). */
+    templateId: text('template_id').notNull(),
+    /** Its version, from 1. */
+    version: integer('version').notNull(),
+    /** Its name. */
+    name: text('name').notNull(),
+    /** The kind of meeting (MEETING_TYPES). */
+    meetingType: text('meeting_type').notNull(),
+    /** The suggested meeting goal. */
+    goal: text('goal').notNull(),
+    /** Its goals, as JSON (CompassGoal[]). */
+    goals: text('goals').notNull(),
+    /** How to steer this kind of meeting. */
+    playbook: text('playbook').notNull(),
+    /** Suggested length in minutes, or null. */
+    plannedMinutes: integer('planned_minutes'),
+    /** True for a version that takes the template off the lists. */
+    archived: boolean('archived').default(false).notNull(),
+    /** The admin who saved it; null once that account is deleted. */
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    /** When it was saved. */
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // One row per version of a template.
+    primaryKey({ columns: [table.templateId, table.version] }),
+    // The database refuses over-long text, whatever the code does (COMPASS_LIMITS).
+    check('compass_templates_name_check', sql`char_length(${table.name}) <= 80`),
+    // The meeting goal is one sentence.
+    check('compass_templates_goal_check', sql`char_length(${table.goal}) <= 500`),
+    // The goals' JSON: 16 goals at their limits.
+    check('compass_templates_goals_check', sql`char_length(${table.goals}) <= 40000`),
+    // About 800 tokens.
+    check('compass_templates_playbook_check', sql`char_length(${table.playbook}) <= 3200`),
+  ],
+);
+
+/**
+ * ADR-0167 (Compass): how much each account used Compass on each day (UTC): runs, tokens and the estimated cost,
+ * for the account's daily cap and Admin → Compass. Its own counter: Compass never counts towards usage_day
+ * (ADR-0036). Counts only, never text.
+ */
+export const compassUsageDay = pgTable(
+  'compass_usage_day',
+  {
+    /** The account; its rows go when the account is deleted. */
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The day, as 'YYYY-MM-DD' in UTC. */
+    day: text('day').notNull(),
+    /** Live runs asked for that day (refused ones too). */
+    liveRuns: integer('live_runs').default(0).notNull(),
+    /** Other runs: drafts, digests and results. */
+    otherRuns: integer('other_runs').default(0).notNull(),
+    /** Input tokens, cached ones left out. */
+    inputTokens: integer('input_tokens').default(0).notNull(),
+    /** Input tokens read from the provider's prompt cache. */
+    cachedTokens: integer('cached_tokens').default(0).notNull(),
+    /** Output tokens. */
+    outputTokens: integer('output_tokens').default(0).notNull(),
+    /** Estimated cost in millionths of a dollar. */
+    costMicros: integer('cost_micros').default(0).notNull(),
+  },
+  // One row per user and day: the counters are increased in place (INSERT … ON CONFLICT).
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
 );

@@ -211,6 +211,7 @@ describe('browserPlatform: what only the desktop app has (v1.1.0)', () => {
     expect(browserPlatform.overlayIconMode()).toBe(false);
     expect(() => browserPlatform.moveOverlay(1, 2)).not.toThrow();
     expect(() => browserPlatform.setChatHotkey(true)).not.toThrow();
+    expect(() => browserPlatform.setTranscriptHotkey(true)).not.toThrow();
   });
 
   it('has no home panel and no panels to fit, and those calls do nothing', () => {

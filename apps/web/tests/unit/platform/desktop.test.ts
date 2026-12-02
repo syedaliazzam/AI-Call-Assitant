@@ -416,6 +416,8 @@ describe('createDesktopPlatform: the icon and the chat shortcut (spec S13, S14)'
     expect(platform.overlayIconMode()).toBe(false);
     expect(() => platform.moveOverlay(1, 2)).not.toThrow();
     expect(() => platform.setChatHotkey(true)).not.toThrow();
+    // ADR-0166: an older shell has no Transcript hold.
+    expect(() => platform.setTranscriptHotkey(true)).not.toThrow();
   });
 
   it('a 1.2.0 shell gets both, and a failed call stays quiet', () => {
@@ -426,6 +428,7 @@ describe('createDesktopPlatform: the icon and the chat shortcut (spec S13, S14)'
         throw new Error('ipc closed');
       }),
       setChatHotkey: vi.fn(async () => undefined),
+      setTranscriptHotkey: vi.fn(async () => undefined),
     };
     const platform = createDesktopPlatform(bridge);
     expect(platform.overlayIconMode()).toBe(true);
@@ -433,6 +436,8 @@ describe('createDesktopPlatform: the icon and the chat shortcut (spec S13, S14)'
     expect(bridge.moveOverlay).toHaveBeenCalledWith(3, 4);
     platform.setChatHotkey(true);
     expect(bridge.setChatHotkey).toHaveBeenCalledWith(true);
+    platform.setTranscriptHotkey(true);
+    expect(bridge.setTranscriptHotkey).toHaveBeenCalledWith(true);
   });
 });
 

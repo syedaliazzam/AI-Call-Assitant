@@ -75,8 +75,6 @@ async function runLatencyPage(page: Page): Promise<void> {
   const query = new URLSearchParams({
     ...(process.env.KITE_LATENCY_MODEL ? { model: process.env.KITE_LATENCY_MODEL } : {}),
     ...(process.env.KITE_LATENCY_SESSION ? { session: process.env.KITE_LATENCY_SESSION } : {}),
-    // ADR-0099: KITE_LATENCY_TIER=priority asks OpenAI for priority processing (a GPT model).
-    ...(process.env.KITE_LATENCY_TIER ? { tier: process.env.KITE_LATENCY_TIER } : {}),
     // ADR-0100: KITE_LATENCY_GAP_MS spaces the answers (for example 20000 for 20 s).
     ...(process.env.KITE_LATENCY_GAP_MS ? { gap: process.env.KITE_LATENCY_GAP_MS } : {}),
   }).toString();

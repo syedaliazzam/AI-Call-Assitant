@@ -8,21 +8,27 @@
  *   Claude is unavailable, or (ADR-0121) when the same request would fail the same way again;
  * - Drive: queued once the notes are settled (its own job, from this call), or 'off' when the account does
  *   not save to Drive; never before the notes;
- * - one call failing never stops the others.
+ * - one call failing never stops the others;
+ * - ADR-0168: Compass results are written once between the notes and Drive; a failure leaves the notes and Drive as
+ *   they are and is tried again the next time the app opens, not before; calls without Compass are as before;
+ * - the lines handed over keep the other side's voices (speaker labels, ADR-0138).
  * All values are invented; nothing reaches a server.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  MAX_COMPASS_ATTEMPTS,
   MAX_NOTES_ATTEMPTS,
   NOTES_RETRY_MS,
   handOffCall,
+  handOffLines,
   markCallLiveHere,
   nextAfterCallStep,
   runAfterCall,
   type AfterCallDeps,
   type CallNotesData,
 } from '@/core/live/afterCall';
-import type { NotesOutcome } from '@/core/notes/generate';
+import type { CompassResultsOutcome } from '@/core/compass/afterCall';
+import type { NotesLine, NotesOutcome } from '@/core/notes/generate';
 import type { CallJobInput } from '@/core/storage/driveCallJobs';
 import type { Session, StoredCall } from '@/core/storage/types';
 
@@ -60,6 +66,8 @@ interface Seen {
   notes: { lines: number; answers: number }[];
   /** The Drive jobs queued. */
   queued: CallJobInput[];
+  /** The lines each Compass try read (ADR-0168), and how many Drive jobs were queued before it. */
+  compass: { lines: NotesLine[]; queuedBefore: number }[];
 }
 
 /**
@@ -72,13 +80,14 @@ function world(
   calls: StoredCall[],
   options: {
     outcome?: (call: StoredCall) => NotesOutcome;
+    compass?: () => CompassResultsOutcome;
     data?: Partial<CallNotesData>;
     saves?: boolean;
     live?: boolean;
   } = {},
 ) {
   const records = new Map(calls.map((one) => [one.id, { ...one }]));
-  const seen: Seen = { notes: [], queued: [] };
+  const seen: Seen = { notes: [], queued: [], compass: [] };
   const deps: AfterCallDeps = {
     calls: async () => [...records.values()],
     update: async (id, changes) => {
@@ -99,6 +108,10 @@ function world(
     writeNotes: async (one, input) => {
       seen.notes.push({ lines: input.lines.length, answers: input.answers.length });
       return options.outcome?.(one) ?? ({ status: 'saved', stored: {} } as unknown as NotesOutcome);
+    },
+    writeCompass: async (_one, input) => {
+      seen.compass.push({ lines: input.lines, queuedBefore: seen.queued.length });
+      return options.compass?.() ?? { status: 'saved' };
     },
     driveSaves: async () => options.saves ?? true,
     queueDrive: async (input) => {
@@ -278,5 +291,133 @@ describe('runAfterCall', () => {
     await runAfterCall(w.deps);
     expect(w.records.get('c10')!.drive.state).toBe('off');
     expect(w.seen.queued).toHaveLength(0);
+  });
+});
+
+describe('Compass results (ADR-0168)', () => {
+  it('come after the notes and before Drive, once', async () => {
+    const w = world([call('k1', { compass: 'waiting' })]);
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(1);
+    expect(w.seen.compass[0]?.queuedBefore).toBe(0);
+    expect(w.seen.queued).toHaveLength(1);
+    expect(w.records.get('k1')).toMatchObject({
+      notesState: 'saved',
+      compass: 'saved',
+      drive: { state: 'queued' },
+    });
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(1);
+  });
+
+  it('a failure leaves the notes and Drive as they are, and is not tried again by this page', async () => {
+    const w = world([call('k2', { compass: 'waiting' })], {
+      compass: () => ({ status: 'failed', code: 'disabled' }),
+    });
+    await runAfterCall(w.deps);
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(1);
+    expect(w.seen.notes).toHaveLength(1);
+    expect(w.seen.queued).toHaveLength(1);
+    expect(w.records.get('k2')).toMatchObject({
+      notesState: 'saved',
+      compass: 'retry',
+      compassAttempts: 1,
+      drive: { state: 'queued' },
+    });
+  });
+
+  it('an error in it never stops Drive', async () => {
+    const w = world([call('k3', { compass: 'waiting' })], {
+      compass: () => {
+        throw new Error('invented');
+      },
+    });
+    await runAfterCall(w.deps);
+    expect(w.seen.queued).toHaveLength(1);
+    expect(w.records.get('k3')?.compass).toBe('retry');
+  });
+
+  it('is tried again on the next app open, and given up after the last try', async () => {
+    const done = { notesState: 'saved' as const, drive: { state: 'done' as const } };
+    const w = world(
+      [call('k4', { ...done, compass: 'retry', compassAttempts: MAX_COMPASS_ATTEMPTS - 1 })],
+      { compass: () => ({ status: 'failed', code: 'retry_later' }) },
+    );
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(1);
+    expect(w.records.get('k4')).toMatchObject({ compass: 'failed', drive: { state: 'done' } });
+    // Saved lines are read then: nothing is handed over any more.
+    expect(w.seen.compass[0]?.lines[0]?.text).toBe('saved line');
+  });
+
+  it('is not tried again here when it failed while this page was open', async () => {
+    const done = { notesState: 'saved' as const, drive: { state: 'done' as const } };
+    const w = world([
+      call('k5', { ...done, compass: 'retry', compassAttempts: 1, updatedAt: Date.now() + 60_000 }),
+    ]);
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(0);
+  });
+
+  it('a refused request is not tried again', async () => {
+    const w = world([call('k6', { compass: 'waiting' })], {
+      compass: () => ({ status: 'failed', code: 'bad_request' }),
+    });
+    await runAfterCall(w.deps);
+    expect(w.records.get('k6')?.compass).toBe('failed');
+  });
+
+  it('reads the lines handed over, and fails when they are lost with the window', async () => {
+    const off = { compass: 'waiting' as const, saveTranscript: false };
+    const kept = world([call('k7', off)], { data: { lines: [] } });
+    handOffCall('k7', { lines: [{ speaker: 'you', text: 'heard', tStart: 1, id: 'u1' }] });
+    await runAfterCall(kept.deps);
+    expect(kept.seen.compass[0]?.lines).toEqual([
+      { speaker: 'you', text: 'heard', tStart: 1, id: 'u1' },
+    ]);
+    const lost = world([call('k8', off)], { data: { lines: [] } });
+    await runAfterCall(lost.deps);
+    expect(lost.seen.compass).toHaveLength(0);
+    expect(lost.records.get('k8')?.compass).toBe('failed');
+    expect(lost.seen.queued).toHaveLength(1);
+  });
+
+  it('a call without Compass is as before', async () => {
+    const w = world([call('k9')]);
+    await runAfterCall(w.deps);
+    expect(w.seen.compass).toHaveLength(0);
+    expect(w.records.get('k9')).not.toHaveProperty('compass');
+    const saved = call('x', { notesState: 'saved' });
+    expect(nextAfterCallStep(saved, false, NOW)).toBe('drive');
+    expect(nextAfterCallStep({ ...saved, compass: 'waiting' }, false, NOW)).toBe('compass');
+    expect(nextAfterCallStep({ ...saved, compass: 'retry' }, false, NOW, true)).toBe('drive');
+    const drained: StoredCall = { ...saved, compass: 'retry', drive: { state: 'done' } };
+    expect(nextAfterCallStep(drained, false, NOW, true)).toBe('compass');
+    expect(nextAfterCallStep(drained, false, NOW, false)).toBe('none');
+  });
+});
+
+describe('handOffLines', () => {
+  it('gives each line its saved id', () => {
+    expect(
+      handOffLines(
+        [{ id: 'u1', speaker: 'you', text: 'Hi.', tStart: 2, final: true }],
+        (id) => `s:c:${id}`,
+      ),
+    ).toEqual([{ id: 's:c:u1', speaker: 'you', text: 'Hi.', tStart: 2 }]);
+  });
+
+  it("keeps the final lines with the other side's voices, and drops what may still change", () => {
+    expect(
+      handOffLines([
+        { speaker: 'them', text: 'Hello.', tStart: 1, final: true, voice: 2 },
+        { speaker: 'you', text: 'Hi.', tStart: 2, final: true },
+        { speaker: 'them', text: 'So', tStart: 3, final: false, voice: 1 },
+      ]),
+    ).toEqual([
+      { speaker: 'them', text: 'Hello.', tStart: 1, voice: 2 },
+      { speaker: 'you', text: 'Hi.', tStart: 2 },
+    ]);
   });
 });

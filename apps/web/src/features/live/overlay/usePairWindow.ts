@@ -38,6 +38,8 @@ export interface PairWindowInput {
   root: RefObject<HTMLDivElement | null>;
   /** Bar 1's box (the row is about 1.4 × its width). */
   bar1: RefObject<HTMLDivElement | null>;
+  /** ADR-0166: the narrowest the row is made, CSS px (Compass and the answer, or with the transcript too). */
+  rowMin?: number;
 }
 
 /**
@@ -47,9 +49,11 @@ export interface PairWindowInput {
  * Called from: CompactView.tsx
  */
 export function usePairWindow(input: PairWindowInput): void {
-  const { shown, full, column, root, bar1 } = input;
+  const { shown, full, column, root, bar1, rowMin } = input;
   // The growth not yet undone.
   const growthRef = useRef<PairGrowth | null>(null);
+  // ADR-0166: the row it was grown for: a wider one (Compass, the transcript and the answer) grows it further.
+  const grownFor = useRef(0);
   // The page passes a new function on each render: the latest is used, and its change never re-runs the effect.
   const onResize = useRef(input.onResize);
   useEffect(() => {
@@ -94,8 +98,11 @@ export function usePairWindow(input: PairWindowInput): void {
     }
     const current = growthRef.current;
     if (shown) {
-      if (current) return;
+      const needed = rowMin ?? 0;
+      if (current && grownFor.current >= needed) return;
+      grownFor.current = needed;
       const wanted = pairWindowWidth({
+        ...(rowMin === undefined ? {} : { rowMin }),
         bar1: bar.offsetWidth,
         root: rootWidth,
         window: windowWidth,
@@ -105,11 +112,13 @@ export function usePairWindow(input: PairWindowInput): void {
       if (delta <= 1) return;
       // The bars' own width now: bar 1 is often squeezed (it gives way in a narrow window), and in the wider
       // window it would spread out again; held at this width it stays exactly as it is.
-      const record = {
-        base: rootWidth,
-        grown: rootWidth + delta / scale,
-        bars: barsColumn.offsetWidth,
-      };
+      const record = current
+        ? { ...current, grown: rootWidth + delta / scale }
+        : {
+            base: rootWidth,
+            grown: rootWidth + delta / scale,
+            bars: barsColumn.offsetWidth,
+          };
       growthRef.current = record;
       // The bars are held at their width before the window grows, so they never move.
       hold(record.bars);
@@ -119,6 +128,7 @@ export function usePairWindow(input: PairWindowInput): void {
     }
     if (!current) return;
     growthRef.current = null;
+    grownFor.current = 0;
     setPairGrowth(null);
     const delta = Math.round(windowWidth - current.base * scale);
     if (delta <= 1) {
@@ -140,5 +150,5 @@ export function usePairWindow(input: PairWindowInput): void {
     view.addEventListener('resize', onWindowResize);
     const timer = setTimeout(release, NARROW_WAIT_MS);
     return release;
-  }, [shown, full, column, root, bar1]);
+  }, [shown, full, column, root, bar1, rowMin]);
 }

@@ -1,0 +1,185 @@
+/**
+ * File: apps/web/src/server/compass/provider.ts
+ * Purpose: Compass's one interface to its AI provider (ADR-0164): liveTurn (streamed), draftGoals, digestDocs and
+ *          results. The provider and the models are settings (src/server/compass/env.ts); OpenAI is the only one.
+ *          There is no fallback to any other provider: without the key Compass is unavailable.
+ * Used by: app/api/compass/{live,draft,digest,results}/route.ts
+ * Depends on: src/server/compass/env.ts, src/server/compass/openai.ts
+ * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md
+ *
+ * Nothing here may import the answers' provider code (a unit test checks the folder's imports).
+ */
+import 'server-only';
+import type { AnswerUsage } from '@kite/shared';
+import { getCompassEnv, type CompassEnv } from './env';
+import { openaiJson, openaiStream, type OpenAICompassInput } from './openai';
+
+/** The text a request sends, in cache order: the fixed part first, the changing part last. */
+export interface CompassPrompt {
+  /** The fixed part (contract, company, playbook, brief): the same bytes for a whole call. */
+  system: string;
+  /** The changing part. */
+  user: string;
+}
+
+/** A finished reply. */
+export interface CompassReply {
+  /** The reply's JSON text. Never logged. */
+  text: string;
+  /** Token usage. */
+  usage: AnswerUsage;
+  /** The model that answered. */
+  model: string;
+}
+
+/** What a provider does for Compass. */
+export interface CompassProvider {
+  /** The live model's id (for the usage record). */
+  liveModel: string;
+  /** The results model's id. */
+  resultsModel: string;
+  /**
+   * One live run, streamed as pieces of JSON text.
+   * @param prompt   The prompt.
+   * @param schema   The strict JSON schema.
+   * @param cacheKey The call's id.
+   * @param signal   Aborts the request.
+   */
+  liveTurn(
+    prompt: CompassPrompt,
+    schema: Readonly<Record<string, unknown>>,
+    cacheKey: string,
+    signal: AbortSignal,
+  ): AsyncGenerator<string, AnswerUsage, undefined>;
+  /**
+   * "Draft goals for me".
+   * @param prompt The prompt.
+   * @param schema The strict JSON schema.
+   * @param signal Aborts the request.
+   */
+  draftGoals(
+    prompt: CompassPrompt,
+    schema: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+  ): Promise<CompassReply>;
+  /**
+   * The documents' digest.
+   * @param prompt The prompt.
+   * @param schema The strict JSON schema.
+   * @param signal Aborts the request.
+   */
+  digestDocs(
+    prompt: CompassPrompt,
+    schema: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+  ): Promise<CompassReply>;
+  /**
+   * The after-call results.
+   * @param prompt   The prompt.
+   * @param schema   The strict JSON schema.
+   * @param cacheKey The call's id.
+   * @param signal   Aborts the request.
+   */
+  results(
+    prompt: CompassPrompt,
+    schema: Readonly<Record<string, unknown>>,
+    cacheKey: string,
+    signal: AbortSignal,
+  ): Promise<CompassReply>;
+}
+
+/** Output limits, tokens. */
+export const COMPASS_MAX_TOKENS = {
+  /** A live run (a full reply is about 600). */
+  live: 1_400,
+  /** Drafted goals. */
+  draft: 1_800,
+  /** A digest (1,500 tokens, with room for the JSON around it). */
+  digest: 2_200,
+  /** Results. */
+  results: 6_000,
+} as const;
+
+/**
+ * The OpenAI provider.
+ *
+ * @param env       Compass's settings (with a key).
+ * @param apiKey    The key.
+ * @param fetchImpl fetch (tests replace it).
+ * @returns The provider.
+ * Called from: compassProvider()
+ */
+function openaiProvider(
+  env: CompassEnv,
+  apiKey: string,
+  fetchImpl?: typeof fetch,
+): CompassProvider {
+  const base = { apiKey, fetchImpl };
+  const json = async (input: Omit<OpenAICompassInput, 'apiKey' | 'fetchImpl'>) => ({
+    ...(await openaiJson({ ...base, ...input })),
+    model: input.model,
+  });
+  return {
+    liveModel: env.modelLive,
+    resultsModel: env.modelResults,
+    liveTurn: (prompt, schema, cacheKey, signal) =>
+      openaiStream({
+        ...base,
+        model: env.modelLive,
+        prompt,
+        schema,
+        schemaName: 'compass_live',
+        reasoning: 'none',
+        maxTokens: COMPASS_MAX_TOKENS.live,
+        cacheKey,
+        signal,
+      }),
+    draftGoals: (prompt, schema, signal) =>
+      json({
+        model: env.modelLive,
+        prompt,
+        schema,
+        schemaName: 'compass_draft',
+        reasoning: 'none',
+        maxTokens: COMPASS_MAX_TOKENS.draft,
+        signal,
+      }),
+    digestDocs: (prompt, schema, signal) =>
+      json({
+        model: env.modelLive,
+        prompt,
+        schema,
+        schemaName: 'compass_digest',
+        reasoning: 'none',
+        maxTokens: COMPASS_MAX_TOKENS.digest,
+        signal,
+      }),
+    results: (prompt, schema, cacheKey, signal) =>
+      json({
+        model: env.modelResults,
+        prompt,
+        schema,
+        schemaName: 'compass_results',
+        reasoning: 'low',
+        maxTokens: COMPASS_MAX_TOKENS.results,
+        cacheKey,
+        signal,
+      }),
+  };
+}
+
+/**
+ * The provider in force.
+ *
+ * @param env       Compass's settings (default: the server's).
+ * @param fetchImpl fetch (tests replace it).
+ * @returns The provider, or null when Compass is unavailable (an unknown provider, or no key).
+ * Called from: app/api/compass/*; tests
+ */
+export function compassProvider(
+  env: CompassEnv = getCompassEnv(),
+  fetchImpl?: typeof fetch,
+): CompassProvider | null {
+  if (env.provider !== 'openai' || env.apiKey === null) return null;
+  return openaiProvider(env, env.apiKey, fetchImpl);
+}

@@ -28,10 +28,6 @@ export interface UsageTableRow {
   geminiToday: number;
   /** ADR-0099: of the last 7 days' requests, how many went to Gemini. */
   geminiLastDays: number;
-  /** ADR-0099: of today's requests, how many went to OpenAI. */
-  openaiToday: number;
-  /** ADR-0099: of the last 7 days' requests, how many went to OpenAI. */
-  openaiLastDays: number;
 }
 
 /** The daily-limit form's state after a submit (useActionState). Never thrown. */

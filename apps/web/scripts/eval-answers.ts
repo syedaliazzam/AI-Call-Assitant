@@ -49,9 +49,9 @@
  *                       scripts/lib/guard-view.ts). From 20 Nov 2026 a run the page asked again is graded
  *                       on the retry (what the user sees); the discarded first reply is graded too, only
  *                       for the "runs graded on the retry" line
- *            --model=<gemini-lite|gpt-luna|gemini-flash|gpt-terra>  ADR-0099: live answers from that
- *                       Gemini or GPT model (its id from KITE_MODEL_GEMINI_* / KITE_MODEL_OPENAI_*, its key
- *                       GEMINI_API_KEY / OPENAI_API_KEY), with the same prompt and latency settings as the
+ *            --model=<gemini-lite|gemini-flash>  ADR-0099: live answers from that
+ *                       Gemini model (its id from KITE_MODEL_GEMINI_*, its key
+ *                       GEMINI_API_KEY; ADR-0163: no GPT model), with the same prompt and latency settings as the
  *                       answer route; the grader stays Sonnet. Ask AI scenarios stay on Claude.
  *          Every paid run also saves per-scenario scores and grader reasons to a git-ignored
  *          file (scripts/lib/eval-results.ts), so a drop can be diagnosed without another run.
@@ -62,7 +62,7 @@
  * Depends on: src/server/prompt.ts (buildPrompt, sessionBlock), src/server/prompts/defaults.ts (the
  *             default global prompts and LEGACY_HEADING, ADR-0089),
  *             src/server/claude.ts (streamReply, jsonReply), src/server/env.ts, @kite/shared,
- *             src/server/gemini.ts and src/server/openai.ts (--model, ADR-0099),
+ *             src/server/gemini.ts (--model, ADR-0099),
  *             scripts/lib/eval-options.ts (options, groups, estimate),
  *             scripts/lib/eval-results.ts (the saved results)
  * Key: refuses to run without ANTHROPIC_API_KEY (scripts/lib/require-key.ts). A paid run: agree
@@ -100,9 +100,8 @@ import {
 import { buildClaimCorpus, checkClaims, needsClaimCheck } from '@/core/answer/claimCheck';
 import { findSimilarAnswer } from '@/core/answer/similar';
 import { jsonReply, ReplyRefusedError, streamReply } from '@/server/claude';
-import { getClaudeEnv, getGeminiEnv, getOpenAIEnv } from '@/server/env';
+import { getClaudeEnv, getGeminiEnv } from '@/server/env';
 import { streamGeminiReply } from '@/server/gemini';
-import { streamOpenAIReply } from '@/server/openai';
 import { buildKiteChatPrompt, KITE_CHAT_MAX_TOKENS } from '@/server/kite-chat';
 import {
   ANSWER_MAX_TOKENS,
@@ -461,8 +460,6 @@ const NO_EXPERIMENT: Experiment = { options: {}, smartForExperience: false };
 export interface ProviderModel {
   /** The answer model asked for. */
   model: AnswerModel;
-  /** 'gemini' or 'openai'. */
-  provider: 'gemini' | 'openai';
   /** The provider's key (never printed). */
   apiKey: string;
   /** The model id, for example 'gemini-3.5-flash-lite'. */
@@ -470,8 +467,8 @@ export interface ProviderModel {
 }
 
 /**
- * ADR-0099: reads --model. Only the Gemini and GPT models are taken (Claude is the default; Groq is not part
- * of this evaluation).
+ * ADR-0099: reads --model. Only the Gemini models are taken (Claude is the default; Groq is not part
+ * of this evaluation; ADR-0163: the GPT models are retired).
  *
  * @param argv process.argv.slice(2).
  * @returns The answer model, or null when --model is not given.
@@ -483,8 +480,8 @@ export function parseAnswerModel(argv: readonly string[]): AnswerModel | null {
   const at = argv.indexOf('--model');
   const value = joined ? joined.slice('--model='.length) : at === -1 ? null : (argv[at + 1] ?? '');
   if (value === null) return null;
-  if (!isAnswerModel(value) || (providerOf(value) !== 'gemini' && providerOf(value) !== 'openai')) {
-    throw new Error('--model must be gemini-lite, gpt-luna, gemini-flash or gpt-terra');
+  if (!isAnswerModel(value) || providerOf(value) !== 'gemini') {
+    throw new Error('--model must be gemini-lite or gemini-flash');
   }
   return value;
 }
@@ -492,21 +489,16 @@ export function parseAnswerModel(argv: readonly string[]): AnswerModel | null {
 /**
  * ADR-0099: the key and model id for --model, as the answer route picks them.
  *
- * @param model The Gemini or GPT model.
+ * @param model The Gemini model.
  * @returns The provider model.
  * @throws Error('--model …') when the provider's key is not set.
  * Called from: main()
  */
 function providerModel(model: AnswerModel): ProviderModel {
-  const provider = providerOf(model) === 'gemini' ? 'gemini' : 'openai';
-  const env = provider === 'gemini' ? getGeminiEnv() : getOpenAIEnv();
-  if (!env) {
-    throw new Error(
-      `--model=${model} needs ${provider === 'gemini' ? 'GEMINI_API_KEY' : 'OPENAI_API_KEY'}`,
-    );
-  }
-  const smarter = model === 'gemini-flash' || model === 'gpt-terra';
-  return { model, provider, apiKey: env.apiKey, modelId: smarter ? env.modelSmart : env.modelFast };
+  const env = getGeminiEnv();
+  if (!env) throw new Error(`--model=${model} needs GEMINI_API_KEY`);
+  const smarter = model === 'gemini-flash';
+  return { model, apiKey: env.apiKey, modelId: smarter ? env.modelSmart : env.modelFast };
 }
 
 /**
@@ -521,7 +513,7 @@ function providerModel(model: AnswerModel): ProviderModel {
  * @param theirName      ADR-0093: the other person's name for every scenario (--their-name), or null.
  * @param earlier        Consistency scenarios: the first answer, in the conversation, and the
  *                       question asked again.
- * @param third          ADR-0099: the Gemini or GPT model live answers come from (--model), or null.
+ * @param third          ADR-0099: the Gemini model live answers come from (--model), or null.
  * @param spoken         ADR-0101: send a typed question as a spoken one (--spoken).
  * @param experiment     19 Nov 2026: the claimed-experience experiments (none by default).
  * @returns The answer.
@@ -613,7 +605,7 @@ async function answerScenario(
     experiment.options.cvMatchSignal !== false &&
     sent.session !== undefined &&
     noCvMatchLines(sent, experienceApplies(sent.session)).length > 0;
-  // ADR-0099: with --model, live answers come from that Gemini or GPT model (the route's latency settings);
+  // ADR-0099: with --model, live answers come from that Gemini model (the route's latency settings);
   // Ask AI stays on Claude, as in the app.
   const viaThird = third !== null && !page;
   const model = viaThird ? third.modelId : page || smartModel ? models.smart : models.fast;
@@ -635,9 +627,7 @@ async function answerScenario(
   const request_ = async (): Promise<{ raw: string; usage: AnswerUsage }> => {
     let text = '';
     const reply = viaThird
-      ? third.provider === 'gemini'
-        ? streamGeminiReply({ apiKey: third.apiKey, model: third.modelId, ...prompt, maxTokens })
-        : streamOpenAIReply({ apiKey: third.apiKey, model: third.modelId, ...prompt, maxTokens })
+      ? streamGeminiReply({ apiKey: third.apiKey, model: third.modelId, ...prompt, maxTokens })
       : streamReply({
           model,
           // ADR-0107: --model=sonnet answers on the smart tier's settings (the API refuses thinking off for it).
@@ -1057,7 +1047,7 @@ async function main(): Promise<void> {
   const sonnet = process.argv.slice(2).includes('--model=sonnet');
   const argv = process.argv.slice(2).filter((arg) => arg !== '--model=sonnet');
   const options = parseEvalArgs(argv, 2);
-  // ADR-0099: --model, the Gemini or GPT model live answers come from (null: Claude Haiku as before).
+  // ADR-0099: --model, the Gemini model live answers come from (null: Claude Haiku as before).
   const answerModel = parseAnswerModel(argv);
   // ADR-0101: --spoken, typed questions sent as spoken voice questions.
   const spoken = process.argv.slice(2).includes('--spoken');

@@ -41,11 +41,11 @@ export type ModelTier = 'fast' | 'smart';
  * ADR-0099 adds four models from two more providers, offered only to the accounts in the rollout
  * (KITE_ANSWER_MODELS_USERS) while they are measured:
  * - `gemini-lite`: Google's Gemini 3.5 Flash Lite (KITE_MODEL_GEMINI_LITE on the server).
- * - `gpt-luna`: OpenAI's GPT-5.6 Luna (KITE_MODEL_OPENAI_FAST).
+ * - `gpt-luna`: OpenAI's GPT-5.6 Luna. ADR-0163: retired, as gemini-flash.
  * - `gemini-flash`: Google's Gemini 3.6 Flash (KITE_MODEL_GEMINI_FLASH). ADR-0104: retired (no longer offered;
  *   see RETIRED_ANSWER_MODELS). The value stays so stored and synced sessions still read.
- * - `gpt-terra`: OpenAI's GPT-5.6 Terra (KITE_MODEL_OPENAI_SMART).
- * These four answer screenshots too; an answer one of them cannot start within 4 s is asked of Claude Haiku.
+ * - `gpt-terra`: OpenAI's GPT-5.6 Terra. ADR-0163: retired, as gemini-flash.
+ * The Gemini model answers screenshots too; an answer it cannot start within 4 s is asked of Claude Haiku.
  * Ask AI and the call notes keep their own Claude models (ModelTier).
  */
 export type AnswerModel =
@@ -70,8 +70,14 @@ export const ANSWER_MODELS: readonly AnswerModel[] = [
  * (isAnswerModel), but the model lists leave it out, the app moves a session or default set to it to Claude
  * Haiku ('fast'), and the server answers a request for it with Claude Haiku.
  * - `gemini-flash`: Gemini 3.6 Flash failed the measurement of 18 Nov 2026 (hidden line, placeholder, speed).
+ * - `gpt-luna`, `gpt-terra`: ADR-0163: the call assistant uses no OpenAI model any more; the OpenAI key is
+ *   Compass's alone.
  */
-export const RETIRED_ANSWER_MODELS: readonly AnswerModel[] = ['gemini-flash'];
+export const RETIRED_ANSWER_MODELS: readonly AnswerModel[] = [
+  'gemini-flash',
+  'gpt-luna',
+  'gpt-terra',
+];
 
 /**
  * ADR-0104: whether a model is retired (RETIRED_ANSWER_MODELS).
@@ -109,7 +115,8 @@ export function isHiddenModel(model: AnswerModel): boolean {
 
 /**
  * ADR-0099: who serves an answer model. 'claude' is Anthropic (Haiku and Sonnet); the other three are the
- * third-party providers, each with its own admin switch and usage count.
+ * third-party providers, each with its own usage count. ADR-0163: no answer is sent to 'openai' any more; the
+ * value stays so a stored GPT choice and the old usage counts still read.
  */
 export type AnswerProvider = 'claude' | 'groq' | 'gemini' | 'openai';
 
@@ -141,8 +148,7 @@ export function isAnswerModel(value: unknown): value is AnswerModel {
 }
 
 /**
- * ADR-0099: the most characters of the call id an answer request may carry (a UUID is 36). It is used only as
- * OpenAI's prompt_cache_key.
+ * ADR-0099: the most characters of the call id an answer request may carry (a UUID is 36).
  */
 export const MAX_CALL_ID_CHARS = 64;
 
@@ -175,8 +181,7 @@ export interface ModelAccessResponse {
   groq?: boolean;
   /**
    * ADR-0099: true when this account is in the Gemini rollout (KITE_ANSWER_MODELS_USERS): the model list then
-   * shows the Gemini rows too. Absent or false: the list without them (ADR-0102: GPT-5.6 Luna, GPT-5.6 Terra,
-   * Claude Haiku, Claude Sonnet, Groq).
+   * shows the Gemini rows too. Absent or false: the list without them (ADR-0163: Claude Haiku, Claude Sonnet).
    */
   moreModels?: boolean;
   /**
@@ -185,8 +190,8 @@ export interface ModelAccessResponse {
    */
   gemini?: boolean;
   /**
-   * ADR-0099: true when this account may choose the OpenAI (GPT) models (the server has an OpenAI key and an
-   * admin has not turned OpenAI off). ADR-0102: sent for every account; absent from an older server: false.
+   * ADR-0163: retired. Until then, true when this account could choose the OpenAI (GPT) models. No longer sent
+   * or read; a page from before ADR-0163 reads its absence as false.
    */
   openai?: boolean;
 }
@@ -444,6 +449,11 @@ export const MAX_PRESS_WINDOW_ITEMS = 40;
 /** ADR-0137: the longest call memory, in characters (about 350 words). */
 export const MAX_CALL_MEMORY_CHARS = 2_400;
 
+/**
+ * ADR-0166: the most characters of plain extra context a question to the assistant may carry (about 600 tokens).
+ */
+export const MAX_EXTRA_CONTEXT_CHARS = 2_400;
+
 /** ADR-0137: most new transcript lines one call-memory update may carry. */
 export const MAX_CALL_MEMORY_LINES = 400;
 
@@ -557,19 +567,19 @@ export interface AnswerRequest {
   /**
    * The answer model; the server defaults to `fast` when omitted. `groq` (ADR-0095) applies to `answer`
    * and `chat` only: warm-ups and screenshots go to Claude Haiku, and `kite` (Ask AI) keeps its Claude model.
-   * ADR-0099: the Gemini and GPT models apply to `answer`, `chat`, `screenshot` and `warm` (which warms both
-   * that model and Claude Haiku, its fallback); `kite` keeps its Claude model.
+   * ADR-0099: the Gemini models apply to `answer`, `chat`, `screenshot` and `warm` (which warms both
+   * that model and Claude Haiku, its fallback); `kite` keeps its Claude model. ADR-0163: a GPT model is answered
+   * by Claude Haiku.
    */
   model?: AnswerModel;
   /**
    * ADR-0099: the call's record id (live page only), at most MAX_CALL_ID_CHARS of letters, digits, '-' and
-   * '_'. Sent to OpenAI as prompt_cache_key, so a call's requests reach the same cache; nothing else reads it.
+   * '_'. Still accepted and checked; nothing reads it since ADR-0163 (it was OpenAI's prompt_cache_key).
    */
   callId?: string;
   /**
-   * ADR-0099 measurement only: OpenAI's priority processing ('priority') for a GPT model's answers and
-   * warm-ups. Sent only by /dev/latency (?tier=priority) and honoured only for admins; the live page never
-   * sends it, so calls always use OpenAI's default tier.
+   * ADR-0163: still accepted (a page from before it may send it) and ignored. It was ADR-0099's measurement of
+   * OpenAI's priority processing, sent only by /dev/latency.
    */
   serviceTier?: 'priority';
   /**
@@ -613,6 +623,12 @@ export interface AnswerRequest {
    * tail). At most MAX_CALL_MEMORY_CHARS. Never logged.
    */
   memory?: string;
+  /**
+   * ADR-0166: plain text the app knows about this call, for a question the user asks the assistant (modes `chat`,
+   * and `screenshot` with a question), for example the progress of the meeting's goals. Uncached (in the tail), at
+   * most MAX_EXTRA_CONTEXT_CHARS. Absent: the prompt is exactly what it was. Never logged.
+   */
+  extraContext?: string;
   /**
    * Mode `screenshot` only, and required there: the screenshot as a JPEG data URL
    * (`data:image/jpeg;base64,…`, at most MAX_IMAGE_CHARS). Never logged or stored.

@@ -42,6 +42,8 @@
  * - `zoom-in` / `zoom-out` / `zoom-reset`: ADR-0082: the overlay's zoom (the ⋮ menu's Zoom), one step up or
  *   down, or back to 100 %.
  * - `voice-cancel`: ADR-0082: Escape while a voice question is listening: stop without sending.
+ * - `transcript`: ADR-0166: the Transcript key, held by the shell only in a call with Compass (Windows 1.7.11, Mac
+ *   1.8.7; setTranscriptHotkey): the overlay switches its left tab. The page's own key handling never sends it.
  */
 export type HotkeyAction =
   | 'answer'
@@ -60,7 +62,8 @@ export type HotkeyAction =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset'
-  | 'voice-cancel';
+  | 'voice-cancel'
+  | 'transcript';
 
 /** Every action the Kite page carries out (messages from the shell are checked against it). */
 export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
@@ -81,6 +84,7 @@ export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
   'zoom-out',
   'zoom-reset',
   'voice-cancel',
+  'transcript',
 ];
 
 /** A direction the overlay can move in. */
@@ -125,10 +129,10 @@ export type CallHotkey =
   | OverlayAction;
 
 /**
- * A shortcut that works from any app, the shortcut held for as long as the app runs, or Escape while a voice
- * question listens (ADR-0082).
+ * A shortcut that works from any app, the shortcut held for as long as the app runs, Escape while a voice
+ * question listens (ADR-0082), or the Transcript key in a call with Compass (ADR-0166).
  */
-export type GlobalHotkey = CallHotkey | 'ask-kite' | 'voice-cancel';
+export type GlobalHotkey = CallHotkey | 'ask-kite' | 'voice-cancel' | 'transcript';
 
 /**
  * Opens Ask Kite from any app (ADR-0030). On Windows it is the one global shortcut held outside a call, for as long
@@ -319,8 +323,8 @@ export function globalHotkeys(mac: boolean): Readonly<Record<CallHotkey, string>
 
 /**
  * Turns the transcript on or off (v1.3.0, ADR-0056): only while the overlay's bars have focus (the
- * page's own key handling), never global. Settings checks whether another app holds it globally (then
- * it never reaches the bars). On layouts where Ctrl+Alt is AltGr, Ctrl+Alt+T may type a letter there.
+ * page's own key handling). ADR-0166: from any app too, only in a call with Compass on (setTranscriptHotkey).
+ * Settings checks whether another app holds it globally (then it never reaches the bars). On layouts where Ctrl+Alt is AltGr, Ctrl+Alt+T may type a letter there.
  */
 export const TRANSCRIPT_HOTKEY = 'CommandOrControl+Alt+T';
 
@@ -363,10 +367,10 @@ export function focusedHotkeys(mac: boolean): Readonly<Record<FocusedHotkey, str
 /** Whether one global shortcut could be registered. */
 export interface HotkeyStatus {
   /**
-   * The shortcut. 'transcript' (v1.3.0) is never held: Settings only checks that no other app holds
-   * its keys.
+   * The shortcut. 'transcript' (v1.3.0): Settings only checks that no other app holds its keys (ADR-0166: it is
+   * held only in a call with Compass).
    */
-  action: GlobalHotkey | 'transcript';
+  action: GlobalHotkey;
   /** Its keys, as an Electron accelerator (for example 'CommandOrControl+Enter'). */
   accelerator: string;
   /**
@@ -674,7 +678,7 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       group: 'transcript',
       icon: 'transcript',
       label: 'Transcript on or off',
-      description: 'Shows or hides the transcript panel, while the bars have focus.',
+      description: 'Shows or hides the transcript: bars in focus, or any app in a Compass call.',
       accelerator: hotkeyAccelerator('transcript', mac),
       scope: 'focused',
       actions: ['transcript'],

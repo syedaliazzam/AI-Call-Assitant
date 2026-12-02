@@ -182,9 +182,13 @@ export function FilesTab({ session, call, accountName, host, localIds, drive }: 
         <FileRow
           icon={<Sparkles {...icon} />}
           title="AI notes (PDF)"
-          detail={call.notes ? callFileDriveName(call.startedAt, 'notes-pdf') : 'No notes yet'}
+          detail={
+            call.notes || call.compass
+              ? callFileDriveName(call.startedAt, 'notes-pdf')
+              : 'No notes yet'
+          }
         >
-          {call.notes && (
+          {(call.notes || call.compass) && (
             <Button size="sm" variant="secondary" onClick={() => void download('notes-pdf')}>
               <Download aria-hidden="true" size={14} strokeWidth={1.75} />
               Download

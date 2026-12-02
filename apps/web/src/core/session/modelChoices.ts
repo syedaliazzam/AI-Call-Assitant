@@ -2,9 +2,9 @@
  * File: apps/web/src/core/session/modelChoices.ts
  * Purpose: The answer-model choices as a person reads them, in one place, so the session wizard's AI
  *          preferences, Settings, the review and the overlay's chip and ⋮ Model row say the same thing. One list
- *          in the developer's order (ADR-0099): Gemini 3.5 Flash Lite, GPT-5.6 Luna (Fast), GPT-5.6 Terra,
- *          Claude Haiku (Recommended), Claude Sonnet (ADR-0104: Gemini 3.6 Flash retired, and "Recommended" moved
- *          to Claude Haiku; ADR-0121: Groq hidden). ADR-0102: every account sees it; the Gemini rows only the accounts
+ *          in the developer's order (ADR-0099): Gemini 3.5 Flash Lite, Claude Haiku (Recommended), Claude Sonnet
+ *          (ADR-0104: Gemini 3.6 Flash retired, and "Recommended" moved to Claude Haiku; ADR-0121: Groq hidden;
+ *          ADR-0163: the GPT models retired). Every account sees it; the Gemini row only the accounts
  *          in the Gemini rollout (KITE_ANSWER_MODELS_USERS). Also which choices are off for this account (an
  *          admin's switch, no server key).
  * Used by: src/features/session-setup/labels.ts, src/features/session-setup/PreferencesStep.tsx,
@@ -12,7 +12,7 @@
  *          src/features/live/overlay/ModelChoice.tsx, src/features/live/LiveAnswers.tsx
  * Depends on: @kite/shared (AnswerModel, providerOf), ./modelAccess.ts (AnswerModelAccess)
  * Architecture: docs/decisions/ADR-0099-gemini-and-openai-answer-models.md;
- *               docs/decisions/ADR-0102-gpt-answer-models-for-every-account.md;
+ *               docs/decisions/ADR-0163-gpt-retired-from-the-call-assistant.md;
  *               docs/decisions/ADR-0104-gemini-flash-lite-stays-in-rollout.md; ADR-0094; ADR-0095
  *
  * No React here (core/): plain data and pure functions.
@@ -24,9 +24,9 @@ import type { AnswerModelAccess } from './modelAccess';
 export interface ModelChoiceEntry {
   /** The stored value. */
   value: AnswerModel;
-  /** Its short name, on the overlay's model chip ("Haiku", "Luna", "Flash Lite"). */
+  /** Its short name, on the overlay's model chip ("Haiku", "Flash Lite"). */
   name: string;
-  /** Its name in lists ("Claude Haiku", "GPT-5.6 Luna"). */
+  /** Its name in lists ("Claude Haiku", "Claude Sonnet"). */
   title: string;
   /** What it is like, at the end of a wizard row ("Recommended"), or '' for nothing. */
   tag: string;
@@ -50,15 +50,13 @@ function entry(value: AnswerModel, name: string, title: string, tag = ''): Model
 
 /**
  * ADR-0099: every choice, in the developer's order and words (ADR-0102: the Gemini rows only for the accounts in
- * the Gemini rollout; see STANDARD_MODEL_CHOICES). ADR-0104: Gemini 3.6 Flash is retired and not listed (a session
- * still set to it is named and answered as Claude Haiku); "Recommended" is on Claude Haiku, the default, which the
+ * the Gemini rollout; see STANDARD_MODEL_CHOICES). ADR-0104: Gemini 3.6 Flash, and ADR-0163: the GPT models, are
+ * retired and not listed (a session still set to one is named and answered as Claude Haiku); "Recommended" is on Claude Haiku, the default, which the
  * 18 Nov 2026 measurement found quickest, cheapest and best-scoring (it was on Gemini 3.5 Flash Lite, the
  * candidate measured).
  */
 export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gemini-lite', 'Flash Lite', 'Gemini 3.5 Flash Lite'),
-  entry('gpt-luna', 'Luna', 'GPT-5.6 Luna', 'Fast'),
-  entry('gpt-terra', 'Terra', 'GPT-5.6 Terra'),
   entry('fast', 'Haiku', 'Claude Haiku', 'Recommended'),
   entry('smart', 'Sonnet', 'Claude Sonnet'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
@@ -67,7 +65,7 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
 
 /**
  * ADR-0102: the choices for every account outside the Gemini rollout: the same list, words and order without
- * the Gemini rows (GPT-5.6 Luna (Fast), GPT-5.6 Terra, Claude Haiku, Claude Sonnet).
+ * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet).
  */
 export const STANDARD_MODEL_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
   (choice) => providerOf(choice.value) !== 'gemini',
@@ -102,8 +100,8 @@ export function modelEntry(model: AnswerModel): ModelChoiceEntry {
 }
 
 /**
- * Whether a choice is off for this account: Smart or a provider turned off by an admin, or (Groq, Gemini,
- * OpenAI) not configured on the server; for Gemini also outside the rollout (ADR-0102); ADR-0104: always for a
+ * Whether a choice is off for this account: Smart or a provider turned off by an admin, or (Groq, Gemini)
+ * not configured on the server; for Gemini also outside the rollout (ADR-0102); ADR-0104: always for a
  * retired model. The server enforces
  * every one of these on each answer anyway; this only shows it.
  *
@@ -119,6 +117,5 @@ export function modelOff(model: AnswerModel, access: AnswerModelAccess): boolean
   if (model === 'smart') return !access.smart;
   if (provider === 'groq') return !access.groq;
   if (provider === 'gemini') return !access.gemini;
-  if (provider === 'openai') return !access.openai;
   return false;
 }

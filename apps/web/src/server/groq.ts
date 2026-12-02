@@ -8,7 +8,7 @@
  *          (ADR-0099) and is re-exported here.
  * Used by: app/api/answer/route.ts
  * Depends on: the server's fetch, src/server/claude.ts (ReplyResult), @anthropic-ai/sdk (prompt types only),
- *             src/server/providerStream.ts (the stream reader and the fallback, shared with OpenAI and Gemini
+ *             src/server/providerStream.ts (the stream reader and the fallback, shared with Gemini
  *             since ADR-0099)
  * Architecture: docs/decisions/ADR-0095-voice-mode-groq-and-move-keys.md; architecture §6, §7.2
  *

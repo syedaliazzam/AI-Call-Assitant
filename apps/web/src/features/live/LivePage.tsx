@@ -71,6 +71,7 @@ import {
   type ChannelLevels,
 } from '@/core/audio/capture';
 import { warmSession } from '@/core/answer/warm';
+import { ensureCompassDigest } from '@/core/compass/digest';
 import { pinInstructions } from '@/core/answer/instructionsPin';
 import { markSessionActive, updateSession } from '@/core/storage/sessions';
 import type { Session, StoredCall, StoredDocument, StoredUtterance } from '@/core/storage/types';
@@ -81,6 +82,7 @@ import type { NotesLine } from '@/core/notes/generate';
 import {
   announceAfterCall,
   handOffCall,
+  handOffLines,
   markCallLiveHere,
   notesUnavailableOf,
   waitForNotes,
@@ -423,6 +425,8 @@ export function LivePage({
   const [answerBridge, setAnswerBridge] = useState<AnswerThisBridge | null>(null);
   // v1.0.4: the layouts' full-width band the answers panel renders the call's top bar into.
   const [topBarSlot, setTopBarSlot] = useState<HTMLDivElement | null>(null);
+  // ADR-0166: where the Compass card goes (beside the transcript).
+  const [compassSlot, setCompassSlot] = useState<HTMLDivElement | null>(null);
   const [levels, setLevels] = useState<ChannelLevels>({ you: 0, them: 0 });
   // Day 6 Stage 4e: when "Them" last had sound (or the call connected), and whether it has been
   // silent for 20 s (then a notice suggests checking the shared tab or app).
@@ -614,6 +618,13 @@ export function LivePage({
     // The engine rebuilds its recognizer in its own worker; a failure keeps the earlier hotwords.
     void engine.setHotwords(hotwords).catch(() => undefined);
   }, [hotwords]);
+  // ADR-0164: a session with Compass gets its documents' digest written before the call (once per set of documents;
+  // never throws, not awaited). A session without Compass sends nothing.
+  const compassSession = useRef(session);
+  useEffect(() => {
+    const opened = compassSession.current;
+    if (opened.compass?.enabled && platform === 'desktop') void ensureCompassDigest(opened);
+  }, [platform]);
   // ADR-0076: the call's cloud transcription (accounts with cloud transcription only), or null.
   const cloudRef = useRef<CloudStt | null>(null);
   // ADR-0160: the Deepgram token kept ready while the Connect card is open, and the Connect card's early audio
@@ -1530,7 +1541,7 @@ export function LivePage({
       // instructions in force (a reconnect keeps its pin), so the warm-up writes the rules block its
       // answers will read; pinInstructions() never throws either.
       void pinInstructions(startedAtNow).then(() =>
-        // ADR-0099: with the call's id (OpenAI's prompt_cache_key), as the call's answers send it.
+        // ADR-0099: with the call's id, as the call's answers send it.
         warmSession(session, documents, {
           lessons,
           callStartedAt: startedAtNow,
@@ -1631,6 +1642,10 @@ export function LivePage({
           ...ending,
           id: endingCallId,
           sessionId: session.id,
+          // ADR-0168: a call that used Compass still gets its results.
+          ...(session.compass?.enabled && platform === 'desktop'
+            ? { compass: 'waiting' as const }
+            : {}),
           updatedAt: endedAt,
         }).catch(() => undefined);
       }
@@ -1696,10 +1711,11 @@ export function LivePage({
               pieces,
             });
           }
-          finalLines = transcript
-            .lines()
-            .filter((line) => line.final)
-            .map(({ speaker, text, tStart }) => ({ speaker, text, tStart }));
+          // ADR-0168: with the saved lines' ids, so Compass's quotes can point at them.
+          finalLines = handOffLines(
+            transcript.lines(),
+            saver ? (lineId) => saver.storedId(lineId) : undefined,
+          );
           transcript.clear();
         },
       },
@@ -2389,6 +2405,8 @@ export function LivePage({
         dictation={dictation}
         onAnswerThis={setAnswerBridge}
         topBarSlot={topBarSlot}
+        compassSlot={compassSlot}
+        onDevice={!cloudStt || localChannels.length > 0}
         slimTopBar={platform === 'browser'}
         levels={levels}
         transcriptClearedAt={transcriptClearedAt}
@@ -2553,7 +2571,16 @@ export function LivePage({
       status={status}
       meters={meters}
       notices={notices}
-      transcript={transcriptNode}
+      // ADR-0166: the Compass card beside the transcript (the slot is empty, and takes no room, without Compass).
+      transcript={
+        <div className="flex min-h-0 flex-1 gap-3">
+          <div
+            ref={setCompassSlot}
+            className="w-[min(24rem,45%)] shrink-0 overflow-hidden empty:hidden"
+          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{transcriptNode}</div>
+        </div>
+      }
       answers={answersNode}
       topBarSlot={setTopBarSlot}
     />

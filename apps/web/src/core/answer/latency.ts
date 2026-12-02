@@ -15,9 +15,9 @@
  * Everything here is invented. Results hold numbers only (no question or answer text), so
  * they can be copied into docs/testing/benchmark-results.md.
  *
- * ADR-0099: a run can choose the answer model (to compare Gemini, GPT, Claude Haiku and Groq) and the
+ * ADR-0099: a run can choose the answer model (to compare Gemini, Claude Haiku and Groq) and the
  * session: the pilot review with a 2,000-word document (as before), or an interview with an invented CV.
- * Each run is one invented call with its own call id (OpenAI's prompt_cache_key), and records which model
+ * Each run is one invented call with its own call id, and records which model
  * really answered each request, so fallbacks to Claude Haiku are counted.
  */
 import type { AnswerModel, Session, StoredDocument } from '../storage/types';
@@ -95,8 +95,6 @@ export interface LatencyOptions {
   model?: AnswerModel;
   /** ADR-0099: the invented session: 'pilot' (default) or 'cv'. */
   fixture?: LatencyFixture;
-  /** ADR-0099 measurement only: OpenAI priority processing for a GPT model (honoured for admins). */
-  serviceTier?: 'priority';
   /**
    * ADR-0100: how long to wait before each answer after the first, in ms (default 0: one after another). A
    * real call's questions come tens of seconds apart; spacing the answers shows what happens to the server's
@@ -281,7 +279,7 @@ export async function runLatencyTest(
   options: LatencyOptions = {},
 ): Promise<{ samples: LatencySample[]; summary: LatencySummary }> {
   const count = options.count ?? 20;
-  // ADR-0099: the chosen session and model, and one call id for the run (OpenAI's prompt_cache_key).
+  // ADR-0099: the chosen session and model, and one call id for the run.
   const cv = options.fixture === 'cv';
   const fixture = cv ? LATENCY_CV_SESSION : LATENCY_SESSION;
   const session: Session = options.model
@@ -290,12 +288,9 @@ export async function runLatencyTest(
   const questions = cv ? CV_QUESTIONS : QUESTIONS;
   const documents = cv ? latencyCvDocuments() : latencyDocuments();
   const callId = `latency-${Date.now().toString(36)}`;
-  // ADR-0099: priority processing (a GPT model, admins) goes with every request of the run, warm-up included.
-  const tier = options.serviceTier ? { serviceTier: options.serviceTier } : {};
   await warmSession(session, documents, {
     ...(options.send ? { send: options.send } : {}),
     callId,
-    ...tier,
   });
 
   // The invented call started an hour ago; each answer's lines sit a minute apart.
@@ -342,7 +337,7 @@ export async function runLatencyTest(
     log = built.log;
     const askedAt = base + 12_000;
     const sample = await new Promise<LatencySample>((resolve, reject) => {
-      runner.run({ ...built.request, callId, ...tier }, keyPressAt, {
+      runner.run({ ...built.request, callId }, keyPressAt, {
         onText: () => undefined,
         onDone: (text, done, timeline) => {
           answers.push({ id: `a${n}`, mode: 'answer', question, text, askedAt });

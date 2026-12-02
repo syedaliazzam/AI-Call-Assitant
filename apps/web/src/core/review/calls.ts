@@ -11,7 +11,7 @@
  *          "legacy-t<start>"), so every device works out the same one.
  * Used by: src/features/review/* (the session page), src/core/live/afterCall.ts (a call's lines and
  *          answers), src/core/drive/{callFiles,earlierCalls}.ts
- * Depends on: src/core/storage (calls, callNotes, notes, utterances, answers, recordings), ./migrate
+ * Depends on: src/core/storage (calls, callNotes, compass, notes, utterances, answers, recordings), ./migrate
  * Architecture: ADR-0077; docs/architecture/kite-architecture-v3.1.md §7.4
  *
  * Runs on this device only; nothing here is logged or sent.
@@ -19,6 +19,7 @@
 import { listAnswers } from '../storage/answers';
 import { listCallNotes } from '../storage/callNotes';
 import { listCalls } from '../storage/calls';
+import { listCompassResults } from '../storage/compass';
 import { findCalls } from '../storage/migrate';
 import { getNotes } from '../storage/notes';
 import { listRecordings } from '../storage/recordings';
@@ -27,6 +28,7 @@ import type {
   StoredAnswer,
   StoredCall,
   StoredCallNotes,
+  StoredCompassResults,
   StoredNotes,
   StoredRecording,
   StoredUtterance,
@@ -72,6 +74,8 @@ export interface CallView {
   notes: CallNotesView | null;
   /** Where its notes stand (a legacy call: 'saved' with notes, else null: never known). */
   notesState: CallNotesState | null;
+  /** ADR-0168: its Compass results, or null. */
+  compass: StoredCompassResults | null;
   /** Its recording parts (records), by part. */
   recordings: StoredRecording[];
 }
@@ -88,6 +92,8 @@ export interface SessionCallData {
   answers: readonly StoredAnswer[];
   /** Its calls' notes. */
   callNotes: readonly StoredCallNotes[];
+  /** ADR-0168: its calls' Compass results (absent: none). */
+  compassResults?: readonly StoredCompassResults[];
   /** The session's older single notes row, or null. */
   legacyNotes: StoredNotes | null;
   /** Every recording record (any session; filtered here). */
@@ -256,6 +262,7 @@ export function buildCallViews(data: SessionCallData): CallView[] {
   }
 
   const notesById = new Map(data.callNotes.map((notes) => [notes.callId, notes]));
+  const compassById = new Map((data.compassResults ?? []).map((row) => [row.callId, row]));
   const claimed = new Set<string>();
   const sessionRecordings = data.recordings
     .filter((recording) => recording.sessionId === data.sessionId)
@@ -284,6 +291,7 @@ export function buildCallViews(data: SessionCallData): CallView[] {
       answers: mine.answers,
       notes: notesById.get(call.id) ?? null,
       notesState: call.notesState,
+      compass: compassById.get(call.id) ?? null,
       recordings,
     });
   }
@@ -341,6 +349,7 @@ export function buildCallViews(data: SessionCallData): CallView[] {
       answers: group.answers,
       notes,
       notesState: notes ? 'saved' : null,
+      compass: null,
       recordings,
     });
   }
@@ -369,6 +378,7 @@ export function buildCallViews(data: SessionCallData): CallView[] {
       answers: [],
       notes,
       notesState: notes ? 'saved' : null,
+      compass: null,
       recordings,
     });
   }
@@ -387,14 +397,16 @@ export async function loadSessionCalls(
   sessionId: string,
   now: number = Date.now(),
 ): Promise<CallView[]> {
-  const [calls, lines, answers, callNotes, legacyNotes, recordings] = await Promise.all([
-    listCalls(sessionId),
-    listUtterances(sessionId),
-    listAnswers(sessionId),
-    listCallNotes(sessionId),
-    getNotes(sessionId),
-    listRecordings(),
-  ]);
+  const [calls, lines, answers, callNotes, legacyNotes, recordings, compassResults] =
+    await Promise.all([
+      listCalls(sessionId),
+      listUtterances(sessionId),
+      listAnswers(sessionId),
+      listCallNotes(sessionId),
+      getNotes(sessionId),
+      listRecordings(),
+      listCompassResults(sessionId),
+    ]);
   return buildCallViews({
     sessionId,
     calls,
@@ -403,6 +415,7 @@ export async function loadSessionCalls(
     callNotes,
     legacyNotes,
     recordings,
+    compassResults,
     now,
   });
 }

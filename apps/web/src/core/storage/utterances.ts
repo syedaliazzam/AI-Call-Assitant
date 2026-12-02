@@ -49,12 +49,34 @@ export async function deleteUtterance(id: string): Promise<void> {
 }
 
 /**
- * Clears a session's saved transcript. Its answers and notes stay.
+ * Clears a session's saved transcript. Its answers and notes stay. ADR-0168: so do its Compass results, without
+ * their quotes, which are the transcript's own words.
  *
  * @param sessionId The session.
  * @returns How many lines were removed.
  * Called from: the session window's Clear transcript; tests
  */
 export async function clearTranscript(sessionId: string): Promise<number> {
-  return getDb().utterances.where('sessionId').equals(sessionId).delete();
+  const db = getDb();
+  return db.transaction('rw', db.utterances, db.compassResults, db.compassStates, async () => {
+    await db.compassResults
+      .where('sessionId')
+      .equals(sessionId)
+      .modify((row) => {
+        for (const score of row.results.scorecard) {
+          for (const evidence of score.evidence) evidence.quote = '';
+        }
+        for (const fact of row.results.facts) fact.evidence.quote = '';
+      });
+    await db.compassStates
+      .where('sessionId')
+      .equals(sessionId)
+      .modify((row) => {
+        for (const goal of row.state.goals) {
+          for (const evidence of goal.evidence) evidence.quote = '';
+        }
+        for (const fact of row.state.facts) fact.evidence.quote = '';
+      });
+    return db.utterances.where('sessionId').equals(sessionId).delete();
+  });
 }

@@ -370,6 +370,9 @@ export const DUPLICATE_FIELDS = {
   documentsSummary: 'drop',
   driveAlsoNotify: 'copy',
   name: 'new',
+  // ADR-0164: the copy keeps the Compass setup and its documents (copied below); the digest describes the same text.
+  compass: 'copy',
+  compassDigest: 'copy',
 } as const satisfies Record<keyof Session, 'copy' | 'new' | 'drop'>;
 
 /** The longest name a copy gets (the Rename dialog's fields hold 200 characters too). */
@@ -424,27 +427,50 @@ export async function duplicateSession(
   options: DuplicateOptions = {},
 ): Promise<Session> {
   const db = getDb();
-  return db.transaction('rw', db.sessions, db.documents, db.questionBanks, async () => {
-    const source = await db.sessions.get(id);
-    if (!source) throw new Error('SESSION_NOT_FOUND');
-    const documents = joinDocumentParts(
-      await db.documents.where('sessionId').equals(id).sortBy('addedAt'),
-    );
-    const name = options.name?.trim().slice(0, COPY_NAME_MAX);
-    const copy = await createSession({ ...sessionSetup(source), ...(name ? { name } : {}) }, now);
-    // Copied text, never the original's rows: each session owns its documents (ADR-0129). A long document is
-    // split into parts again (ADR-0069), so the copy holds exactly the original's text and stays within the
-    // 500,000-character limit whenever the original is (ADR-0117).
-    await db.documents.bulkAdd(
-      documents.flatMap((document, i) => documentRows(document, copy.id, now + i)),
-    );
-    const bank = await db.questionBanks.get(id);
-    if (bank) {
-      // The bank was written for the same setup, so the copy keeps it (and when it was written).
-      await db.questionBanks.add({ ...structuredClone(bank), sessionId: copy.id });
-    }
-    return copy;
-  });
+  return db.transaction(
+    'rw',
+    [db.sessions, db.documents, db.questionBanks, db.compassDocuments],
+    async () => {
+      const source = await db.sessions.get(id);
+      if (!source) throw new Error('SESSION_NOT_FOUND');
+      const documents = joinDocumentParts(
+        await db.documents.where('sessionId').equals(id).sortBy('addedAt'),
+      );
+      const name = options.name?.trim().slice(0, COPY_NAME_MAX);
+      const copy = await createSession({ ...sessionSetup(source), ...(name ? { name } : {}) }, now);
+      // Copied text, never the original's rows: each session owns its documents (ADR-0129). A long document is
+      // split into parts again (ADR-0069), so the copy holds exactly the original's text and stays within the
+      // 500,000-character limit whenever the original is (ADR-0117).
+      await db.documents.bulkAdd(
+        documents.flatMap((document, i) => documentRows(document, copy.id, now + i)),
+      );
+      const bank = await db.questionBanks.get(id);
+      if (bank) {
+        // The bank was written for the same setup, so the copy keeps it (and when it was written).
+        await db.questionBanks.add({ ...structuredClone(bank), sessionId: copy.id });
+      }
+      // ADR-0164: the Compass documents are copied too, under new ids the copy's setup names.
+      if (copy.compass) {
+        const own = await db.compassDocuments.where('sessionId').equals(id).sortBy('addedAt');
+        const ids = new Map(own.map((document) => [document.id, crypto.randomUUID()]));
+        await db.compassDocuments.bulkAdd(
+          own.map((document, index) => ({
+            ...document,
+            id: ids.get(document.id)!,
+            sessionId: copy.id,
+            // One millisecond apart, so the documents keep their order.
+            addedAt: now + index,
+          })),
+        );
+        copy.compass = {
+          ...copy.compass,
+          docIds: copy.compass.docIds.flatMap((docId) => ids.get(docId) ?? []),
+        };
+        await db.sessions.put(copy);
+      }
+      return copy;
+    },
+  );
 }
 
 /** How the dashboard can sort its sessions. */
@@ -497,6 +523,10 @@ export async function deleteSession(id: string): Promise<DeletedSessionData> {
       db.calls,
       db.callNotes,
       db.driveCallJobs,
+      // ADR-0164: its Compass documents, states and results.
+      db.compassDocuments,
+      db.compassStates,
+      db.compassResults,
     ],
     async () => {
       const documents = await db.documents.where('sessionId').equals(id).delete();
@@ -515,6 +545,9 @@ export async function deleteSession(id: string): Promise<DeletedSessionData> {
       await db.calls.where('sessionId').equals(id).delete();
       await db.callNotes.where('sessionId').equals(id).delete();
       await db.driveCallJobs.where('sessionId').equals(id).delete();
+      await db.compassDocuments.where('sessionId').equals(id).delete();
+      await db.compassStates.where('sessionId').equals(id).delete();
+      await db.compassResults.where('sessionId').equals(id).delete();
       await db.sessions.delete(id);
       return { documents, utterances, answers, notes, rejectedLessons, questionBanks };
     },

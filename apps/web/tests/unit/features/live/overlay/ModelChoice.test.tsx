@@ -7,7 +7,7 @@
  * Voice toggle on bar 1 or Voice switch in the ⋮ menu any more. 17 Nov 2026: the menu's Model entry is one row (choices open in
  * place) and Zoom, Theme, Opacity and Answer text size are in the Display sheet, so the menu fits a laptop.
  * Clicks, the popover, the toast and the fit rules are covered in tests/integration/live.spec.ts and
- * answers.spec.ts. ADR-0102: every account's list has the GPT models; the Gemini rows only with moreModels.
+ * answers.spec.ts. ADR-0163: no GPT models; the Gemini rows only with moreModels.
  * ADR-0121: Groq is hidden: no row in any list, whatever its switch, and a call still set to it is named Claude Haiku.
  */
 import { renderToString } from 'react-dom/server';
@@ -121,7 +121,6 @@ describe('the model choice (ADR-0094)', () => {
       smartAllowed: true,
       groqAllowed: false,
       geminiAllowed: false,
-      openaiAllowed: false,
       moreModels: false,
     });
     expect(modelOf({ ...STATE, smartAllowed: false, groqAllowed: true })).toEqual({
@@ -129,7 +128,6 @@ describe('the model choice (ADR-0094)', () => {
       smartAllowed: false,
       groqAllowed: true,
       geminiAllowed: false,
-      openaiAllowed: false,
       moreModels: false,
     });
   });
@@ -141,7 +139,6 @@ describe('the model choice (ADR-0094)', () => {
         model="smart"
         smartAllowed
         groqAllowed
-        openaiAllowed
         onSelect={() => undefined}
         onClose={() => undefined}
       />,
@@ -198,9 +195,6 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
     expect(chip).toBeGreaterThan(auto);
     expect(html).toContain('data-tip="Model: Claude Haiku (Recommended)"');
     expect(bar({ ...STATE, model: 'smart' })).toContain('aria-label="Model: Sonnet"');
-    expect(bar({ ...STATE, model: 'gpt-luna', openaiAllowed: true })).toContain(
-      'aria-label="Model: Luna"',
-    );
   });
 
   it('puts the chip in the part of the bar that gives way, never among the pinned controls', () => {
@@ -271,55 +265,49 @@ describe('No Voice control any more (ADR-0123 removes ADR-0095 Voice mode from t
 });
 
 describe('ADR-0099: the new-models rollout in the overlay', () => {
-  it("lists the rollout's five choices in order, with their tags, and disables the providers that are off", () => {
+  it("lists the rollout's three choices in order, with their tags, and disables a provider that is off", () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
         model="gemini-lite"
         smartAllowed
         groqAllowed
-        geminiAllowed
-        openaiAllowed={false}
+        geminiAllowed={false}
         moreModels
         onSelect={() => undefined}
         onClose={() => undefined}
       />,
     );
-    const order = [
-      'Gemini 3.5 Flash Lite',
-      'GPT-5.6 Luna (Fast)',
-      'GPT-5.6 Terra',
-      'Claude Haiku (Recommended)',
-      'Claude Sonnet',
-    ].map((label) => html.indexOf(label));
+    const order = ['Gemini 3.5 Flash Lite', 'Claude Haiku (Recommended)', 'Claude Sonnet'].map(
+      (label) => html.indexOf(label),
+    );
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // ADR-0121: Groq is hidden.
     expect(html).not.toContain('Groq');
-    expect(html).toMatch(/aria-disabled="true" data-model="gpt-luna"/);
-    expect(html).not.toMatch(/aria-disabled="true" data-model="gemini-lite"/);
+    expect(html).toMatch(/aria-disabled="true" data-model="gemini-lite"/);
+    expect(html).not.toMatch(/aria-disabled="true" data-model="fast"/);
+    // ADR-0163: the GPT models are retired.
+    expect(html).not.toContain('GPT');
     // ADR-0104: Gemini 3.6 Flash is retired.
     expect(html).not.toContain('Gemini 3.6 Flash');
   });
 
-  it('shows everyone else the GPT models and no Gemini rows (ADR-0102)', () => {
+  it('shows everyone else Claude Haiku and Claude Sonnet only (ADR-0163)', () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
         model="fast"
         smartAllowed
         groqAllowed
-        openaiAllowed
         onSelect={() => undefined}
         onClose={() => undefined}
       />,
     );
-    const order = [
-      'GPT-5.6 Luna (Fast)',
-      'GPT-5.6 Terra',
-      'Claude Haiku (Recommended)',
-      'Claude Sonnet',
-    ].map((label) => html.indexOf(label));
+    const order = ['Claude Haiku (Recommended)', 'Claude Sonnet'].map((label) =>
+      html.indexOf(label),
+    );
+    expect(html).not.toContain('GPT');
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).not.toContain('Gemini');
@@ -329,9 +317,12 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
 
   it('names the new models in its toasts and on the chip', () => {
     expect(modelSwitchToast('gemini-lite')).toBe('Gemini 3.5 Flash Lite on');
-    expect(modelSwitchToast('gpt-luna')).toBe('GPT-5.6 Luna on');
-    expect(modelRefusedToast('gpt-terra')).toBe('GPT-5.6 Terra is turned off by your admin');
-    expect(modelName('gpt-luna')).toBe('Luna');
+    expect(modelRefusedToast('gemini-lite')).toBe(
+      'Gemini 3.5 Flash Lite is turned off by your admin',
+    );
+    expect(modelName('gemini-lite')).toBe('Flash Lite');
+    // ADR-0163: a call still set to a retired GPT model is named Claude Haiku.
+    expect(modelName('gpt-luna')).toBe('Haiku');
   });
 });
 

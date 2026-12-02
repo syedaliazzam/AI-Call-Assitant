@@ -406,6 +406,15 @@ export interface Platform {
   setVoiceCancelHotkey(on: boolean): void;
 
   /**
+   * ADR-0166: holds the Transcript key from any app while Compass is on in a call, where the shell can (Windows
+   * 1.7.11, Mac 1.8.7); a press arrives through onHotkey() as 'transcript'. Nothing happens in a browser or an older
+   * shell (the key then works only while the bars have focus).
+   *
+   * @param on True while Compass is on in the call.
+   */
+  setTranscriptHotkey(on: boolean): void;
+
+  /**
    * ADR-0101: what to tell the user about where the voice shortcut (Ctrl+Shift+Space) works, or null when it
    * works from every app (the desktop app holds it globally).
    *

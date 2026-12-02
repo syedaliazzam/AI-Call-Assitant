@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-18
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §7.2, §10.1 (version 4.41.0)
-- **Supersedes / superseded by:** changes ADR-0099's rollout: `KITE_ANSWER_MODELS_USERS` now limits only the Gemini models.
+- **Supersedes / superseded by:** changes ADR-0099's rollout: `KITE_ANSWER_MODELS_USERS` now limits only the Gemini models. **Superseded by ADR-0163 (2 Dec 2026): the GPT models are retired.**
 
 ## Context
 

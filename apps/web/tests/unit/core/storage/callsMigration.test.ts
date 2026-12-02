@@ -118,7 +118,7 @@ describe('schema version 8', () => {
     // records (ADR-0068), 11 only the device-local Drive uploads (ADR-0072), so nothing else changes.
     // ADR-0077: version 12 adds the call stores. ADR-0116: version 13 adds only the device-local
     // summaryFailures store.
-    expect(db.verno).toBe(13);
+    expect(db.verno).toBe(14);
 
     // Everything is still there, word for word, apart from the fields the upgrade adds.
     for (const [store, items] of Object.entries(rows)) {

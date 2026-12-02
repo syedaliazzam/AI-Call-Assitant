@@ -6,7 +6,9 @@
  *          is no longer made for Drive (the review page still offers it as a download). A session with "Save
  *          transcript" off saves no transcript (the person chose not to keep one); its notes are still
  *          saved. Nothing here leaves the device except as those files, uploaded to the person's Drive.
- *          ADR-0077: per call, from the call itself (buildCallViewFiles).
+ *          ADR-0077: per call, from the call itself (buildCallViewFiles). ADR-0168: the notes PDF also holds the
+ *          call's Compass results (alone when the call has results but no notes), so the Drive document has
+ *          them with the notes.
  * Used by: src/core/drive/uploader.ts, src/core/drive/runner.ts
  * Depends on: src/core/review/conversation.ts (transcriptPdf), src/core/review/pdf.ts,
  *             src/core/review/load.ts (formatCallTime), src/core/storage (answers, utterances, notes),
@@ -14,6 +16,7 @@
  * Architecture: ADR-0072, ADR-0080; architecture §5 (Session review)
  */
 import type { CallNotes } from '@kite/shared';
+import { compassParagraphs } from '../compass/resultsText';
 import { NOTES_CUT_OFF_TEXT } from '../notes/cutOff';
 import { conversationItems, transcriptPdf } from '../review/conversation';
 import type { CallView } from '../review/calls';
@@ -21,7 +24,13 @@ import { formatCallTime } from '../review/load';
 import { writePdf, type PdfLine } from '../review/pdf';
 import { listAnswers } from '../storage/answers';
 import { getNotes } from '../storage/notes';
-import type { DriveCall, Session, StoredAnswer, StoredUtterance } from '../storage/types';
+import type {
+  DriveCall,
+  Session,
+  StoredAnswer,
+  StoredCompassResults,
+  StoredUtterance,
+} from '../storage/types';
 import { listUtterances } from '../storage/utterances';
 import { displayTerms } from '../transcript/display';
 import {
@@ -128,17 +137,29 @@ export function notesParagraphs(title: string, notes: CallNotes, them?: string):
   return lines;
 }
 
+/** Notes with nothing in them: a call with Compass results only (ADR-0168). */
+const NO_NOTES: CallNotes = { summary: [], questions: [], nextSteps: [], unclear: [], lessons: [] };
+
 /**
- * The notes PDF's bytes.
+ * The notes PDF's bytes: the notes, then (ADR-0168) the Compass results.
  *
- * @param title The session's title.
- * @param notes The notes.
- * @param them  The other person's label for the call (ADR-0093), if known.
+ * @param title   The session's title.
+ * @param notes   The notes, or null (Compass results only).
+ * @param them    The other person's label for the call (ADR-0093), if known.
+ * @param compass The call's Compass results, if any.
  * @returns The file.
- * Called from: buildCallFiles(); tests
+ * Called from: buildCallFiles(), buildCallViewFiles(); tests
  */
-export function notesPdf(title: string, notes: CallNotes, them?: string): Blob {
-  const { bytes } = writePdf(`Paramount AI notes: ${title}`, notesParagraphs(title, notes, them));
+export function notesPdf(
+  title: string,
+  notes: CallNotes | null,
+  them?: string,
+  compass?: StoredCompassResults | null,
+): Blob {
+  const { bytes } = writePdf(`Paramount AI notes: ${title}`, [
+    ...notesParagraphs(title, notes ?? NO_NOTES, them),
+    ...(compass ? compassParagraphs(compass) : []),
+  ]);
   return new Blob([bytes as BlobPart], { type: 'application/pdf' });
 }
 
@@ -199,7 +220,8 @@ export async function buildCallFiles(
  */
 export async function buildCallViewFiles(
   session: Session,
-  call: Pick<CallView, 'lines' | 'answers' | 'notes'> & Partial<Pick<CallView, 'record'>>,
+  call: Pick<CallView, 'lines' | 'answers' | 'notes'> &
+    Partial<Pick<CallView, 'record' | 'compass'>>,
   title: string,
   accountName: string | null,
 ): Promise<CallFile[]> {
@@ -226,7 +248,16 @@ export async function buildCallViewFiles(
   if (call.notes) {
     // ADR-0093: the notes read with the call's current label (no new notes request after a rename).
     const notes = relabelNotes(call.notes.notes, call.notes.writtenTheirName, theirLabel(named));
-    files.push({ kind: 'notes-pdf', blob: notesPdf(title, notes, theirLabel(named)) });
+    files.push({
+      kind: 'notes-pdf',
+      blob: notesPdf(title, notes, theirLabel(named), call.compass),
+    });
+  } else if (call.compass) {
+    // ADR-0168: results without notes are still saved, in the same file.
+    files.push({
+      kind: 'notes-pdf',
+      blob: notesPdf(title, null, theirLabel(named), call.compass),
+    });
   }
   return files;
 }

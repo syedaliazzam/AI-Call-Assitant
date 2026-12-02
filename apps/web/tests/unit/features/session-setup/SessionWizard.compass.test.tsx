@@ -1,0 +1,211 @@
+/**
+ * Tests for apps/web/src/features/session-setup/SessionWizard.tsx with Compass (ADR-0167): an account that may not
+ * use Compass sees two steps and saves a session with no Compass field; an allowed one gets the optional Meeting
+ * goals step; Skip saves exactly the same session; turning it on saves the goals and puts the Compass documents in
+ * their own store, never among the session's documents; editing turns it off again. Runs the real wizard in
+ * happy-dom on fake-indexeddb. All content is invented.
+ *
+ * @vitest-environment happy-dom
+ */
+import 'fake-indexeddb/auto';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listCompassDocuments, saveCompassSetup } from '@/core/storage/compass';
+import { listDocuments } from '@/core/storage/documents';
+import { createSession, getSession, listSessions } from '@/core/storage/sessions';
+import { emptyCompassDraft } from '@/features/compass/setup/draft';
+import { resetDb, sessionInput } from '../../core/storage/helpers';
+
+/** Whether the server lets this account use Compass, and where the wizard went. */
+const fake = vi.hoisted(() => ({ allowed: true, pushed: [] as string[] }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: (path: string) => fake.pushed.push(path) }),
+  usePathname: () => '/sessions/new',
+}));
+vi.mock('@/core/compass/client', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchCompassAccess: async () => ({ allowed: fake.allowed, ready: fake.allowed }),
+  fetchCompanyTemplates: async () => [],
+}));
+
+const { SessionWizard } = await import('@/features/session-setup/SessionWizard');
+
+let root: Root | null = null;
+
+beforeEach(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  await resetDb();
+  fake.allowed = true;
+  fake.pushed = [];
+  localStorage.clear();
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 503 }));
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+});
+
+/**
+ * Waits until a check passes (storage and effects settle in between).
+ *
+ * @param check Throws until it passes.
+ * @returns When it passed.
+ */
+async function until(check: () => void | Promise<void>): Promise<void> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (tries > 80) throw error;
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+    }
+  }
+}
+
+/**
+ * A button of the wizard.
+ *
+ * @param label Its words.
+ * @returns The button.
+ */
+function button(label: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll('button')].find(
+    (candidate) => candidate.textContent?.trim() === label,
+  );
+  if (!found) throw new Error(`no button "${label}"`);
+  return found;
+}
+
+/**
+ * Presses a button.
+ *
+ * @param label Its words.
+ */
+async function press(label: string): Promise<void> {
+  await act(async () => button(label).click());
+}
+
+/**
+ * Types into the field with a label.
+ *
+ * @param label The label's start.
+ * @param value The text.
+ */
+async function type(label: string, value: string): Promise<void> {
+  const field = [...document.querySelectorAll('label')].find((one) =>
+    one.textContent?.startsWith(label),
+  );
+  const input = document.getElementById(field?.htmlFor ?? '') as HTMLInputElement | null;
+  if (!input) throw new Error(`no field "${label}"`);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+/**
+ * Renders the wizard, waits for it and fills in the required details.
+ *
+ * @param props The wizard's props.
+ */
+async function open(props: Parameters<typeof SessionWizard>[0]): Promise<void> {
+  const host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<SessionWizard {...props} />));
+  await until(() => void button('Next'));
+}
+
+/** Fills in the company and the topic of a new session and goes to Preferences. */
+async function toPreferences(): Promise<void> {
+  await type('Company', 'Cedar Harbour');
+  await type('Role', 'Lead engineer');
+  await press('Next');
+}
+
+describe('the Meeting goals step', () => {
+  it('is not there for an account that may not use Compass', async () => {
+    fake.allowed = false;
+    await open({ mode: 'create' });
+    await toPreferences();
+    expect(document.body.textContent).not.toContain('Meeting goals');
+    const create = [...document.querySelectorAll('button')].find((one) =>
+      one.textContent?.startsWith('Create'),
+    )!;
+    await act(async () => create.click());
+    await until(() => expect(fake.pushed).toEqual(['/']));
+    expect((await listSessions())[0]).not.toHaveProperty('compass');
+  });
+
+  it('leaves the session exactly as today when it is skipped', async () => {
+    await open({ mode: 'create' });
+    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await toPreferences();
+    await press('Next');
+    await press('Skip');
+    await until(() => expect(fake.pushed).toEqual(['/']));
+    expect((await listSessions())[0]).not.toHaveProperty('compass');
+  });
+
+  it('saves the goals when it is turned on', async () => {
+    await open({ mode: 'create' });
+    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await toPreferences();
+    await press('Next');
+    const toggle = document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    await act(async () => toggle.click());
+    expect(document.body.textContent).toContain('Info we need from them');
+    const create = [...document.querySelectorAll('button')].find((one) =>
+      one.textContent?.startsWith('Create'),
+    )!;
+    await act(async () => create.click());
+    await until(() => expect(fake.pushed).toEqual(['/']));
+    const session = (await listSessions())[0]!;
+    expect(session.compass).toMatchObject({
+      enabled: true,
+      meetingType: 'interview-candidate',
+      templateId: 'built-in:interview-candidate',
+    });
+    expect(session.compass!.goals.length).toBeGreaterThan(3);
+  });
+
+  it('turns a stored setup off from Edit, keeping it', async () => {
+    const session = await createSession(sessionInput());
+    const draft = emptyCompassDraft('sales');
+    await saveCompassSetup(
+      session.id,
+      {
+        enabled: true,
+        meetingType: 'sales',
+        goal: draft.goal,
+        goals: draft.goals,
+        docIds: [],
+      },
+      [],
+      [{ name: 'Briefing.txt', text: 'Invented briefing.' }],
+    );
+    await open({ mode: 'edit', sessionId: session.id });
+    await until(() => expect(document.body.textContent).toContain('Meeting goals'));
+    await press('Next');
+    await press('Next');
+    expect(document.body.textContent).toContain('Changes apply from the next call.');
+    expect(document.body.textContent).toContain('Briefing.txt');
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('button[role="switch"]')!.click(),
+    );
+    await press('Save changes');
+    await until(() => expect(fake.pushed).toEqual(['/']));
+    const saved = (await getSession(session.id))!;
+    expect(saved.compass?.enabled).toBe(false);
+    expect(saved.compass?.docIds).toHaveLength(1);
+    // The Compass document is in its own store, never among the session's documents.
+    expect(await listDocuments(session.id)).toEqual([]);
+    expect(await listCompassDocuments(session.id)).toMatchObject([{ name: 'Briefing.txt' }]);
+  });
+});

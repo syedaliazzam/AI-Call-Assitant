@@ -29,6 +29,7 @@ import { RECORD_CONSENT_KEY } from '../recording/handoff';
 import { CHAT_TARGET_KEY_PREFIX, CODING_LANGUAGE_KEY } from './answerPrefs';
 import { AUTO_ANSWER_KEY } from './autoAnswer';
 import { COMPANY_SUGGESTIONS_KEY } from './companyPrefs';
+import { COMPASS_AUTO_KEY } from './compassPrefs';
 import { RECONNECT_CLOSED_KEY } from './driveNoticePrefs';
 import { MEETINGS_LAST_CALL_KEY } from './meetingsPrefs';
 import { SPEAKER_LABELS_KEY } from './speakerLabelsPrefs';
@@ -67,6 +68,8 @@ export const ACCOUNT_TIED_KEYS: readonly string[] = [
   MEETINGS_LAST_CALL_KEY,
   // ADR-0138: the speaker labels switch.
   SPEAKER_LABELS_KEY,
+  // ADR-0167: the meeting types Compass starts on for.
+  COMPASS_AUTO_KEY,
 ];
 
 /**

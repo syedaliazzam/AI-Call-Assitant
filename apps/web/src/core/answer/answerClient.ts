@@ -239,7 +239,7 @@ export function streamAnswer(
           msToFirstText: Math.round((firstTextAt ?? doneAt) - startedAt),
           msTotal: Math.round(doneAt - startedAt),
           // ADR-0094: only a known tier is passed on (ADR-0095: Groq too, and why it fell back; ADR-0099: the
-          // Gemini and GPT models too).
+          // Gemini models too).
           ...(isAnswerModel(payload.model) ? { model: payload.model } : {}),
           ...(payload.fallback === 'timeout' ||
           payload.fallback === 'error' ||
