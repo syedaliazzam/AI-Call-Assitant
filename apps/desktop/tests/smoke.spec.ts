@@ -266,6 +266,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
       typeof window.kiteDesktop?.renameDevice,
       // 1.6.4 (ADR-0082): Escape while a voice question listens.
       typeof window.kiteDesktop?.setVoiceCancelHotkey,
+      // ADR-0166: the Transcript key in a call with Compass.
+      typeof window.kiteDesktop?.setTranscriptHotkey,
     ],
     version: window.kiteDesktop?.version,
     os: window.kiteDesktop?.os,
@@ -345,6 +347,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'setOverlayPosition',
     'setRecordingDisplay',
     'setShareProtection',
+    // ADR-0166: the Transcript key in a call with Compass.
+    'setTranscriptHotkey',
     // 1.6.4 (ADR-0082): Escape while a voice question listens.
     'setVoiceCancelHotkey',
     'showCallWindow',
@@ -355,7 +359,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'version',
     'windowControl',
   ]);
-  expect(bridge.methods).toEqual(Array(43).fill('function'));
+  expect(bridge.methods).toEqual(Array(44).fill('function'));
   expect(bridge.version).toBe(appVersion);
   expect(bridge.version).toMatch(/^\d+\.\d+\.\d+/);
   expect(bridge.os).toBe(expectedOs);

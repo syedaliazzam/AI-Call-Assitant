@@ -4,9 +4,9 @@
  *          one call: the session, its documents, the saved transcript lines, the answers (with
  *          ratings and notes), the AI notes and the lesson decisions. Also formats call times.
  *          ADR-0077: and the session's calls, newest first, each with its own lines, answers, notes and
- *          recordings (core/review/calls.ts).
+ *          recordings (core/review/calls.ts). ADR-0168: and its Compass results.
  * Used by: src/features/review/SessionReview.tsx; src/core/notes/regenerate.ts (types)
- * Depends on: src/core/storage (sessions, documents, utterances, answers, notes, lessons)
+ * Depends on: src/core/storage (sessions, documents, utterances, answers, notes, lessons, compass)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Session review), §7.4;
  *               day-05-overlay-screenshots-notes.md Stage 6
  *
@@ -15,6 +15,7 @@
 import { listAnswers } from '../storage/answers';
 import { listCallNotes } from '../storage/callNotes';
 import { listCalls } from '../storage/calls';
+import { listCompassResults } from '../storage/compass';
 import { listRecordings } from '../storage/recordings';
 import { buildCallViews, type CallNotesView, type CallView } from './calls';
 import { listDocuments } from '../storage/documents';
@@ -24,6 +25,7 @@ import { getSession } from '../storage/sessions';
 import type {
   Session,
   StoredAnswer,
+  StoredCompassResults,
   StoredDocument,
   StoredLesson,
   StoredUtterance,
@@ -49,6 +51,8 @@ export interface ReviewData {
   lessonDecisions: StoredLesson[];
   /** ADR-0077: the session's calls, newest first, each with its own lines, answers, notes and recordings. */
   calls: CallView[];
+  /** ADR-0168: the session's newest Compass results, or null (Ask AI attachments read them). */
+  compassResults?: StoredCompassResults | null;
 }
 
 /**
@@ -61,17 +65,27 @@ export interface ReviewData {
 export async function loadReview(sessionId: string): Promise<ReviewData | null> {
   const session = await getSession(sessionId);
   if (!session) return null;
-  const [documents, lines, answers, legacyNotes, lessonDecisions, records, callNotes, recordings] =
-    await Promise.all([
-      listDocuments(sessionId),
-      listUtterances(sessionId),
-      listAnswers(sessionId),
-      getNotes(sessionId),
-      listLessonsForSession(sessionId),
-      listCalls(sessionId),
-      listCallNotes(sessionId),
-      listRecordings(),
-    ]);
+  const [
+    documents,
+    lines,
+    answers,
+    legacyNotes,
+    lessonDecisions,
+    records,
+    callNotes,
+    recordings,
+    compassResults,
+  ] = await Promise.all([
+    listDocuments(sessionId),
+    listUtterances(sessionId),
+    listAnswers(sessionId),
+    getNotes(sessionId),
+    listLessonsForSession(sessionId),
+    listCalls(sessionId),
+    listCallNotes(sessionId),
+    listRecordings(),
+    listCompassResults(sessionId),
+  ]);
   const calls = buildCallViews({
     sessionId,
     calls: records,
@@ -80,10 +94,20 @@ export async function loadReview(sessionId: string): Promise<ReviewData | null> 
     callNotes,
     legacyNotes,
     recordings,
+    compassResults,
     now: Date.now(),
   });
   const notes = calls.find((call) => call.notes)?.notes ?? null;
-  return { session, documents, lines, answers, notes, lessonDecisions, calls };
+  return {
+    session,
+    documents,
+    lines,
+    answers,
+    notes,
+    lessonDecisions,
+    calls,
+    compassResults: compassResults[0] ?? null,
+  };
 }
 
 /**

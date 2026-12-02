@@ -48,6 +48,12 @@ const EXACT: Readonly<Record<string, PageTitle>> = {
     subtitle: 'Company instructions for how the AI answers.',
     action: 'add-user',
   },
+  // ADR-0167.
+  '/admin/compass': {
+    title: 'Compass',
+    subtitle: 'Company instructions, templates and usage.',
+    action: 'add-user',
+  },
   '/help': { title: 'Help', subtitle: 'How to use the app, from setup to review.' },
   '/profile': { title: 'Profile', subtitle: 'Your account.' },
 };

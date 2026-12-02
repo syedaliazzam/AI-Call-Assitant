@@ -48,6 +48,11 @@ export interface NotesLine {
   tStart: number;
   /** ADR-0138: the other side's voice (speaker labels), when known. */
   voice?: number;
+  /**
+   * ADR-0168: the saved line's id (or the live line's, when the transcript is not saved), so Compass's quotes
+   * can point at it. Never sent with the notes request.
+   */
+  id?: string;
 }
 
 /** Everything generateNotes() needs. */

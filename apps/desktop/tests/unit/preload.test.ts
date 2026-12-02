@@ -5,7 +5,7 @@
  * `kiteDesktop`; setHotkeysEnabled sends only a boolean on its fixed channel; onHotkey passes
  * only valid actions to the page (never the IPC event) and stops when asked. v1.0.2 (ADR-0035):
  * the overlay's place, preset, resize and mode methods send only plain values on fixed channels.
- * 1.6.4 (ADR-0082): setVoiceCancelHotkey sends only a boolean on its own channel.
+ * 1.6.4 (ADR-0082): setVoiceCancelHotkey sends only a boolean on its own channel; ADR-0166: setTranscriptHotkey too.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -135,6 +135,8 @@ describe('the exposed bridge', () => {
       'setOverlayPosition',
       'setRecordingDisplay',
       'setShareProtection',
+      // ADR-0166: the Transcript key in a call with Compass.
+      'setTranscriptHotkey',
       // 1.6.4 (ADR-0082): Escape while a voice question listens.
       'setVoiceCancelHotkey',
       'showCallWindow',
@@ -159,6 +161,18 @@ describe('the exposed bridge', () => {
       [VOICE_CANCEL_HOTKEY_CHANNEL, true],
       [VOICE_CANCEL_HOTKEY_CHANNEL, false],
       [VOICE_CANCEL_HOTKEY_CHANNEL, false],
+    ]);
+  });
+
+  it('setTranscriptHotkey sends only a boolean on its channel (ADR-0166)', async () => {
+    const [, api] = exposeCalls[0]!;
+    const { TRANSCRIPT_HOTKEY_CHANNEL } = await import('../../src/channels');
+    ipcRenderer.invoke.mockClear();
+    await api.setTranscriptHotkey(true);
+    await api.setTranscriptHotkey('yes');
+    expect(ipcRenderer.invoke.mock.calls).toEqual([
+      [TRANSCRIPT_HOTKEY_CHANNEL, true],
+      [TRANSCRIPT_HOTKEY_CHANNEL, false],
     ]);
   });
 
@@ -233,8 +247,8 @@ describe('the exposed bridge', () => {
 });
 
 describe('isHotkeyAction', () => {
-  it('accepts the five actions only', () => {
-    for (const action of ['answer', 'screenshot', 'clear', 'prev', 'next']) {
+  it('accepts the known actions only', () => {
+    for (const action of ['answer', 'screenshot', 'clear', 'prev', 'next', 'transcript']) {
       expect(isHotkeyAction(action)).toBe(true);
     }
     expect(isHotkeyAction('ANSWER')).toBe(false);

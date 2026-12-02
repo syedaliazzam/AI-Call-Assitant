@@ -136,6 +136,7 @@ function call(
     answers: [],
     notes: null,
     notesState: null,
+    compass: null,
     recordings: [],
     ...changes,
   };

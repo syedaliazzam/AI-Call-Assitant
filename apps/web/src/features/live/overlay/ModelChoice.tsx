@@ -5,9 +5,9 @@
  *          and the toast's words. A choice that is off (an admin's switch, no server key) is shown disabled, with
  *          "Turned off by your admin" (the server enforces that on every answer anyway). Tooltips are drawn in
  *          the page (ADR-0042), so they stay inside the protected window. The list (core/session/modelChoices.ts,
- *          the same words as AI preferences): GPT-5.6 Luna (Fast), GPT-5.6 Terra, Claude Haiku (Recommended),
- *          Claude Sonnet, Groq (Fastest) for every account (ADR-0102), with Gemini 3.5 Flash Lite for an account in
- *          the Gemini rollout (ADR-0099; ADR-0104 retired Gemini 3.6 Flash and moved "Recommended" to Haiku).
+ *          the same words as AI preferences): Claude Haiku (Recommended) and
+ *          Claude Sonnet for every account, with Gemini 3.5 Flash Lite for an account in the Gemini rollout
+ *          (ADR-0099; ADR-0104 retired Gemini 3.6 Flash, ADR-0121 hid Groq, ADR-0163 retired the GPT models).
  * Used by: src/features/live/overlay/LiveMenu.tsx, src/features/live/overlay/ControlBar.tsx,
  *          src/features/live/CompactView.tsx
  * Depends on: lucide-react, src/core/live/liveChannel.ts (CompactState), src/core/storage/types.ts
@@ -49,8 +49,6 @@ export interface ModelAllowed {
   groqAllowed: boolean;
   /** ADR-0099: false (or absent) when the Gemini models are off for this account. */
   geminiAllowed?: boolean | undefined;
-  /** ADR-0099: false (or absent) when the GPT models are off for this account. */
-  openaiAllowed?: boolean | undefined;
   /** ADR-0099: true for an account in the Gemini rollout (the list shows the Gemini rows). */
   moreModels?: boolean | undefined;
 }
@@ -68,7 +66,6 @@ export function modelOff(model: AnswerModel, allowed: ModelAllowed): boolean {
     smart: allowed.smartAllowed,
     groq: allowed.groqAllowed,
     gemini: allowed.geminiAllowed === true,
-    openai: allowed.openaiAllowed === true,
     moreModels: allowed.moreModels === true,
   });
 }
@@ -99,7 +96,7 @@ export function modelRefusedToast(model: AnswerModel): string {
  * A choice's short name.
  *
  * @param model The model.
- * @returns "Haiku", "Luna", "Flash Lite" and so on.
+ * @returns "Haiku", "Sonnet", "Flash Lite".
  * Called from: ModelChip; tests
  */
 export function modelName(model: AnswerModel): string {
@@ -123,9 +120,8 @@ export function modelOf(
     smartAllowed: state.smartAllowed !== false,
     // ADR-0095: an older live page does not say, and Groq then stays disabled.
     groqAllowed: state.groqAllowed === true,
-    // ADR-0099: the same for the Gemini and GPT models, and the Gemini rows.
+    // ADR-0099: the same for the Gemini models, and the Gemini rows.
     geminiAllowed: state.geminiAllowed === true,
-    openaiAllowed: state.openaiAllowed === true,
     moreModels: state.moreModels === true,
   };
 }
@@ -141,7 +137,6 @@ const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focu
  * @param props.smartAllowed False when an admin has turned Smart off (it is then disabled, with a tooltip).
  * @param props.groqAllowed  False when Groq is off (ADR-0095; disabled the same way).
  * @param props.geminiAllowed ADR-0099: false when the Gemini models are off.
- * @param props.openaiAllowed ADR-0099: false when the GPT models are off.
  * @param props.moreModels   ADR-0099: true to show the Gemini rows (an account in their rollout).
  * @param props.onSelect     Called with a different, allowed choice.
  * @param props.onClose      Called after any choice (the menu or popover closes).
@@ -154,7 +149,6 @@ export function ModelOptions({
   smartAllowed,
   groqAllowed,
   geminiAllowed = false,
-  openaiAllowed = false,
   moreModels = false,
   onSelect,
   onClose,
@@ -169,8 +163,6 @@ export function ModelOptions({
   groqAllowed: boolean;
   /** ADR-0099: false when the Gemini models are off. */
   geminiAllowed?: boolean | undefined;
-  /** ADR-0099: false when the GPT models are off. */
-  openaiAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
   /** Called with a different, allowed choice. */
@@ -186,7 +178,6 @@ export function ModelOptions({
           smartAllowed,
           groqAllowed,
           geminiAllowed,
-          openaiAllowed,
           moreModels,
         });
         const row = (
@@ -228,7 +219,7 @@ export function ModelOptions({
 }
 
 /**
- * Bar 1's model chip (ADR-0094): the model's short name ("Haiku", "Luna") with a ▾, next to Auto answer; it opens the same choice
+ * Bar 1's model chip (ADR-0094): the model's short name ("Haiku", "Sonnet") with a ▾, next to Auto answer; it opens the same choice
  * as the ⋮ menu's Model row. When bar 1 is short of room it gives way to its icon, with Auto answer.
  *
  * @param props.model     The model in use.
@@ -308,8 +299,6 @@ export interface ModelPopoverProps {
   groqAllowed: boolean;
   /** ADR-0099: false when the Gemini models are off. */
   geminiAllowed?: boolean | undefined;
-  /** ADR-0099: false when the GPT models are off. */
-  openaiAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
   /** Its left edge inside bar 1's box, px (under the chip, kept inside the window). */
@@ -330,17 +319,7 @@ export interface ModelPopoverProps {
  * Rendered by: CompactView.tsx
  */
 export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(function ModelPopover(
-  {
-    model,
-    smartAllowed,
-    groqAllowed,
-    geminiAllowed,
-    openaiAllowed,
-    moreModels,
-    left,
-    onSelect,
-    onClose,
-  },
+  { model, smartAllowed, groqAllowed, geminiAllowed, moreModels, left, onSelect, onClose },
   ref,
 ) {
   return (
@@ -359,7 +338,6 @@ export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(functi
         smartAllowed={smartAllowed}
         groqAllowed={groqAllowed}
         geminiAllowed={geminiAllowed}
-        openaiAllowed={openaiAllowed}
         moreModels={moreModels}
         onSelect={onSelect}
         onClose={onClose}

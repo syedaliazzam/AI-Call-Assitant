@@ -3,7 +3,8 @@
  * Purpose: Kite's local database on the user's device: one IndexedDB database ("kite") opened
  *          with Dexie, with the stores of architecture §7.4 (sessions, documents, utterances,
  *          answers, notes; settings from version 2; lessons from version 3; recording records from
- *          version 10, ADR-0068; failed documents summaries from version 13, ADR-0116) and the
+ *          version 10, ADR-0068; failed documents summaries from version 13, ADR-0116; Compass's stores
+ *          from version 14, ADR-0164) and the
  *          indexes the dashboard and per-session lookups need.
  * Used by: src/core/storage/sessions.ts, documents.ts, utterances.ts, lessons.ts, wipe.ts
  * Depends on: dexie; src/core/storage/types.ts; src/core/sync/capture.ts (account caches, ADR-0049)
@@ -39,6 +40,10 @@ import type {
   LibraryItem,
   StoredAnswer,
   StoredChat,
+  StoredCompassDocument,
+  StoredCompassResults,
+  StoredCompassState,
+  StoredCompassTemplate,
   StoredDocument,
   StoredLesson,
   StoredNotes,
@@ -98,6 +103,14 @@ export class KiteDb extends Dexie {
   declare driveCallJobs: EntityTable<DriveCallJob, 'callId'>;
   /** Documents summaries that failed, by documents fingerprint (version 13, ADR-0116); this device only. */
   declare summaryFailures: EntityTable<StoredSummaryFailure, 'fingerprint'>;
+  /** Compass's running state per call (version 14, ADR-0164); this device only. */
+  declare compassStates: EntityTable<StoredCompassState, 'callId'>;
+  /** Each call's Compass results (version 14, ADR-0164). */
+  declare compassResults: EntityTable<StoredCompassResults, 'callId'>;
+  /** Documents only Compass reads (version 14, ADR-0164). */
+  declare compassDocuments: EntityTable<StoredCompassDocument, 'id'>;
+  /** Personal Compass templates (version 14, ADR-0164). */
+  declare compassTemplates: EntityTable<StoredCompassTemplate, 'id'>;
 
   /**
    * Declares the schema. Only indexed fields are listed (Dexie stores every field of a row);
@@ -253,6 +266,15 @@ export class KiteDb extends Dexie {
     // new store only: nothing existing changes.
     this.version(13).stores({
       summaryFailures: 'fingerprint, failedAt',
+    });
+    // Version 14 (ADR-0164, Compass): the running state per call (this device only), each call's results, the
+    // documents only Compass reads, and personal templates (the last three sync). New stores only: nothing
+    // existing changes.
+    this.version(14).stores({
+      compassStates: 'callId, sessionId, updatedAt',
+      compassResults: 'callId, sessionId',
+      compassDocuments: 'id, sessionId',
+      compassTemplates: 'id',
     });
   }
 }

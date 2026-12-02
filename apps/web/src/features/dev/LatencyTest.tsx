@@ -13,7 +13,7 @@
  */
 'use client';
 
-import { isAnswerModel } from '@kite/shared';
+import { isAnswerModel, isRetiredModel } from '@kite/shared';
 import { useState } from 'react';
 import {
   MAX_LATENCY_GAP_MS,
@@ -58,19 +58,14 @@ export function LatencyTest() {
       typeof window === 'undefined'
         ? null
         : new URLSearchParams(window.location.search).get('model');
-    return isAnswerModel(asked) ? asked : 'fast';
+    // ADR-0163: a retired model (the GPT ones) measures Claude Haiku, which would answer it.
+    return isAnswerModel(asked) && !isRetiredModel(asked) ? asked : 'fast';
   });
   const [fixture, setFixture] = useState<LatencyFixture>(() =>
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('session') === 'cv'
       ? 'cv'
       : 'pilot',
-  );
-  // ADR-0099 measurement only: ?tier=priority asks OpenAI for priority processing (a GPT model; admins).
-  const [priority] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('tier') === 'priority',
   );
   // ADR-0100: ?gap=<ms> spaces the answers (a call's questions come tens of seconds apart).
   const [gapMs] = useState(() => {
@@ -99,7 +94,6 @@ export function LatencyTest() {
         count: 20,
         model,
         fixture,
-        ...(priority ? { serviceTier: 'priority' as const } : {}),
         gapMs,
         onSample: (sample) => setSamples((current) => [...current, sample]),
       });
@@ -112,11 +106,7 @@ export function LatencyTest() {
   };
 
   const results = summary
-    ? JSON.stringify(
-        { model, fixture, tier: priority ? 'priority' : 'default', gapMs, summary, samples },
-        null,
-        1,
-      )
+    ? JSON.stringify({ model, fixture, gapMs, summary, samples }, null, 1)
     : '';
 
   return (

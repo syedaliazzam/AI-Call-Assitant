@@ -118,7 +118,8 @@ function DeviceName({
 }
 
 /**
- * Whether a call is still being finished here or on another device (running, or its notes not written).
+ * Whether a call is still being finished here or on another device (running, or its notes or, ADR-0168, its
+ * Compass results not written).
  * @param folders The library.
  * @returns True while one is.
  */
@@ -126,7 +127,10 @@ function anyFinishing(folders: readonly LibraryFolder[]): boolean {
   return folders.some((folder) =>
     folder.calls.some(
       (call) =>
-        call.record !== null && (call.record.phase !== 'ended' || call.notesState === 'writing'),
+        call.record !== null &&
+        (call.record.phase !== 'ended' ||
+          call.notesState === 'writing' ||
+          call.record.compass === 'waiting'),
     ),
   );
 }

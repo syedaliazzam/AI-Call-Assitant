@@ -68,18 +68,14 @@ export interface GroqEnv {
 }
 
 /**
- * ADR-0099: the models the Gemini and GPT choices use when their variables are not set. Each was checked on its
- * provider's models endpoint with our keys on 17 Nov 2026 (all four listed).
+ * ADR-0099: the models the Gemini choices use when their variables are not set. Each was checked on Google's
+ * models endpoint with our key on 17 Nov 2026. ADR-0163: the GPT ids are gone (no answer uses OpenAI).
  */
 export const DEFAULT_ANSWER_MODEL_IDS = {
   /** "Gemini 3.5 Flash Lite" (KITE_MODEL_GEMINI_LITE). */
   geminiLite: 'gemini-3.5-flash-lite',
   /** "Gemini 3.6 Flash" (KITE_MODEL_GEMINI_FLASH). */
   geminiFlash: 'gemini-3.6-flash',
-  /** "GPT-5.6 Luna" (KITE_MODEL_OPENAI_FAST). */
-  openaiFast: 'gpt-5.6-luna',
-  /** "GPT-5.6 Terra" (KITE_MODEL_OPENAI_SMART). */
-  openaiSmart: 'gpt-5.6-terra',
 } as const;
 
 /** ADR-0099: Google's Gemini settings. All optional: without a key Gemini is off. */
@@ -92,23 +88,13 @@ const geminiEnvSchema = z.object({
   KITE_MODEL_GEMINI_FLASH: z.string().min(1).optional(),
 });
 
-/** ADR-0099: OpenAI's settings. All optional: without a key the GPT models are off. */
-const openaiEnvSchema = z.object({
-  /** OpenAI API key. Server-only; never logged or sent to the browser. */
-  OPENAI_API_KEY: z.string().min(1).optional(),
-  /** Model id for "GPT-5.6 Luna" (default DEFAULT_ANSWER_MODEL_IDS.openaiFast). */
-  KITE_MODEL_OPENAI_FAST: z.string().min(1).optional(),
-  /** Model id for "GPT-5.6 Terra" (default DEFAULT_ANSWER_MODEL_IDS.openaiSmart). */
-  KITE_MODEL_OPENAI_SMART: z.string().min(1).optional(),
-});
-
-/** ADR-0099: validated settings for one third-party provider with two models. */
+/** ADR-0099: validated settings for one third-party provider with two models (ADR-0163: Gemini only). */
 export interface ProviderEnv {
   /** The provider's API key. */
   apiKey: string;
-  /** The quicker model's id (Gemini 3.5 Flash Lite, GPT-5.6 Luna). */
+  /** The quicker model's id (Gemini 3.5 Flash Lite). */
   modelFast: string;
-  /** The smarter model's id (Gemini 3.6 Flash, GPT-5.6 Terra). */
+  /** The smarter model's id (Gemini 3.6 Flash). */
   modelSmart: string;
 }
 
@@ -277,24 +263,6 @@ export function getGeminiEnv(source: EnvSource = process.env): ProviderEnv | nul
     apiKey: env.GEMINI_API_KEY,
     modelFast: env.KITE_MODEL_GEMINI_LITE ?? DEFAULT_ANSWER_MODEL_IDS.geminiLite,
     modelSmart: env.KITE_MODEL_GEMINI_FLASH ?? DEFAULT_ANSWER_MODEL_IDS.geminiFlash,
-  };
-}
-
-/**
- * Reads OpenAI's settings (ADR-0099). Optional: with no key the GPT models are not offered, and a session set
- * to one answers with Claude Haiku.
- *
- * @param source Variables to read; defaults to process.env (tests pass their own).
- * @returns The ProviderEnv, or null when OPENAI_API_KEY is not set.
- * Called from: app/api/answer/route.ts, src/server/modelAccess.ts, app/(app)/admin/usage/page.tsx
- */
-export function getOpenAIEnv(source: EnvSource = process.env): ProviderEnv | null {
-  const env = parseEnv(openaiEnvSchema, source);
-  if (!env.OPENAI_API_KEY) return null;
-  return {
-    apiKey: env.OPENAI_API_KEY,
-    modelFast: env.KITE_MODEL_OPENAI_FAST ?? DEFAULT_ANSWER_MODEL_IDS.openaiFast,
-    modelSmart: env.KITE_MODEL_OPENAI_SMART ?? DEFAULT_ANSWER_MODEL_IDS.openaiSmart,
   };
 }
 

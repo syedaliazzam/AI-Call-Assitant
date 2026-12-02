@@ -1,10 +1,10 @@
 /**
  * File: apps/web/src/server/providerStream.ts
- * Purpose: What the third-party answer providers (Groq, OpenAI, Gemini) share: ProviderError (a failure with an
+ * Purpose: What the third-party answer providers (Groq, Gemini; OpenAI until ADR-0163) share: ProviderError (a failure with an
  *          HTTP status only), readSseJson() (reads a server-sent-events body as JSON objects), and
  *          withFirstTokenFallback() (when a provider fails, or sends no first token within FIRST_TOKEN_MS, the
  *          same answer is asked of Claude Haiku instead).
- * Used by: src/server/groq.ts, src/server/openai.ts, src/server/gemini.ts, app/api/answer/route.ts
+ * Used by: src/server/groq.ts, src/server/gemini.ts, app/api/answer/route.ts
  * Depends on: nothing (the server's fetch types only)
  * Architecture: docs/decisions/ADR-0099-gemini-and-openai-answer-models.md (moved here from server/groq.ts,
  *               ADR-0095); architecture §6, §7.2
@@ -18,11 +18,11 @@ import type { AnswerProvider } from '@kite/shared';
 
 /**
  * An OpenAI-style finish reason in Claude's words, so the route treats every provider alike (a content
- * filter is a refusal). Used for Groq and OpenAI (moved from server/groq.ts, ADR-0099).
+ * filter is a refusal). Used for Groq (moved from server/groq.ts, ADR-0099).
  *
  * @param reason OpenAI's finish_reason.
  * @returns The matching Claude stop reason, or null.
- * Called from: server/groq.ts, server/openai.ts; tests
+ * Called from: server/groq.ts; tests
  */
 export function toStopReason(reason: string | null | undefined): Anthropic.StopReason | null {
   if (reason === 'stop') return 'end_turn';
@@ -71,8 +71,7 @@ export class ProviderError extends Error {
  * @param status   The response's HTTP status (for the error).
  * @returns An async generator of parsed events.
  * @throws ProviderError('stream') for a broken event or an error event.
- * Called from: streamGroqReply() in server/groq.ts, streamOpenAIReply() in server/openai.ts,
- *              streamGeminiReply() in server/gemini.ts
+ * Called from: streamGroqReply() in server/groq.ts, streamGeminiReply() in server/gemini.ts
  */
 export async function* readSseJson(
   body: ResponseBody,
@@ -125,7 +124,7 @@ export async function* readSseJson(
  * @param input.provider  Who is asked (for the error).
  * @returns The response, with a body.
  * @throws ProviderError('http') for a non-2xx status (the body is released unread), ProviderError('no_body').
- * Called from: server/groq.ts, server/openai.ts, server/gemini.ts
+ * Called from: server/groq.ts, server/gemini.ts
  */
 export async function postJson(input: {
   /** fetch (tests replace it). */

@@ -47,7 +47,7 @@ const FAKE_SHELL = `
     setOverlayClickThrough: async () => undefined, releaseOverlayFocus: async () => undefined,
     getOverlayPosition: async () => 'top-center', setOverlayPosition: async () => undefined,
     onOverlayPosition: () => () => undefined, moveOverlay: async () => undefined,
-    setChatHotkey: async () => undefined, setVoiceCancelHotkey: async () => undefined,
+    setChatHotkey: async () => undefined, setVoiceCancelHotkey: async () => undefined, setTranscriptHotkey: async () => undefined,
   });
 `;
 

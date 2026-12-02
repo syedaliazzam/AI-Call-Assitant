@@ -36,6 +36,8 @@ export interface DeletedCounts {
   questionBanks: number;
   /** Ask Kite chats removed (ADR-0030). */
   chats: number;
+  /** Compass records removed (ADR-0164): states, results, documents and personal templates. */
+  compass: number;
 }
 
 /**
@@ -60,6 +62,11 @@ export async function deleteAllLocalData(): Promise<DeletedCounts> {
     library: await db.library.count(),
     questionBanks: await db.questionBanks.count(),
     chats: await db.chats.count(),
+    compass:
+      (await db.compassStates.count()) +
+      (await db.compassResults.count()) +
+      (await db.compassDocuments.count()) +
+      (await db.compassTemplates.count()),
   };
   await db.delete();
   forgetDb();

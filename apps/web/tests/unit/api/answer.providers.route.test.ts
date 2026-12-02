@@ -1,16 +1,16 @@
 /**
- * Tests apps/web/app/api/answer/route.ts with Google's Gemini and OpenAI as answer models (ADR-0099), with
- * sign-in, the Anthropic SDK and both providers' streams mocked: a Gemini or GPT session's answer streams from
- * that provider with the same prompt Claude gets, with the model id from the environment, and its done event
- * names the model; it is counted as that provider's request; a screenshot goes to the provider with its image;
- * OpenAI gets the call's id as the cache key; a failure before any text is answered by Claude Haiku and
- * recorded; a warm-up warms the provider and Claude Haiku together; a Gemini session of an account outside
- * the Gemini rollout, or a provider turned off, answers with Claude Haiku (ADR-0102: a GPT session of any
- * account answers with GPT); ADR-0104: a session still set to the retired Gemini 3.6 Flash answers with Claude
- * Haiku; Ask AI keeps its Claude model; the call id is validated.
+ * Tests apps/web/app/api/answer/route.ts with Google's Gemini as an answer model (ADR-0099), with
+ * sign-in, the Anthropic SDK and Gemini's stream mocked: a Gemini session's answer streams from
+ * Gemini with the same prompt Claude gets, with the model id from the environment, and its done event
+ * names the model; it is counted as Gemini's request; a screenshot goes to it with its image;
+ * a failure before any text is answered by Claude Haiku and recorded; a warm-up warms Gemini and Claude
+ * Haiku together; a Gemini session of an account outside the rollout, or Gemini turned off, answers with
+ * Claude Haiku; ADR-0104 and ADR-0163: a session still set to the retired Gemini 3.6 Flash or a GPT model is
+ * answered by Claude Haiku in every mode (never a request to OpenAI); Ask AI keeps its Claude model; the call
+ * id is validated.
  * Logs carry ids, the reason and the model only, never text.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplyResult } from '@/server/claude';
 import { fakeMessageStream } from '../../helpers/fakeClaude';
 
@@ -26,12 +26,10 @@ const countRequestMock = vi.hoisted(() =>
 vi.mock('@/server/usage', () => ({ countRequest: countRequestMock }));
 
 /**
- * The providers' switches, and the accounts in the Gemini rollout (as the real getProviderEnabled() combines
- * them; ADR-0102: the rollout limits Gemini only).
+ * Gemini's switch, and the accounts in its rollout (as the real getProviderEnabled() combines them).
  */
 const access = vi.hoisted(() => ({
   gemini: true,
-  openai: true,
   rollout: new Set(['u1']),
 }));
 vi.mock('@/server/db', () => ({ db: {} }));
@@ -39,8 +37,8 @@ vi.mock('@/server/modelAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/modelAccess')>()),
   getDeepModelEnabled: async () => true,
   getGroqEnabled: async () => true,
-  getProviderEnabled: async (provider: 'gemini' | 'openai', userId: string) =>
-    (provider === 'openai' || access.rollout.has(userId)) && access[provider],
+  getProviderEnabled: async (provider: 'gemini', userId: string) =>
+    access.rollout.has(userId) && access[provider],
 }));
 
 /** The default global prompt for every block. */
@@ -54,20 +52,13 @@ vi.mock('@/server/aiInstructions', async () => {
   };
 });
 
-/** Spies standing in for the two providers (the real withFirstTokenFallback() is kept). */
+/** Spies standing in for Gemini (the real withFirstTokenFallback() is kept). */
 const geminiMock = vi.hoisted(() => vi.fn());
 const geminiWarmMock = vi.hoisted(() => vi.fn());
-const openaiMock = vi.hoisted(() => vi.fn());
-const openaiWarmMock = vi.hoisted(() => vi.fn());
 vi.mock('@/server/gemini', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/gemini')>()),
   streamGeminiReply: geminiMock,
   warmGemini: geminiWarmMock,
-}));
-vi.mock('@/server/openai', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/server/openai')>()),
-  streamOpenAIReply: openaiMock,
-  warmOpenAI: openaiWarmMock,
 }));
 
 /** Spies standing in for the Claude SDK. */
@@ -89,6 +80,7 @@ vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
 vi.stubEnv('KITE_MODEL_FAST', 'claude-haiku-5-5');
 vi.stubEnv('KITE_MODEL_SMART', 'claude-sonnet-5-5');
 vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+// Compass's key is set on the server; no answer may use it (ADR-0163).
 vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
 vi.stubEnv('KITE_MODEL_GEMINI_LITE', 'gemini-lite-from-env');
 
@@ -158,16 +150,8 @@ function chat(model: string) {
 
 beforeEach(() => {
   access.gemini = true;
-  access.openai = true;
   access.rollout = new Set(['u1']);
-  for (const mock of [
-    geminiMock,
-    geminiWarmMock,
-    openaiMock,
-    openaiWarmMock,
-    streamMock,
-    createMock,
-  ]) {
+  for (const mock of [geminiMock, geminiWarmMock, streamMock, createMock]) {
     mock.mockReset();
   }
   countRequestMock.mockClear();
@@ -177,7 +161,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
+describe('POST /api/answer with Gemini (ADR-0099)', () => {
   it("streams a Gemini session's question from Gemini, with Claude's prompt, and names the model", async () => {
     geminiMock.mockImplementation(() => reply('[[call|general]]', 'Gemini says hi.'));
     const text = await (await POST(post(chat('gemini-lite')))).text();
@@ -194,24 +178,6 @@ describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
     expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: 'gemini' });
   });
 
-  // ADR-0104: the Gemini model's id comes from the environment in this suite (KITE_MODEL_GEMINI_LITE); the
-  // retired Gemini 3.6 Flash is never asked (its own test).
-  it('uses the default GPT model ids when their variables are not set', async () => {
-    openaiMock.mockImplementation(() => reply('x'));
-    await (await POST(post(chat('gpt-luna')))).text();
-    await (await POST(post(chat('gpt-terra')))).text();
-    expect(openaiMock.mock.calls[0]![0].model).toBe('gpt-5.6-luna');
-    expect(openaiMock.mock.calls[1]![0].model).toBe('gpt-5.6-terra');
-  });
-
-  it("sends OpenAI the call's id as its cache key, and counts the request as OpenAI's", async () => {
-    openaiMock.mockImplementation(() => reply('[[call|general]]', 'GPT says hi.'));
-    const text = await (await POST(post(chat('gpt-luna')))).text();
-    expect(text).toMatch(/"model":"gpt-luna"/);
-    expect(openaiMock.mock.calls[0]![0].cacheKey).toBe('call-123');
-    expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: 'openai' });
-  });
-
   it('sends a screenshot to the provider, with the image', async () => {
     geminiMock.mockImplementation(() => reply('[[call|general]]', 'I see it.'));
     const text = await (
@@ -224,16 +190,16 @@ describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
   });
 
   it('answers with Claude Haiku when the provider fails before any text, and records it', async () => {
-    openaiMock.mockImplementation(async function* () {
-      throw new ProviderError('openai', 'http', 500);
+    geminiMock.mockImplementation(async function* () {
+      throw new ProviderError('gemini', 'http', 500);
     });
     streamMock.mockReturnValue(fakeMessageStream({ pieces: ['Claude answers.'] }));
-    const text = await (await POST(post(chat('gpt-luna')))).text();
+    const text = await (await POST(post(chat('gemini-lite')))).text();
     expect(text).toContain('Claude answers.');
     expect(text).toMatch(/event: done\ndata: \{[^\n]*"model":"fast","fallback":"error"/);
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
     const warned = JSON.stringify(vi.mocked(console.warn).mock.calls);
-    expect(warned).toContain('openai fallback to haiku');
+    expect(warned).toContain('gemini fallback to haiku');
     expect(warned).toContain('500');
     expect(warned).not.toContain('SECRET');
   });
@@ -258,27 +224,26 @@ describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
     }
   });
 
-  it('warms the provider and Claude Haiku together, with the cache key', async () => {
+  it('warms the provider and Claude Haiku together', async () => {
     createMock.mockResolvedValue({
       stop_reason: 'max_tokens',
       usage: { input_tokens: 1, output_tokens: 0 },
     });
-    openaiWarmMock.mockResolvedValue({
+    geminiWarmMock.mockResolvedValue({
       usage: { ...USAGE, input_tokens: 4000 },
       stopReason: 'max_tokens',
     });
     const text = await (
-      await POST(post({ mode: 'warm', model: 'gpt-luna', session: SESSION, callId: 'call-123' }))
+      await POST(post({ mode: 'warm', model: 'gemini-lite', session: SESSION, callId: 'call-123' }))
     ).text();
     expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
-    expect(openaiWarmMock.mock.calls[0]![0]).toMatchObject({
-      model: 'gpt-5.6-luna',
-      cacheKey: 'call-123',
+    expect(geminiWarmMock.mock.calls[0]![0]).toMatchObject({
+      model: 'gemini-lite-from-env',
       maxTokens: 1,
     });
     // The session's model's usage, and its name.
     expect(text).toMatch(/event: done\ndata: \{[^\n]*"input_tokens":4000/);
-    expect(text).toMatch(/"model":"gpt-luna"/);
+    expect(text).toMatch(/"model":"gemini-lite"/);
     // A warm-up is never counted.
     expect(countRequestMock).not.toHaveBeenCalled();
   });
@@ -315,21 +280,11 @@ describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
     expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: undefined });
   });
 
-  it('answers a GPT session with GPT for an account outside the Gemini rollout (ADR-0102)', async () => {
-    access.rollout = new Set(['someone-else']);
-    openaiMock.mockImplementation(() => reply('[[call|general]]', 'GPT says hi.'));
-    const text = await (await POST(post(chat('gpt-luna')))).text();
-    expect(openaiMock.mock.calls[0]![0].model).toBe('gpt-5.6-luna');
-    expect(streamMock).not.toHaveBeenCalled();
-    expect(text).toMatch(/"model":"gpt-luna"/);
-    expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: 'openai' });
-  });
-
   it('answers with Claude Haiku while the provider is turned off', async () => {
-    access.openai = false;
+    access.gemini = false;
     streamMock.mockReturnValue(fakeMessageStream());
-    await (await POST(post(chat('gpt-terra')))).text();
-    expect(openaiMock).not.toHaveBeenCalled();
+    await (await POST(post(chat('gemini-lite')))).text();
+    expect(geminiMock).not.toHaveBeenCalled();
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
   });
 
@@ -341,39 +296,68 @@ describe('POST /api/answer with Gemini and OpenAI (ADR-0099)', () => {
   });
 
   it('rejects a call id with anything but id characters', async () => {
-    const response = await POST(post({ ...chat('gpt-luna'), callId: 'bad id; drop' }));
+    const response = await POST(post({ ...chat('gemini-lite'), callId: 'bad id; drop' }));
     expect(response.status).toBe(400);
-    expect(openaiMock).not.toHaveBeenCalled();
+    expect(geminiMock).not.toHaveBeenCalled();
   });
 });
 
-describe('OpenAI priority processing, a measurement for admins only (ADR-0099)', () => {
-  it("sends the admin's priority tier to OpenAI, answers and warm-ups alike", async () => {
-    getSessionMock.mockResolvedValue({ user: { ...SIGNED_IN.user, role: 'admin' } });
-    openaiMock.mockImplementation(() => reply('[[call|general]]', 'Fast.'));
-    await (await POST(post({ ...chat('gpt-luna'), serviceTier: 'priority' }))).text();
-    expect(openaiMock.mock.calls[0]![0].serviceTier).toBe('priority');
+describe('the retired GPT models (ADR-0163)', () => {
+  /** Every fetch the route makes (the Claude SDK and Gemini are mocked, so none is expected). */
+  const fetchSpy = vi.fn();
+
+  beforeEach(() => {
+    fetchSpy.mockReset();
+    vi.stubGlobal('fetch', fetchSpy);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['gpt-luna', 'gpt-terra'])(
+    'answers a %s session with Claude Haiku, never OpenAI',
+    async (model) => {
+      streamMock.mockImplementation(() => fakeMessageStream());
+      const requests = [
+        chat(model),
+        {
+          mode: 'answer',
+          model,
+          session: SESSION,
+          tail: [{ speaker: 'them', text: 'Hi?', at: 1 }],
+        },
+        { mode: 'screenshot', model, session: SESSION, image: JPEG },
+        { ...chat(model), spoken: true },
+      ];
+      for (const body of requests) {
+        const response = await POST(post(body));
+        expect(response.status).toBe(200);
+        expect(await response.text()).toMatch(/"model":"fast"/);
+        expect(streamMock.mock.calls.at(-1)![0].model).toBe('claude-haiku-5-5');
+        expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: undefined });
+      }
+      expect(geminiMock).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('warms Claude Haiku only for a session still set to one', async () => {
     createMock.mockResolvedValue({
       stop_reason: 'max_tokens',
       usage: { input_tokens: 1, output_tokens: 0 },
     });
-    openaiWarmMock.mockResolvedValue({ usage: USAGE, stopReason: 'max_tokens' });
-    await (
-      await POST(
-        post({ mode: 'warm', model: 'gpt-luna', session: SESSION, serviceTier: 'priority' }),
-      )
+    const text = await (
+      await POST(post({ mode: 'warm', model: 'gpt-luna', session: SESSION, callId: 'call-123' }))
     ).text();
-    expect(openaiWarmMock.mock.calls[0]![0].serviceTier).toBe('priority');
+    expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
+    expect(text).toMatch(/"model":"fast"/);
+    expect(geminiWarmMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("ignores it for anyone else, so calls always use OpenAI's default tier", async () => {
-    openaiMock.mockImplementation(() => reply('x'));
-    await (await POST(post({ ...chat('gpt-luna'), serviceTier: 'priority' }))).text();
-    expect(openaiMock.mock.calls[0]![0].serviceTier).toBeUndefined();
-  });
-
-  it('rejects any other tier', async () => {
-    const response = await POST(post({ ...chat('gpt-luna'), serviceTier: 'flex' }));
-    expect(response.status).toBe(400);
+  it("accepts an older page's priority tier and ignores it; any other tier is refused", async () => {
+    streamMock.mockImplementation(() => fakeMessageStream());
+    expect((await POST(post({ ...chat('gpt-luna'), serviceTier: 'priority' }))).status).toBe(200);
+    expect((await POST(post({ ...chat('gpt-luna'), serviceTier: 'flex' }))).status).toBe(400);
   });
 });

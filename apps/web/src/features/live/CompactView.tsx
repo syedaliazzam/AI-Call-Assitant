@@ -87,6 +87,12 @@
  * grows for it and narrows back afterwards through the shell's resize steps, with the bars held at their width
  * (overlay/usePairWindow.ts). The pair stacks only in a window under 600 CSS px that cannot grow.
  *
+ * ADR-0166 (Compass): while Compass is in the call the overlay has a left side with "Compass | Transcript" tabs
+ * (Ctrl+Alt+T switches them, from any app), collapsible to a 44 px strip. Under 1,500 px of screen one tab at a time
+ * sits beside the answer; wider, Compass, the transcript and the answer sit side by side. The Compass pieces read
+ * their own store (overlay/CompassSide.tsx), so its updates never re-render the answer. Without Compass nothing here
+ * changes.
+ *
  * An older desktop shell (1.1.0) has a fixed height for "no panels open" and cannot make an icon. So the
  * page tells every shell how tall its bars are (OverlayLayout.popupHeight, which any shell from 1.1.0
  * honours), and compact collapses to bar 1 where there is no icon.
@@ -101,7 +107,14 @@ import {
   type OverlayResizeStep,
   type ShareProtectionState,
 } from '@kite/shared';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import {
   THEME_DEFAULTS,
@@ -117,6 +130,14 @@ import {
   setOverlaySplit,
   type OverlayPanels,
 } from '@/core/storage/overlayPrefs';
+import type { CompassCommand } from '@/core/compass/panel';
+import {
+  COMPASS_STRIP_WIDTH,
+  getCompassCollapsed,
+  getCompassWidth,
+  setCompassCollapsed,
+  setCompassWidth,
+} from '@/core/storage/compassPanelPrefs';
 import type { AnswerModel } from '@/core/storage/types';
 import { isTranscriptKey } from '@/platform/keymap';
 import {
@@ -128,6 +149,18 @@ import {
 } from './overlay/answerHeight';
 import { AnswerPreferencesSheet } from './overlay/AnswerPreferencesSheet';
 import { ChatBar } from './overlay/ChatBar';
+import {
+  AnswerStrip,
+  CompassDivider,
+  CompassSide,
+  CompassStrip,
+  LeftTabs,
+  NO_COMPASS,
+  useCompassPresent,
+  useCompassShown,
+  type CompassStore,
+  type LeftTab,
+} from './overlay/CompassSide';
 import { DisplaySheet } from './overlay/DisplaySheet';
 import { ControlBar, type DeviceList } from './overlay/ControlBar';
 import { DevicePicker } from './overlay/DevicePicker';
@@ -149,6 +182,7 @@ import {
   columnAlignClass,
   gripSide,
   overlayColumn,
+  PAIR_ROW_MIN,
   pairWidthStyle,
   panelsShare,
   panelsWidthStyle,
@@ -233,6 +267,8 @@ export interface CompactViewProps {
   fontScale?: number;
   /** Where the live levels come from. */
   levels?: LevelStore;
+  /** ADR-0166: where the Compass pieces read what to show (absent: no Compass). */
+  compass?: CompassStore;
   /** Puts text on the clipboard (tests pass a fake). */
   copy?: (text: string) => Promise<void>;
   /**
@@ -430,6 +466,21 @@ export function panelsLayout(both: boolean, up: boolean): string {
     : 'flex-col @min-[600px]/overlay:flex-row @min-[600px]/overlay:items-start';
 }
 
+/** ADR-0166: from this much screen (CSS px) Compass, the transcript and the answer sit side by side. */
+export const COMPASS_WIDE_SCREEN = 1_500;
+
+/** ADR-0166: the answer's least width beside Compass, CSS px (its min-w class below). */
+const ANSWER_BESIDE_COMPASS = 420;
+
+/** ADR-0166: Compass's height when it is open alone, CSS px (27rem, its h class below). */
+const COMPASS_ALONE_HEIGHT = 432;
+
+/** ADR-0166: the transcript's least width, CSS px. */
+const TRANSCRIPT_MIN = 240;
+
+/** ADR-0166: the gaps and dividers of a row, CSS px. */
+const ROW_GAPS = 24;
+
 /** v1.3.2: the window's height follows the content in steps of this many pixels (fewer resizes). */
 const CONTENT_STEP = 8;
 
@@ -496,6 +547,75 @@ export function CompactView(props: CompactViewProps) {
   const up = props.position ? overlayRow(props.position) === 'bottom' : false;
   // ADR-0113: and its column lines the pieces up on the left, in the middle or on the right.
   const column = overlayColumn(props.position);
+  // ADR-0166: Compass, when it is in the call: its width and collapse (per device), and whether the screen has room
+  // for Compass, the transcript and the answer side by side.
+  const compass = props.compass ?? NO_COMPASS;
+  const compassPresent = useCompassPresent(compass) && !state?.ended;
+  // Turned off for this call (⋮): the overlay is exactly as without it, but for the ⋮ switch.
+  const compassIn = useCompassShown(compass) && compassPresent;
+  const [compassWidth, setWidth] = useState(getCompassWidth);
+  const [compassCollapsed, setCollapsedCompass] = useState(() => getCompassCollapsed(mac));
+  const [wideScreen, setWideScreen] = useState(false);
+  useEffect(() => {
+    const view = root.current?.ownerDocument.defaultView;
+    const page = root.current?.clientWidth ?? 0;
+    if (!compassIn || !view || !(page > 0)) return;
+    const scale = view.innerWidth / page;
+    setWideScreen((view.screen?.availWidth ?? 0) / (scale || 1) >= COMPASS_WIDE_SCREEN);
+  }, [compassIn, zoom]);
+  // What the left side shows: the strip; Compass (alone on a narrow screen, beside the transcript on a wide one); the
+  // transcript with the tabs over it. Without Compass: the transcript as ever.
+  const stripOpen = compassIn && compassCollapsed;
+  const compassOpen = compassIn && !compassCollapsed && (wideScreen || !panels.transcript);
+  const tabsOnTranscript = compassIn && !compassCollapsed && panels.transcript && !wideScreen;
+  const sideOpen = panels.transcript || compassOpen;
+  const rowMin = compassOpen
+    ? compassWidth +
+      ANSWER_BESIDE_COMPASS +
+      ROW_GAPS +
+      (panels.transcript ? TRANSCRIPT_MIN + ROW_GAPS : 0)
+    : compassIn && panels.transcript
+      ? TRANSCRIPT_MIN +
+        ANSWER_BESIDE_COMPASS +
+        ROW_GAPS +
+        (stripOpen ? COMPASS_STRIP_WIDTH + 6 : 0)
+      : undefined;
+  const pairRowMin = rowMin === undefined ? undefined : Math.max(PAIR_ROW_MIN, rowMin);
+  /**
+   * ADR-0166: collapses Compass to its strip, or opens it (remembered).
+   *
+   * @param next True for the strip.
+   */
+  const collapseCompass = (next: boolean) => {
+    setCollapsedCompass(next);
+    setCompassCollapsed(next);
+  };
+  /**
+   * ADR-0166: opens a tab of the left side (on a wide screen Compass stays and the transcript opens or closes).
+   *
+   * @param tab The tab.
+   */
+  const openTab = (tab: LeftTab) => {
+    if (wideScreen) openTranscript(tab === 'transcript' ? !panels.transcript : false);
+    else openTranscript(tab === 'transcript');
+  };
+  /**
+   * ADR-0166: a press in the Compass card.
+   *
+   * @param command The command.
+   */
+  const compassCommand = (command: CompassCommand): void => {
+    onCommand(command);
+  };
+  // ADR-0166: ⋮ shows Compass on or off.
+  const compassOn = useSyncExternalStore(
+    compass.subscribe,
+    () => {
+      const shown = compass.get();
+      return shown !== null && shown.status !== 'off' && shown.status !== 'disabled';
+    },
+    () => false,
+  );
 
   /**
    * Collapses the overlay to bar 1, or opens it again.
@@ -555,7 +675,7 @@ export function CompactView(props: CompactViewProps) {
     }));
   } else if (pendingModel && modelChoice && modelOff(pendingModel, modelChoice)) {
     // An admin turned Smart off between the menu opening and the pick: the model stays as it was. ADR-0095:
-    // the same for Groq (or the server has no key); ADR-0099: and for the Gemini and GPT models.
+    // the same for Groq (or the server has no key); ADR-0099: and for the Gemini models.
     setPendingModel(null);
     setToast((was) => ({
       id: (was?.id ?? 0) + 1,
@@ -604,12 +724,13 @@ export function CompactView(props: CompactViewProps) {
   // grows for their row (about 1.4 × bar 1) on the side its position allows, and narrows back when they close; the
   // bars are held at their width meanwhile, so they never move. Only where the shell takes resize steps.
   usePairWindow({
-    shown: panels.transcript && panels.answer && mode === 'full' && !state?.ended,
+    shown: sideOpen && panels.answer && mode === 'full' && !state?.ended,
     full: mode === 'full',
     column,
     onResize: props.onResize,
     root,
     bar1: barsBlock,
+    ...(pairRowMin === undefined ? {} : { rowMin: pairRowMin }),
   });
 
   /**
@@ -647,12 +768,12 @@ export function CompactView(props: CompactViewProps) {
     for (const content of area.querySelectorAll('[data-scroll] > *')) observer.observe(content);
     return () => observer.disconnect();
     // The panels' content elements change when a panel opens or a new answer replaces the last one.
-  }, [answerOpen, transcriptOpen, shownAnswer, turnCount]);
+  }, [answerOpen, transcriptOpen, shownAnswer, turnCount, compassOpen]);
 
   // A menu, and on any shell the bars themselves with no panel open, need more room than the shell's
   // fixed heights: the window grows for them. Measured by content, because a menu's own height is
   // limited by the window it is about to enlarge.
-  const noPanels = !panels.transcript && !panels.answer;
+  const noPanels = !sideOpen && !panels.answer && !stripOpen;
   useLayoutEffect(() => {
     const height = root.current?.offsetHeight ?? 0;
     const floating = popupElement.current;
@@ -712,7 +833,12 @@ export function CompactView(props: CompactViewProps) {
     // answer (at least its default height) sets the window's height; the transcript's hidden lines never do.
     const sizing =
       !stacked && panelElements.length > 1
-        ? panelElements.filter((panel) => !panel.hasAttribute('data-transcript-panel'))
+        ? panelElements.filter(
+            (panel) =>
+              !panel.hasAttribute('data-transcript-panel') &&
+              // ADR-0166: Compass is as tall as the answer too.
+              !panel.hasAttribute('data-compass-panel'),
+          )
         : panelElements;
     const panelExtents = stacked
       ? [stackedExtentOf(panelElements, up, height)]
@@ -758,6 +884,9 @@ export function CompactView(props: CompactViewProps) {
     scriptBar,
     panelsWidth,
     chatOpen,
+    compassOpen,
+    stripOpen,
+    compassWidth,
   ]);
 
   // ADR-0124 (like ParakeetAI): with the transcript and the answer side by side, the transcript is exactly as tall
@@ -765,7 +894,7 @@ export function CompactView(props: CompactViewProps) {
   // window); its height is copied to --k-pair-height on the panels' area whenever it changes (an observer, so a
   // streaming answer and a re-wrap at a new width are followed), and the transcript panel uses it side by side
   // (a container query; stacked under 600 px it is ignored). Written to the style directly: no re-render.
-  const pairOpen = panels.transcript && panels.answer;
+  const pairOpen = (sideOpen || stripOpen) && panels.answer;
   useLayoutEffect(() => {
     const area = panelsArea.current;
     const panel = answerPanel.current;
@@ -806,7 +935,7 @@ export function CompactView(props: CompactViewProps) {
    */
   const widthDrag: WidthDrag = (phase, clientX) => {
     // ADR-0119 amended: the pair's row has its own width (1.4 × bar 1); the dragged share is the answer alone's.
-    if (panels.transcript && panels.answer) {
+    if (sideOpen && panels.answer) {
       widthDragFrom.current = null;
       return;
     }
@@ -845,13 +974,14 @@ export function CompactView(props: CompactViewProps) {
 
   useEffect(() => {
     onLayout.current?.({
-      transcript: panels.transcript,
+      // ADR-0166: to the shell the left side is the transcript panel, whatever it shows.
+      transcript: sideOpen,
       answer: panels.answer,
       popupHeight: neededHeight,
       scale: zoom,
       ...(contentHeight === undefined || noPanels ? {} : { contentHeight }),
     });
-  }, [panels.transcript, panels.answer, neededHeight, zoom, contentHeight, noPanels]);
+  }, [sideOpen, panels.answer, neededHeight, zoom, contentHeight, noPanels]);
 
   // An answer starting opens its panel, without taking focus from the meeting. 1.5.2 (ADR-0070): any new
   // answer, not only one first seen while streaming: since 1.5.1 the live page sends its state at most every
@@ -889,7 +1019,13 @@ export function CompactView(props: CompactViewProps) {
   // never holds it, so other apps keep it).
   const transcriptKey = useRef<() => void>(() => undefined);
   useEffect(() => {
-    transcriptKey.current = () => openTranscript(!panels.transcript);
+    transcriptKey.current = () => {
+      // ADR-0166: with Compass in the call it switches the left side's tab (a collapsed side opens on Compass).
+      if (compassIn && compassCollapsed) {
+        collapseCompass(false);
+        openTranscript(false);
+      } else openTranscript(!panels.transcript);
+    };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -902,6 +1038,15 @@ export function CompactView(props: CompactViewProps) {
     ownDocument.addEventListener('keydown', onKey);
     return () => ownDocument.removeEventListener('keydown', onKey);
   }, [mac]);
+  // ADR-0166: the same key held by the desktop app while Compass is on (it reaches the live page, which counts it).
+  useEffect(() => {
+    let seen = compass.get()?.switchCount ?? 0;
+    return compass.subscribe(() => {
+      const count = compass.get()?.switchCount ?? seen;
+      if (count > seen) transcriptKey.current();
+      seen = count;
+    });
+  }, [compass]);
 
   // ADR-0055: clicks pass through the gaps, except while a menu or list is open (a click beside it
   // closes it), in the icon and in the script bar.
@@ -1029,7 +1174,9 @@ export function CompactView(props: CompactViewProps) {
     );
   }
 
-  const both = panels.transcript && panels.answer;
+  const both = sideOpen && panels.answer;
+  // ADR-0166: the transcript beside the answer keeps its divider (the split) also with Compass.
+  const transcriptPair = panels.transcript && panels.answer;
   // ADR-0105: the answer panel's default height, while an answer shows (none for the empty panel). ADR-0124:
   // and with the transcript open beside it, so the pair (the transcript is as tall as the answer) is never
   // shorter than a typical answer, even before the first one.
@@ -1199,6 +1346,14 @@ export function CompactView(props: CompactViewProps) {
               }}
               mac={mac}
               onModel={pickModel}
+              // ADR-0166: Compass on or off for this call, while it is in the call.
+              {...(compassPresent
+                ? {
+                    compassOn,
+                    onCompass: (on: boolean) =>
+                      onCommand({ type: 'compass', action: on ? 'on' : 'off' }),
+                  }
+                : {})}
               onClose={() => setPopup(null)}
               onClickThrough={
                 clickThrough && glass
@@ -1248,7 +1403,6 @@ export function CompactView(props: CompactViewProps) {
               smartAllowed={modelChoice.smartAllowed}
               groqAllowed={modelChoice.groqAllowed}
               geminiAllowed={modelChoice.geminiAllowed}
-              openaiAllowed={modelChoice.openaiAllowed}
               moreModels={modelChoice.moreModels}
               left={modelLeft}
               onSelect={pickModel}
@@ -1315,7 +1469,7 @@ export function CompactView(props: CompactViewProps) {
               </div>
               {warningLine}
             </div>
-            {(panels.transcript || panels.answer) && (
+            {(sideOpen || panels.answer || stripOpen) && (
               // v1.3.2: side by side the panels are as tall as their content (items-start), so the space
               // under a shorter one is a gap; the window is fitted to the taller one (contentHeight). ADR-0124:
               // side by side the transcript is as tall as the answer (--k-pair-height), and only the answer
@@ -1344,10 +1498,17 @@ export function CompactView(props: CompactViewProps) {
                     // ADR-0115: the user's width, else 62 % for the answer alone (panelsShare()); never under the
                     // button strip. The transcript alone fills the bars' width.
                     width: both
-                      ? pairWidthStyle()
+                      ? pairWidthStyle(pairRowMin)
                       : panels.answer
-                        ? panelsWidthStyle(Math.max(panelsShare(panelsWidth, false), stripShare))
-                        : panelsWidthStyle(OVERLAY_PANELS_WIDTH.max),
+                        ? // ADR-0166: beside the collapsed strip the answer keeps its own width.
+                          stripOpen
+                          ? `calc(${panelsWidthStyle(Math.max(panelsShare(panelsWidth, false), stripShare))} + ${COMPASS_STRIP_WIDTH + 6}px)`
+                          : panelsWidthStyle(Math.max(panelsShare(panelsWidth, false), stripShare))
+                        : compassOpen && !panels.transcript
+                          ? `${compassWidth}px`
+                          : stripOpen && !panels.transcript
+                            ? `${COMPASS_STRIP_WIDTH}px`
+                            : panelsWidthStyle(OVERLAY_PANELS_WIDTH.max),
                   }}
                 >
                   <div
@@ -1355,8 +1516,49 @@ export function CompactView(props: CompactViewProps) {
                     {...{ [GAP_ATTRIBUTE]: '' }}
                     data-panels-area=""
                     className={`flex min-h-0 flex-1 gap-1.5 ${panelsLayout(both, up)}`}
+                    {...(compassIn ? { 'data-compass': '' } : {})}
                     style={{ '--k-split': `${Math.round(split * 1000) / 10}%` } as CSSProperties}
                   >
+                    {stripOpen && (
+                      // ADR-0166: Compass collapsed: the progress, and a press opens it. As tall as the answer.
+                      <div
+                        data-compass-strip=""
+                        style={{ width: COMPASS_STRIP_WIDTH }}
+                        className={`${piece} max-h-full min-h-11 shrink-0 overflow-hidden ${panels.answer ? 'h-[var(--k-pair-height,auto)]' : ''}`}
+                      >
+                        <CompassStrip store={compass} onOpen={() => collapseCompass(false)} />
+                      </div>
+                    )}
+                    {compassOpen && (
+                      <div
+                        data-panel=""
+                        data-compass-panel=""
+                        // Alone under the bars it asks the window for a fixed height (it scrolls inside).
+                        {...(panels.answer ? {} : { 'data-min-height': COMPASS_ALONE_HEIGHT })}
+                        style={{ '--k-compass-width': `${compassWidth}px` } as CSSProperties}
+                        // ADR-0166: its own width beside the others; as tall as the answer, scrolling inside.
+                        className={`${piece} flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both || panels.transcript ? '@min-[600px]/overlay:grow-0 @min-[600px]/overlay:shrink-0 @min-[600px]/overlay:basis-(--k-compass-width)' : ''} ${panels.answer ? '@min-[600px]/overlay:h-[var(--k-pair-height,auto)]' : 'h-[min(27rem,100%)]'}`}
+                      >
+                        <CompassSide
+                          store={compass}
+                          onCommand={compassCommand}
+                          fontScale={fontScale}
+                          mac={mac}
+                          tab="compass"
+                          transcriptToo={panels.transcript}
+                          onTab={openTab}
+                          onCollapse={() => collapseCompass(true)}
+                        />
+                      </div>
+                    )}
+                    {compassOpen && (panels.transcript || panels.answer) && (
+                      <CompassDivider
+                        width={compassWidth}
+                        scale={zoom}
+                        onMove={setWidth}
+                        onCommit={setCompassWidth}
+                      />
+                    )}
                     {panels.transcript && (
                       <div
                         data-panel=""
@@ -1368,6 +1570,16 @@ export function CompactView(props: CompactViewProps) {
                         // "Scroll to bottom" when scrolled up; its own length never makes the window taller.
                         className={`${piece} @container flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both ? '@min-[600px]/overlay:min-w-[240px] @min-[600px]/overlay:grow-0 @min-[600px]/overlay:basis-(--k-split) @min-[600px]/overlay:h-[var(--k-pair-height,auto)]' : ''}`}
                       >
+                        {tabsOnTranscript && (
+                          <LeftTabs
+                            tab="transcript"
+                            onTab={openTab}
+                            onCollapse={() => {
+                              openTranscript(false);
+                              collapseCompass(true);
+                            }}
+                          />
+                        )}
                         <TranscriptPanel
                           state={state}
                           onCommand={onCommand}
@@ -1375,7 +1587,7 @@ export function CompactView(props: CompactViewProps) {
                         />
                       </div>
                     )}
-                    {both && (
+                    {transcriptPair && (
                       <PanelSplit
                         ratio={split}
                         area={panelsArea}
@@ -1403,8 +1615,12 @@ export function CompactView(props: CompactViewProps) {
                         }
                         // ADR-0085: side by side it takes the rest, at least 340. ADR-0113: otherwise never narrower
                         // than its button strip (min-w-max: the text below the strip is size-contained).
-                        className={`${piece} flex max-h-full min-h-0 min-w-max flex-1 flex-col overflow-hidden ${both ? '[--k-stack-reserve:7.5rem] @min-[600px]/overlay:min-w-[340px] @min-[600px]/overlay:[--k-stack-reserve:0px]' : ''}`}
+                        className={`${piece} flex max-h-full min-h-0 min-w-max flex-1 flex-col overflow-hidden ${both ? `[--k-stack-reserve:7.5rem] ${compassIn ? '@min-[600px]/overlay:min-w-[420px]' : '@min-[600px]/overlay:min-w-[340px]'} @min-[600px]/overlay:[--k-stack-reserve:0px]` : ''}`}
                       >
+                        {tabsOnTranscript && (
+                          // ADR-0166: the question stays in view while the transcript has the left side.
+                          <AnswerStrip store={compass} onCommand={compassCommand} />
+                        )}
                         <OverlayAnswer
                           state={state}
                           onCommand={onCommand}

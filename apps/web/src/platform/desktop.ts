@@ -582,6 +582,15 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     },
 
     /**
+     * ADR-0166: holds the Transcript key in a call with Compass, where this shell can (Windows 1.7.11, Mac 1.8.7).
+     *
+     * @param on True while Compass is on in the call.
+     */
+    setTranscriptHotkey(on: boolean) {
+      void bridge.setTranscriptHotkey?.(on).catch(() => undefined);
+    },
+
+    /**
      * ADR-0101: the desktop app holds the voice shortcut from every app: nothing to tell.
      *
      * @returns null.

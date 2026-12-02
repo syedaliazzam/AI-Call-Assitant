@@ -5,7 +5,8 @@
  *          switch (Day 5), "What Kite has learned" (Day 5 Stage 7: LearnedLessons.tsx), and
  *          "Export my data" and "Import data" (Day 6, DataTransfer.tsx), "Delete all local
  *          data" (asks first, then shows what was deleted), Recording (desktop 1.5.0, ADR-0068:
- *          RecordingSetting.tsx), and Google Drive (1.6.0, ADR-0072: features/drive/GoogleDriveSetting.tsx).
+ *          RecordingSetting.tsx), Google Drive (1.6.0, ADR-0072: features/drive/GoogleDriveSetting.tsx), and
+ *          Compass (ADR-0167: CompassSetting.tsx, only for accounts that may use it).
  * Used by: app/(app)/settings/page.tsx
  * Depends on: src/core/storage (settings, wipe, db), src/core/sync/client.ts (Delete all my data,
  *             ADR-0049), src/platform (share protection),
@@ -32,6 +33,7 @@ import {
   modelOptions,
   TONE_OPTIONS,
 } from '@/features/session-setup/labels';
+import { fetchCompassAccess } from '@/core/compass/client';
 import { answerModelAccess } from '@/core/session/modelAccess';
 import { getPlatform } from '@/platform';
 import { PRIVATE_LABEL, privateHint, privateNote, usePrivate } from '@/features/privacy/usePrivate';
@@ -46,6 +48,7 @@ import { AnswerPrefsSetting } from './AnswerPrefsSetting';
 import { AutoAnswerSetting } from './AutoAnswerSetting';
 import { CallTimingLog } from './CallTimingLog';
 import { CompanySuggestionsSetting } from './CompanySuggestionsSetting';
+import { CompassSetting } from './CompassSetting';
 import { DataTransfer } from './DataTransfer';
 import { HotkeyList } from './HotkeyList';
 import { LearnedLessons } from './LearnedLessons';
@@ -125,6 +128,18 @@ export function Settings({ isAdmin }: SettingsProps) {
   const [moreModels, setMoreModels] = useState(false);
   // ADR-0101: in a browser, where the voice shortcut works (null on the desktop app).
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  // ADR-0167: true once the server says this account may use Compass.
+  const [compassAllowed, setCompassAllowed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCompassAccess().then((access) => {
+      if (!cancelled) setCompassAllowed(access.allowed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -305,6 +320,13 @@ export function Settings({ isAdmin }: SettingsProps) {
           <AnswerPrefsSetting isAdmin={isAdmin} />
         </div>
       </Section>
+
+      {/* ADR-0167. */}
+      {compassAllowed && (
+        <Section title="Compass" id="compass">
+          <CompassSetting key={deleted ? 'wiped' : 'kept'} />
+        </Section>
+      )}
 
       <Section title="What Paramount AI has learned">
         {/* Remounted after "Delete all my data", so the list shows the empty store. */}

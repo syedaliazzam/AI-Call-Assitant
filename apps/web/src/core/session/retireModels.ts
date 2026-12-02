@@ -4,8 +4,8 @@
  *          no default for new sessions stays set to it: each is moved to Claude Haiku ('fast'), on this device
  *          (account sync carries the change to the others). The server already answers such a session with
  *          Claude Haiku and never asks Groq; this makes the stored choice say so too. ADR-0104: the same, always,
- *          for a retired model (Gemini 3.6 Flash). ADR-0121: and always for a hidden model (Groq), which no
- *          model list offers any more.
+ *          for a retired model (Gemini 3.6 Flash; ADR-0163: the GPT models). ADR-0121: and always for a hidden
+ *          model (Groq), which no model list offers any more.
  * Used by: src/features/dashboard/Dashboard.tsx (once when it opens), src/features/live/LiveAnswers.tsx (a
  *          running call)
  * Depends on: @kite/shared (isRetiredModel), src/core/storage/sessions.ts, src/core/storage/settings.ts,
@@ -59,7 +59,7 @@ export function mustMoveToHaiku(
 
 /**
  * ADR-0121: the model a live call asks for, given the session's stored choice: Claude Haiku ('fast') for a
- * hidden model (Groq), which no list offers; the stored choice otherwise. The stored choice itself is moved by
+ * hidden model (Groq) or (ADR-0163) a retired one (the GPT models), which no list offers; the stored choice otherwise. The stored choice itself is moved by
  * mustMoveToHaiku() and moveOffUnavailableModels(); this covers the first answers before that has happened.
  *
  * @param model The stored model.
@@ -67,7 +67,7 @@ export function mustMoveToHaiku(
  * Called from: LiveAnswers.tsx; tests
  */
 export function offeredModel(model: AnswerModel): AnswerModel {
-  return isHiddenModel(model) ? 'fast' : model;
+  return isHiddenModel(model) || isRetiredModel(model) ? 'fast' : model;
 }
 
 /**

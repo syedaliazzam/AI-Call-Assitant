@@ -1,7 +1,7 @@
 /**
  * Tests apps/web/src/core/session/retireModels.ts (ADR-0101, ADR-0104), with storage faked: while Groq is off,
  * every session and the defaults set to it move to Claude Haiku ('fast'); others are untouched; while Groq is on,
- * Groq stays; a retired model (Gemini 3.6 Flash) always moves. ADR-0121: Groq is hidden, so it now moves while
+ * Groq stays; a retired model (Gemini 3.6 Flash; ADR-0163: the GPT models) always moves. ADR-0121: Groq is hidden, so it now moves while
  * its switch is on too; offeredModel() asks for Claude Haiku in its place.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -86,20 +86,41 @@ describe('moveOffUnavailableModels', () => {
   });
 });
 
+describe('the GPT retirement (ADR-0163)', () => {
+  it('moves every GPT session and the defaults to Claude Haiku, and leaves the others', async () => {
+    const deps = storage(
+      [session('a', 'gpt-luna'), session('b', 'gpt-terra'), session('c', 'smart')],
+      { model: 'gpt-terra' },
+    );
+    expect(await moveOffUnavailableModels({ groq: true }, deps)).toEqual({
+      sessions: 2,
+      defaults: true,
+    });
+    expect(deps.updateSessionPreferences).toHaveBeenCalledWith('a', { model: 'fast' });
+    expect(deps.updateSessionPreferences).toHaveBeenCalledWith('b', { model: 'fast' });
+    expect(deps.updateSessionPreferences).not.toHaveBeenCalledWith('c', expect.anything());
+    expect(deps.saveSessionDefaults).toHaveBeenCalledWith({ model: 'fast' });
+  });
+});
+
 describe('mustMoveToHaiku', () => {
   it('moves Groq (ADR-0121: hidden, also while its switch is on) and a retired model always, nothing else', () => {
     expect(mustMoveToHaiku('groq', { groq: false })).toBe(true);
     expect(mustMoveToHaiku('groq', { groq: true })).toBe(true);
     expect(mustMoveToHaiku('gemini-flash', { groq: true })).toBe(true);
+    expect(mustMoveToHaiku('gpt-luna', { groq: true })).toBe(true);
+    expect(mustMoveToHaiku('gpt-terra', { groq: true })).toBe(true);
     expect(mustMoveToHaiku('gemini-lite', { groq: false })).toBe(false);
     expect(mustMoveToHaiku('fast', { groq: false })).toBe(false);
   });
 });
 
 describe('offeredModel (ADR-0121)', () => {
-  it('asks for Claude Haiku in place of the hidden Groq, and for any other model as stored', () => {
-    expect(offeredModel('groq')).toBe('fast');
-    for (const model of ['fast', 'smart', 'gpt-luna', 'gpt-terra', 'gemini-lite'] as const) {
+  it('asks for Claude Haiku in place of the hidden Groq or (ADR-0163) a retired model, else for the stored one', () => {
+    for (const model of ['groq', 'gemini-flash', 'gpt-luna', 'gpt-terra'] as const) {
+      expect(offeredModel(model)).toBe('fast');
+    }
+    for (const model of ['fast', 'smart', 'gemini-lite'] as const) {
       expect(offeredModel(model)).toBe(model);
     }
   });

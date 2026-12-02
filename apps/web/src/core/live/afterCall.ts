@@ -7,17 +7,20 @@
  *          1. ends a call whose window closed or crashed while it was live or ending (no call is live here);
  *          2. writes its AI notes (the call page hands over the call's lines in memory; without them, the
  *             saved lines; with "Save transcript" off and the window gone, the answers only), a few tries;
- *          3. once the notes are settled, queues its own Google Drive upload (or marks it 'off' when the
+ *          3. when Compass was on in the call (ADR-0168), writes its results once: a failure never holds anything
+ *             else, and is tried again the next time the app opens on this device;
+ *          4. once the notes and that try are settled, queues its own Google Drive upload (or marks it 'off' when the
  *             account does not save to Drive).
  *          The call page writes the call record at End before anything else; this does the rest.
  * Used by: src/features/live/AfterCallRunner.tsx, src/features/live/LivePage.tsx (hand-over, wake-up)
  * Depends on: src/core/storage (calls, callNotes, sessions, documents, driveCallJobs), src/core/notes/generate.ts,
- *             src/core/review/calls.ts, src/core/drive/queue.ts, ./deviceId.ts
- * Architecture: ADR-0077
+ *             src/core/review/calls.ts, src/core/drive/queue.ts, src/core/compass/afterCall.ts, ./deviceId.ts
+ * Architecture: ADR-0077, ADR-0168
  *
  * Logs ids, counts and outcomes only; never transcript, notes or document text.
  */
 import type { UnavailableReason } from '../answer/unavailable';
+import { writeCompassResults, type CompassResultsOutcome } from '../compass/afterCall';
 import { callIsLive, driveSavesNow, announceDrive } from '../drive/queue';
 import { generateNotes, type NotesLine, type NotesOutcome } from '../notes/generate';
 import { loadSessionCalls } from '../review/calls';
@@ -41,10 +44,55 @@ export const MAX_NOTES_ATTEMPTS = 3;
 /** How long after a failed try the notes are tried again, ms. */
 export const NOTES_RETRY_MS = 60_000;
 
+/** ADR-0168: how many times a call's Compass results are tried (one try each time the app opens). */
+export const MAX_COMPASS_ATTEMPTS = 3;
+
+/**
+ * ADR-0168: when this page was loaded. Results that failed since are not tried again here: the next app open is
+ * a new page.
+ */
+const loadedAt = Date.now();
+
+/** ADR-0168: the calls whose Compass results this page has tried already. */
+const compassTried = new Set<string>();
+
 /** What the call page hands over at End, in this window's memory only (never stored). */
 export interface CallHandOff {
   /** The call's final lines as heard (also when "Save transcript" is off). Never logged. */
   lines: NotesLine[];
+}
+
+/** A live transcript line as handOffLines() reads it. */
+export interface HandOffSource extends NotesLine {
+  /** True once its words can no longer change. */
+  final: boolean;
+  /** The live line's id (ADR-0168). */
+  id?: string;
+}
+
+/**
+ * A call's final lines, as its notes read them. The other side's voice (ADR-0138) is kept, so the notes can say
+ * who among them spoke, as they do from the saved lines.
+ *
+ * @param lines    The live transcript's lines (no echoes), oldest first.
+ * @param storedId ADR-0168: the saved line's id for a live line's (absent when the transcript is not saved: the
+ *                 live id is kept). Lines without an id have none.
+ * @returns The final ones.
+ * Called from: LivePage.tsx (End); tests
+ */
+export function handOffLines(
+  lines: readonly HandOffSource[],
+  storedId: (lineId: string) => string = (lineId) => lineId,
+): NotesLine[] {
+  return lines
+    .filter((line) => line.final)
+    .map(({ speaker, text, tStart, voice, id }) => ({
+      speaker,
+      text,
+      tStart,
+      ...(voice !== undefined ? { voice } : {}),
+      ...(id !== undefined ? { id: storedId(id) } : {}),
+    }));
 }
 
 /** Hand-overs waiting in this window, by call. */
@@ -107,7 +155,7 @@ export function onAfterCallMessage(handler: () => void): () => void {
 }
 
 /** What a call needs next. */
-export type AfterCallStep = 'none' | 'wait' | 'finish-call' | 'notes' | 'drive';
+export type AfterCallStep = 'none' | 'wait' | 'finish-call' | 'notes' | 'compass' | 'drive';
 
 /**
  * What one call needs next (pure).
@@ -115,21 +163,31 @@ export type AfterCallStep = 'none' | 'wait' | 'finish-call' | 'notes' | 'drive';
  * @param call     The call.
  * @param callLive True while a call is live on this device (its window is open).
  * @param now      The clock.
- * @returns 'finish-call' (a window closed during the call or its End: end it here), 'notes', 'drive',
+ * @param retryCompass ADR-0168: true when a failed Compass try may be made again now (once per app open).
+ * @returns 'finish-call' (a window closed during the call or its End: end it here), 'notes', 'compass', 'drive',
  *          'wait' (try again later), or 'none' (nothing left).
  * Called from: runAfterCall(); tests
  */
-export function nextAfterCallStep(call: StoredCall, callLive: boolean, now: number): AfterCallStep {
+export function nextAfterCallStep(
+  call: StoredCall,
+  callLive: boolean,
+  now: number,
+  retryCompass = false,
+): AfterCallStep {
   if (call.phase !== 'ended') return callLive ? 'wait' : 'finish-call';
   if (call.notesState === 'writing') {
     // A failed try waits a minute before the next one.
     const tried = (call.notesAttempts ?? 0) > 0;
     return tried && now - call.updatedAt < NOTES_RETRY_MS ? 'wait' : 'notes';
   }
+  // ADR-0168: one try before the Drive upload, so the saved document holds the results.
+  if (call.compass === 'waiting') return 'compass';
   if (call.drive.state === 'waiting') {
     // The call window still improves the user's lines (Accurate): Drive waits, for a while at most.
     return call.driveHoldUntil !== undefined && now < call.driveHoldUntil ? 'wait' : 'drive';
   }
+  // Only after everything else: a retry never holds the notes or Drive.
+  if (call.compass === 'retry' && retryCompass) return 'compass';
   return 'none';
 }
 
@@ -184,6 +242,15 @@ export interface AfterCallDeps {
       answers: StoredAnswer[];
     },
   ): Promise<NotesOutcome>;
+  /**
+   * ADR-0168: writes and saves a call's Compass results (one try).
+   * @param call The call.
+   * @param input What to write them from.
+   */
+  writeCompass(
+    call: StoredCall,
+    input: { session: Session; lines: NotesLine[]; answers: StoredAnswer[] },
+  ): Promise<CompassResultsOutcome>;
   /** Whether the account saves to Drive now (the last known answer when offline). */
   driveSaves(): Promise<boolean>;
   /**
@@ -220,6 +287,17 @@ async function finishCall(deps: AfterCallDeps, call: StoredCall): Promise<Stored
 }
 
 /**
+ * Forgets a call's hand-over once nothing here needs it: its notes are settled, and (ADR-0168) so is this
+ * window's Compass try.
+ *
+ * @param call    The call as it is now.
+ * @param waiting Whether Compass still has to read it.
+ */
+function dropHandOff(call: Pick<StoredCall, 'id'>, waiting: boolean): void {
+  if (!waiting) handOffs.delete(call.id);
+}
+
+/**
  * Writes one call's notes, or records why not.
  *
  * @param deps The dependencies.
@@ -241,7 +319,7 @@ async function writeCallNotes(deps: AfterCallDeps, call: StoredCall): Promise<St
   // written from the answers only, and say so.
   const linesLost = !handed && !call.saveTranscript && (call.heardLines ?? 1) > 0;
   if (lines.length === 0 && data.answers.length === 0) {
-    handOffs.delete(call.id);
+    dropHandOff(call, call.compass === 'waiting');
     return settle(
       linesLost ? { notesState: 'failed', notesError: 'lines-lost' } : { notesState: 'skipped' },
     );
@@ -253,7 +331,7 @@ async function writeCallNotes(deps: AfterCallDeps, call: StoredCall): Promise<St
     answers: data.answers,
   });
   if (outcome.status === 'saved' || outcome.status === 'skipped') {
-    handOffs.delete(call.id);
+    dropHandOff(call, call.compass === 'waiting');
     console.info('after-call: notes', { callId: call.id, outcome: outcome.status });
     return settle({ notesState: outcome.status, notesError: undefined });
   }
@@ -269,13 +347,59 @@ async function writeCallNotes(deps: AfterCallDeps, call: StoredCall): Promise<St
     final,
     ...(outcome.final ? { sameAgain: true } : {}),
   });
-  if (final) handOffs.delete(call.id);
+  if (final) dropHandOff(call, call.compass === 'waiting');
   return settle({
     notesAttempts: attempts,
     ...(final
       ? { notesState: 'failed', notesError: outcome.unavailable ?? 'failed' }
       : { notesError: outcome.unavailable ?? undefined }),
   });
+}
+
+/**
+ * ADR-0168: writes one call's Compass results (one try), or records why not. Never throws, so the Drive upload
+ * always goes on. A failure is tried again the next time the app opens on this device, MAX_COMPASS_ATTEMPTS
+ * times in all; a request the server refused as invalid is not.
+ *
+ * @param deps The dependencies.
+ * @param call The call.
+ * @returns The call as it is now.
+ */
+async function writeCallCompass(deps: AfterCallDeps, call: StoredCall): Promise<StoredCall> {
+  compassTried.add(call.id);
+  const handed = handOffs.get(call.id);
+  const settle = async (changes: Partial<StoredCall>) => {
+    handOffs.delete(call.id);
+    await deps.update(call.id, changes);
+    return { ...call, ...changes, updatedAt: deps.now() };
+  };
+  let outcome: CompassResultsOutcome;
+  try {
+    const session = await deps.session(call.sessionId);
+    if (!session) return await settle({ compass: 'failed' });
+    const data = await deps.callData(call);
+    const lines = handed?.lines ?? data.lines;
+    // Lines kept in memory only, and their window closed: there is nothing left to read, now or later.
+    if (lines.length === 0 && !handed && !call.saveTranscript && (call.heardLines ?? 1) > 0) {
+      return await settle({ compass: 'failed' });
+    }
+    outcome = await deps.writeCompass(call, { session, lines, answers: data.answers });
+  } catch {
+    outcome = { status: 'failed', code: 'internal' };
+  }
+  if (outcome.status !== 'failed') {
+    console.info('after-call: compass', { callId: call.id, outcome: outcome.status });
+    return settle({ compass: outcome.status });
+  }
+  const attempts = (call.compassAttempts ?? 0) + 1;
+  const final = attempts >= MAX_COMPASS_ATTEMPTS || outcome.code === 'bad_request';
+  console.warn('after-call: compass failed', {
+    callId: call.id,
+    code: outcome.code,
+    attempts,
+    final,
+  });
+  return settle({ compass: final ? 'failed' : 'retry', compassAttempts: attempts });
 }
 
 /**
@@ -322,13 +446,18 @@ export async function runAfterCall(deps: AfterCallDeps): Promise<AfterCallRun> {
   for (const start of await deps.calls()) {
     let call = start;
     try {
-      for (let step = 0; step < 4; step += 1) {
-        const next = nextAfterCallStep(call, live || liveHere.has(call.id), deps.now());
+      for (let step = 0; step < 5; step += 1) {
+        // ADR-0168: a failed Compass try is made again once per app open: not by the page that made it, and not
+        // for one that failed while this page was already open.
+        const retry = !compassTried.has(call.id) && call.updatedAt < loadedAt;
+        const next = nextAfterCallStep(call, live || liveHere.has(call.id), deps.now(), retry);
         if (next === 'none' || next === 'wait') break;
         if (next === 'finish-call') call = await finishCall(deps, call);
         else if (next === 'notes') {
           call = await writeCallNotes(deps, call);
           if (call.notesState === 'writing') break;
+        } else if (next === 'compass') {
+          call = await writeCallCompass(deps, call);
         } else {
           await queueCallDrive(deps, call);
           break;
@@ -353,7 +482,12 @@ export function createAfterCallDeps(): AfterCallDeps {
     calls: async () =>
       (await listDeviceCalls(deviceId)).filter(
         (call) =>
-          call.phase !== 'ended' || call.notesState === 'writing' || call.drive.state === 'waiting',
+          call.phase !== 'ended' ||
+          call.notesState === 'writing' ||
+          call.drive.state === 'waiting' ||
+          // ADR-0168: its Compass results are still to be written, or tried again.
+          call.compass === 'waiting' ||
+          call.compass === 'retry',
       ),
     update: (id, changes) => updateCall(id, changes),
     callLive: callIsLive,
@@ -361,7 +495,8 @@ export function createAfterCallDeps(): AfterCallDeps {
     documents: listDocuments,
     callData: async (call) => {
       const view = (await loadSessionCalls(call.sessionId)).find((one) => one.id === call.id);
-      const lines = (view?.lines ?? []).map(({ speaker, text, tStart, voice }) => ({
+      const lines = (view?.lines ?? []).map(({ id, speaker, text, tStart, voice }) => ({
+        id,
         speaker,
         text,
         tStart,
@@ -399,6 +534,8 @@ export function createAfterCallDeps(): AfterCallDeps {
             }),
         },
       ),
+    writeCompass: (call, input) =>
+      writeCompassResults(call, input.session, { lines: input.lines, answers: input.answers }),
     driveSaves: driveSavesNow,
     queueDrive: async (input) => {
       await queueCallJob(input);
@@ -427,7 +564,8 @@ export async function runAfterCallOnce(
 }
 
 /**
- * Resolves once a call's notes are settled (saved, skipped or failed), or after a time at most.
+ * Resolves once a call's notes are settled (saved, skipped or failed), and (ADR-0168) its one Compass try made,
+ * or after a time at most.
  *
  * @param callId    The call.
  * @param timeoutMs The longest wait, ms.
@@ -448,7 +586,7 @@ export function waitForNotes(callId: string, timeoutMs: number): Promise<void> {
     };
     const timer = setTimeout(finish, timeoutMs);
     stop = watchCall(callId, (call) => {
-      if (!call || call.notesState !== 'writing') finish();
+      if (!call || (call.notesState !== 'writing' && call.compass !== 'waiting')) finish();
     });
     if (done) stop();
   });

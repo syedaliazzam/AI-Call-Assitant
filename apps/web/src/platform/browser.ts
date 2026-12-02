@@ -547,6 +547,13 @@ export const browserPlatform: Platform = {
   setVoiceCancelHotkey(_on: boolean) {},
 
   /**
+   * Nothing to do: a web page holds no global shortcuts (ADR-0166: the Transcript key works in the bars' window).
+   *
+   * @param _on Ignored.
+   */
+  setTranscriptHotkey(_on: boolean) {},
+
+  /**
    * ADR-0101: a browser tab cannot hold a shortcut from other apps, so the user is told where it works.
    *
    * @returns VOICE_SHORTCUT_HINT.

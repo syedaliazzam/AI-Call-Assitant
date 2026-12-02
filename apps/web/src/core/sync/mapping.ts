@@ -26,6 +26,10 @@ export const SYNCED_STORES = [
   // ADR-0077: call records and each call's notes.
   'calls',
   'callNotes',
+  // ADR-0164 (Compass). compassStates is not here: a call's running state stays on its device.
+  'compassDocuments',
+  'compassResults',
+  'compassTemplates',
 ] as const;
 
 /** One synced store. */
@@ -46,6 +50,9 @@ export const STORE_KIND: Readonly<Record<SyncedStore, SyncKind>> = {
   recordings: 'recording',
   calls: 'call',
   callNotes: 'callNotes',
+  compassDocuments: 'compassDocument',
+  compassResults: 'compassResult',
+  compassTemplates: 'compassTemplate',
 };
 
 /**
@@ -81,6 +88,8 @@ const SESSION_CHILD_STORES: readonly SyncedStore[] = [
   'recordings',
   'calls',
   'callNotes',
+  'compassDocuments',
+  'compassResults',
 ];
 
 /**

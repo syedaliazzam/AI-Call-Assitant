@@ -101,7 +101,7 @@ function Row({
 export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
   const { preferences } = draft;
   const [window, setWindow] = useState<'answers' | 'instructions' | null>(null);
-  // ADR-0095: Groq starts unavailable until the server says it has it. ADR-0099: the Gemini and GPT models
+  // ADR-0095: Groq starts unavailable until the server says it has it. ADR-0099: the Gemini models
   // too, and the list is the classic one until the server says this account is in their rollout.
   const [access, setAccess] = useState<AnswerModelAccess>(DEFAULT_MODEL_ACCESS);
   const instructions = draft.instructions.trim();

@@ -3,7 +3,7 @@
 - **Status:** Accepted (the models and the rollout); the default model is unchanged until the developer decides on the measurement
 - **Date:** 2026-11-17
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §6, §7.2, §8.1, §10.1 (version 4.39.0)
-- **Supersedes / superseded by:** extends ADR-0095 (Groq as a third answer model, the Claude Haiku fallback) and ADR-0094 (the model during a call); changes ADR-0095's voice-question pause (1.5 s → 1.0 s).
+- **Supersedes / superseded by:** extends ADR-0095 (Groq as a third answer model, the Claude Haiku fallback) and ADR-0094 (the model during a call); changes ADR-0095's voice-question pause (1.5 s → 1.0 s). **The OpenAI (GPT) part is superseded by ADR-0163 (2 Dec 2026).**
 
 ## Context
 

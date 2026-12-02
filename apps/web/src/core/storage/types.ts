@@ -14,6 +14,12 @@ import type {
   AnswerModel as SharedAnswerModel,
   BankGroup,
   CallNotes,
+  CompassGoal,
+  CompassLogEntry,
+  CompassResults,
+  CompassSetup,
+  CompassState,
+  CompassTemplate,
 } from '@kite/shared';
 
 /** What kind of call a session is for (the dashboard's type filter tabs). */
@@ -33,7 +39,7 @@ export type SessionStatus = 'not-started' | 'live' | 'ended';
 
 /**
  * Which model answers: 'fast' = Claude Haiku (the default), 'smart' = Claude Sonnet, 'groq' = Groq
- * (ADR-0095); ADR-0099: 'gemini-lite', 'gpt-luna', 'gemini-flash', 'gpt-terra'. The shared type, so the
+ * (ADR-0095); ADR-0099: 'gemini-lite', 'gpt-luna', 'gemini-flash', 'gpt-terra' (ADR-0163: the last three are retired). The shared type, so the
  * request, the done event and the records agree.
  */
 export type AnswerModel = SharedAnswerModel;
@@ -174,6 +180,78 @@ export interface Session {
    * so a copy answers exactly as the original does). Absent on every other session.
    */
   name?: string;
+  /**
+   * ADR-0164: the session's Compass setup ("Meeting goals"). Absent or not enabled: Compass is off, and the
+   * session is exactly as before. Never sent with answers.
+   */
+  compass?: CompassSetup;
+  /**
+   * ADR-0164: the digest of the session's Compass documents (and, in interviews, the CV), written once by OpenAI
+   * (POST /api/compass/digest) and sent only to Compass. A different fingerprint means the documents changed.
+   */
+  compassDigest?: StoredDocumentsSummary;
+}
+
+/**
+ * ADR-0164: a document only Compass reads (the `compassDocuments` store, version 14, synced as
+ * 'compassDocument'). Never in the `documents` store, so no answer code can read it.
+ */
+export interface StoredCompassDocument {
+  /** Random id. */
+  id: string;
+  /** The session it belongs to. */
+  sessionId: string;
+  /** Its name. */
+  name: string;
+  /** Its text. Never logged. */
+  text: string;
+  /** Length of `text`, characters. */
+  chars: number;
+  /** When it was added (Unix ms). */
+  addedAt: number;
+}
+
+/** ADR-0164: a call's running Compass state (the `compassStates` store, version 14; this device only). */
+export interface StoredCompassState {
+  /** The call (the key). */
+  callId: string;
+  /** The session. */
+  sessionId: string;
+  /** The state. Quotes are '' when the session does not save its transcript. Never logged. */
+  state: CompassState;
+  /** True while nobody but the user and the assistant has been heard. */
+  practice: boolean;
+  /** When it was last saved (Unix ms). */
+  updatedAt: number;
+}
+
+/**
+ * ADR-0164: a call's Compass results (the `compassResults` store, version 14, synced as 'compassResult'): what
+ * the review pages and the Drive document show.
+ */
+export interface StoredCompassResults {
+  /** The call (the key). */
+  callId: string;
+  /** The session. */
+  sessionId: string;
+  /** The goals as they were in the call. */
+  goals: CompassGoal[];
+  /** The results. Never logged. */
+  results: CompassResults;
+  /** The suggestions shown, used and skipped. */
+  log: CompassLogEntry[];
+  /** How long the call lasted, minutes. */
+  minutesUsed: number;
+  /** The planned length, minutes. */
+  plannedMinutes?: number;
+  /** When they were written (Unix ms). */
+  createdAt: number;
+}
+
+/** ADR-0164: a personal template (the `compassTemplates` store, version 14, synced as 'compassTemplate'). */
+export interface StoredCompassTemplate extends CompassTemplate {
+  /** When it last changed (Unix ms). */
+  updatedAt: number;
 }
 
 /** A session's documents summary (ADR-0067), as kept on the device. */
@@ -786,6 +864,14 @@ export interface StoredCall {
    * number ("2" → "Simon"); a voice with no name reads "Speaker N". Synced with the call; never logged.
    */
   voiceNames?: Record<string, string>;
+  /**
+   * ADR-0168: where the call's Compass results stand. 'waiting': to be written before the Drive upload; 'retry':
+   * the run failed, and the next app open on this device tries again; 'saved', 'skipped' (nothing to write from)
+   * or 'failed' (given up). Absent: Compass was off in the call.
+   */
+  compass?: 'waiting' | 'retry' | 'saved' | 'skipped' | 'failed';
+  /** ADR-0168: how many times writing them failed. */
+  compassAttempts?: number;
   /** When this record last changed (Unix ms). */
   updatedAt: number;
 }

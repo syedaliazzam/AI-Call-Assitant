@@ -80,7 +80,10 @@ import { Button } from '@/ui/Button';
 import { TopBar } from './TopBar';
 import { isOnline, subscribeOnline } from '@/core/net/online';
 import { SignInAgainDialog } from './SignInAgainDialog';
+import { CompassCard } from '@/features/compass/CompassCard';
+import type { CompassPanel } from '@/core/compass/panel';
 import { useAutoAnswer } from './useAutoAnswer';
+import { useCompass } from './useCompass';
 import type { CallDictation } from './useCallDictation';
 import { openDashboard } from '@/features/sync/dashboardLink';
 import { useLiveAnswers, type AnswerStore } from './useLiveAnswers';
@@ -141,6 +144,10 @@ export interface LiveAnswersProps {
    * at the top of this panel.
    */
   topBarSlot?: HTMLElement | null;
+  /** ADR-0165: true while the on-device engine writes any of the transcript (a fallback too). */
+  onDevice?: boolean;
+  /** ADR-0166: where the Compass card goes in the call window (beside the transcript); absent: not shown there. */
+  compassSlot?: HTMLElement | null;
   /** True for the browser call view: the top bar shows only the timer, ⋮ and End (TopBar `slim`). */
   slimTopBar?: boolean;
   /** v1.1.0: the audio levels, for the overlay's level bars. */
@@ -292,10 +299,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
     setModel(offeredModel(props.session.preferences.model));
   }
   // ADR-0094: Smart is off once the server says an admin has turned the deeper model off (it then shows
-  // disabled in the overlay). ADR-0095: Groq, and ADR-0099: the Gemini and GPT models, are off until the server
+  // disabled in the overlay). ADR-0095: Groq, and ADR-0099: the Gemini models, are off until the server
   // says they may be used. The server enforces all of them on every answer whatever this says.
   const [access, setAccess] = useState<AnswerModelAccess>(DEFAULT_MODEL_ACCESS);
-  // ADR-0095: whether the server has answered yet (a Groq, Gemini or GPT session shows its model until the
+  // ADR-0095: whether the server has answered yet (a Groq or Gemini session shows its model until the
   // server says it is off).
   const [accessKnown, setAccessKnown] = useState(false);
   useEffect(() => {
@@ -311,7 +318,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
   }, []);
   // ADR-0101: a session still set to Groq while Groq is off moves to Claude Haiku in its stored preferences
   // (the overlay already shows Claude Haiku, and the server answers it with Claude Haiku, never asking Groq).
-  // ADR-0104: the same for a retired model (Gemini 3.6 Flash).
+  // ADR-0104: the same for a retired model (Gemini 3.6 Flash; ADR-0163: the GPT models).
   // ADR-0121: the same for a hidden model (Groq); `model` already says 'fast' for it, so the stored choice is
   // checked as well.
   const sessionIdForModel = props.session.id;
@@ -328,7 +335,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
   );
   // ADR-0094: what the overlay shows: Fast when Smart is asked for but turned off (the server answers with
   // the fast model then). ADR-0095: the same for Groq once the server has said it is off; ADR-0099: and for the
-  // Gemini and GPT models.
+  // Gemini models.
   const shownModel: AnswerModel =
     (model === 'smart' && !access.smart) || (accessKnown && modelOff(model, access))
       ? 'fast'
@@ -343,7 +350,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
   const [headphonesClosed, setHeadphonesClosed] = useState(false);
   // ADR-0123: no Voice mode any more (its button, menu switch and tip are gone): the user's own spoken questions
   // are answered on a key press instead (Ctrl+Enter on your own, Ctrl+Shift+Space always).
+  // ADR-0166: what Compass knows, as plain text for a question to the assistant (a ref: Compass starts below).
+  const assistantContext = useRef<() => string>(() => '');
+  const readAssistantContext = useCallback(() => assistantContext.current(), []);
   const answers = useLiveAnswers({
+    assistantContext: readAssistantContext,
     // ADR-0138: the names of the other side's voices, for what goes to Claude.
     ...(props.voiceNames ? { voiceNames: props.voiceNames } : {}),
     // ADR-0123: with no other-side source, Ctrl+Enter answers the user's own questions.
@@ -362,6 +373,39 @@ export function LiveAnswers(props: LiveAnswersProps) {
     ...(props.rules ? { rules: props.rules } : {}),
     ...(props.themTurns ? { themTurns: props.themTurns } : {}),
   });
+  // ADR-0165: Compass, when this session uses it (a read-only listener on the transcript). In practice the
+  // assistant's finished answers stand in for the other side.
+  const finishedAnswers = useMemo(
+    () =>
+      answers.entries
+        .filter((item) => item.status === 'done' && item.mode !== 'screenshot')
+        .map((item) => ({ id: item.id, text: item.text, at: item.askedAt })),
+    [answers.entries],
+  );
+  const compass = useCompass({
+    session: props.session,
+    transcript: props.transcript,
+    callStartedAt: props.callStartedAt,
+    callId: props.callId,
+    onDevice: props.onDevice ?? (props.rules ?? 'legacy') !== 'newest',
+    voiceNames: props.voiceNames,
+    themName: props.session.contactName ?? '',
+    answers: finishedAnswers,
+    answerWaiting: answers.waitingFirstWord,
+  });
+  const compassRef = useRef(compass);
+  useEffect(() => {
+    compassRef.current = compass;
+    assistantContext.current = compass.snapshot;
+  });
+  // ADR-0166: Ctrl+Alt+T works from any app while Compass is on (it switches the overlay's left tab).
+  const compassHeld = compass.panel !== null && compass.panel.status !== 'off';
+  useEffect(() => {
+    if (!compassHeld) return;
+    const platform = getPlatform();
+    platform.setTranscriptHotkey(true);
+    return () => platform.setTranscriptHotkey(false);
+  }, [compassHeld]);
   // Grows with each Chat or Ask Kite shortcut: the message box (always shown) takes the typing.
   const [focusSignal, setFocusSignal] = useState(0);
   // Clear also takes the live question off the overlay until a new one is asked (Unix ms).
@@ -570,9 +614,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
       model: shownModel,
       smartAllowed: access.smart,
       groqAllowed: access.groq,
-      // ADR-0102: the GPT models' switch for every account; the Gemini rows and switch only for an account in
-      // the Gemini rollout (ADR-0099).
-      openaiAllowed: access.openai,
+      // The Gemini rows and switch only for an account in the Gemini rollout (ADR-0099).
       ...(access.moreModels ? { moreModels: true, geminiAllowed: access.gemini } : {}),
       scriptBar,
       clickThrough: clickThroughOn,
@@ -633,6 +675,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     access,
   ]);
   const compactStateRef = useRef(compactState);
+  const compassPanelRef = useRef<CompassPanel | null>(null);
   const channel = useRef<LiveChannel | null>(null);
 
   // The hotkeys call the latest actions (a ref, so the listener is added only once).
@@ -648,7 +691,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
    * the next answer (one already streaming finishes on the model it was sent with), is saved as the
    * session's model (so AI preferences show it afterwards; this device's session only, never another
    * user's or the global settings), and the new model's prompt cache is warmed in the background
-   * (useLiveAnswers). Smart and Groq (ADR-0095), and the Gemini and GPT models (ADR-0099), are asked of the
+   * (useLiveAnswers). Smart and Groq (ADR-0095), and the Gemini models (ADR-0099), are asked of the
    * server first: when one is off, nothing changes and the overlay shows it disabled.
    *
    * @param next The model picked.
@@ -800,7 +843,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
     const link = openLiveChannel(props.session.id);
     channel.current = link;
     link.onCommand((command) => {
-      if (command.type === 'hello') link.publish(compactStateRef.current);
+      if (command.type === 'hello') {
+        link.publish(compactStateRef.current);
+        if (compassPanelRef.current) link.publishCompass(compassPanelRef.current);
+      } else if (command.type === 'compass') compassRef.current.command(command);
       // 1.5.1: the overlay's buttons (the call timing log records what asked).
       else if (command.type === 'answer') actions.current.answer('button');
       else if (command.type === 'screenshot')
@@ -889,6 +935,13 @@ export function LiveAnswers(props: LiveAnswersProps) {
     compactStateRef.current = compactState;
     channel.current?.publish(compactState);
   }, [compactState]);
+  // ADR-0166: the Compass card has its own message, so its updates never touch the answers.
+  const compassPanel = compass.panel;
+  useEffect(() => {
+    if (compassPanel === null && compassPanelRef.current === null) return;
+    compassPanelRef.current = compassPanel;
+    channel.current?.publishCompass(compassPanel);
+  }, [compassPanel]);
   // The level bars get their own small message, a few times a second.
   const levelsSentAt = useRef(0);
   const levels = props.levels;
@@ -955,6 +1008,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
           } else if (action === 'click-through-off') {
             // ADR-0055 (amended 26 Nov 2026): the tray's "Turn click-through off" (a newer shell): only off.
             setClickThrough(false);
+          } else if (action === 'transcript') {
+            // ADR-0166: held while Compass is on: the overlay switches between Compass and the transcript.
+            compassRef.current.switchTab();
           } else if (action === 'record') {
             // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R from any app: the bars ask Start or Stop (consent
             // is a click, never the shortcut alone).
@@ -1274,6 +1330,24 @@ export function LiveAnswers(props: LiveAnswersProps) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {props.topBarSlot ? createPortal(topBar, props.topBarSlot) : topBar}
+      {/* ADR-0166: the Compass card beside the transcript (the call window); in a browser one line. */}
+      {props.compassSlot &&
+        compassPanel &&
+        compassPanel.status !== 'off' &&
+        createPortal(
+          <section
+            aria-label="Compass"
+            className="flex h-full min-h-0 flex-col rounded-card border border-ui-border bg-ui-band"
+          >
+            <CompassCard panel={compassPanel} onCommand={compass.command} size="window" />
+          </section>,
+          props.compassSlot,
+        )}
+      {compass.browserOnly && (
+        <p role="status" className="px-1 text-[13px] text-ui-muted">
+          Compass is available in the desktop app.
+        </p>
+      )}
       {compactNotice && (
         <p role="status" className="bg-ui-surface px-3 py-2 text-[13px] text-ui-text">
           {compactNotice}

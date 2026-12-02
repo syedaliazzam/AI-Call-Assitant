@@ -101,5 +101,57 @@ describe('sessionAttachment', () => {
     expect(text).toContain('Summary: It went well');
     expect(text).toContain('Six years of work');
     expect(text.toLowerCase()).toContain('hello there');
+    expect(text).not.toContain('Meeting goals');
+  });
+
+  it('ADR-0168: with Compass on, also the meeting goals and the newest results, never a Compass document', () => {
+    const review = {
+      session: {
+        id: 's',
+        type: 'regular',
+        company: 'Acme (invented)',
+        role: '',
+        description: '',
+        preferences: { keyTerms: '' },
+        compass: {
+          enabled: true,
+          meetingType: 'sales',
+          goal: 'Agree a pilot',
+          goals: [{ id: 'b', label: 'Budget range', kind: 'learn', priority: 0 }],
+          docIds: ['doc-1'],
+        },
+        compassDigest: { fingerprint: 'f', text: 'SECRET DIGEST', createdAt: 1 },
+      },
+      documents: [],
+      lines: [],
+      answers: [],
+      notes: null,
+      lessonDecisions: [],
+      compassResults: {
+        goals: [{ id: 'b', label: 'Budget range', kind: 'learn', priority: 0 }],
+        results: {
+          scorecard: [{ goalId: 'b', status: 'missing', evidence: [], note: '' }],
+          facts: [],
+          missing: ['The budget'],
+          followUps: [],
+          nextSteps: [],
+          summary: 'Short call.',
+          practice: true,
+        },
+        log: [],
+        minutesUsed: 4,
+      },
+    } as unknown as ReviewData;
+    const { text } = sessionAttachment(review);
+    expect(text).toContain('Meeting goal: Agree a pilot');
+    expect(text).toContain('Compass results (Practice), 4 min:');
+    expect(text).toContain('Missing: Budget range');
+    expect(text).not.toContain('SECRET DIGEST');
+    // Compass switched off for the session: nothing of it.
+    const off = {
+      ...review,
+      session: { ...review.session, compass: { ...review.session.compass!, enabled: false } },
+    } as ReviewData;
+    expect(sessionAttachment(off).text).not.toContain('Meeting goal');
   });
 });

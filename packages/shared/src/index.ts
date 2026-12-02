@@ -26,3 +26,5 @@ export * from './keyTerms';
 export * from './liveLock';
 export * from './sync';
 export * from './speakers';
+export * from './compass';
+export * from './compassTemplates';

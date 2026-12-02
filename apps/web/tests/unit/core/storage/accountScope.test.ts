@@ -222,6 +222,8 @@ describe('the key lists', () => {
       MEETINGS_LAST_CALL_KEY,
       // ADR-0138: the speaker labels switch (core/storage/speakerLabelsPrefs.ts).
       'kite.speakerLabels',
+      // ADR-0167: the meeting types Compass starts on for (core/storage/compassPrefs.ts).
+      'kite.compassAuto',
     ]);
     expect(ACCOUNT_TIED_SESSION_KEYS).toContain(RECONNECT_CLOSED_KEY);
   });

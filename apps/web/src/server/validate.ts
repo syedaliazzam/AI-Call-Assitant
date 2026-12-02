@@ -41,6 +41,7 @@ import {
   MAX_TAIL_LINES,
   MAX_WHO_CHARS,
   MAX_CALL_MEMORY_CHARS,
+  MAX_EXTRA_CONTEXT_CHARS,
   MAX_CALL_MEMORY_LINES,
   type CallMemoryRequest,
   estimateItemTokens,
@@ -216,15 +217,15 @@ export const answerRequestSchema = z
   .object({
     mode: z.enum(['hello', 'warm', 'answer', 'chat', 'screenshot', 'kite']),
     // ADR-0095: the allow-list of answer models; anything else is rejected before any model is called.
-    // ADR-0099: the Gemini and GPT models too (ANSWER_MODELS).
+    // ADR-0099: the Gemini models too (ANSWER_MODELS); ADR-0163: a retired GPT id reads and is answered by Haiku.
     model: z.enum(ANSWER_MODELS as [AnswerModel, ...AnswerModel[]]).optional(),
-    // ADR-0099: the call's id, only ever sent to OpenAI as prompt_cache_key: an id's characters only.
+    // ADR-0099: the call's id: an id's characters only. Nothing reads it since ADR-0163.
     callId: z
       .string()
       .max(MAX_CALL_ID_CHARS)
       .regex(/^[A-Za-z0-9_-]+$/, 'must be an id')
       .optional(),
-    // ADR-0099 measurement only: OpenAI priority processing (the route honours it for admins only).
+    // ADR-0163: accepted from an older page and ignored (it was OpenAI priority processing).
     serviceTier: z.enum(['priority']).optional(),
     // ADR-0101: a spoken (voice) question rather than a typed one.
     spoken: z.boolean().optional(),
@@ -237,6 +238,8 @@ export const answerRequestSchema = z
     tail: z.array(callLineSchema).max(MAX_TAIL_LINES).optional(),
     // ADR-0137: the call memory (a running summary of the whole call; uncached).
     memory: z.string().max(MAX_CALL_MEMORY_CHARS).optional(),
+    // ADR-0166: plain extra context for a question to the assistant (uncached).
+    extraContext: z.string().max(MAX_EXTRA_CONTEXT_CHARS).optional(),
     // ADR-0133: a key press on the call: still speaking, or questions left open (uncached).
     press: z
       .object({

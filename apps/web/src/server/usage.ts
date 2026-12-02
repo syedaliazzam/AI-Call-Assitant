@@ -122,8 +122,8 @@ export interface RequestCount {
  * @param userId The signed-in user's id.
  * @param now    The time (tests pass one).
  * @param options.provider The third-party provider a live answer was sent to, if any: Groq (ADR-0095) is also
- *                         counted in groq_requests, Gemini and OpenAI (ADR-0099) in gemini_requests and
- *                         openai_requests.
+ *                         counted in groq_requests, Gemini (ADR-0099) in gemini_requests. ADR-0163: no answer goes
+ *                         to OpenAI any more, so openai_requests keeps its old counts.
  * @returns See RequestCount.
  * Called from: the Claude routes (app/api/answer, notes, ask, prepare, job-import)
  */
@@ -133,7 +133,7 @@ export async function countRequest(
   options: { provider?: Exclude<AnswerProvider, 'claude'> | undefined } = {},
 ): Promise<RequestCount> {
   // ADR-0095: a Groq request also counts in groq_requests, in the same statement (still one round trip).
-  // ADR-0099: Gemini and OpenAI the same, in their own columns.
+  // ADR-0099: Gemini the same, in its own column (ADR-0163: and OpenAI's column, which no answer uses now).
   const groq = options.provider === 'groq' ? 1 : 0;
   const gemini = options.provider === 'gemini' ? 1 : 0;
   const openai = options.provider === 'openai' ? 1 : 0;

@@ -10,7 +10,9 @@
  * call and released at End; setChatSend() only reports Ctrl+Alt+Enter; Escape is held only while a voice
  * question listens during a call (setVoiceCancel and its IPC channel). ADR-0139 (Mac 1.8.3): with the Mac keys,
  * installHotkeys() holds ⌘ keys only, and on a Mac nothing at all outside a call (Ask AI joins the call's keys):
- * registered when the call starts, every key released when it ends or the app quits; Windows is unchanged.
+ * registered when the call starts, every key released when it ends or the app quits; Windows is unchanged. ADR-0166:
+ * the Transcript key is held only during a call while the page asks (Compass), retried when taken, and reported as
+ * held by check().
  */
 import {
   ASK_KITE_HOTKEY,
@@ -19,6 +21,7 @@ import {
   FOCUSED_HOTKEYS,
   globalHotkeys,
   SCREENSHOT_SEND_HOTKEY,
+  TRANSCRIPT_HOTKEY,
   VOICE_CANCEL_HOTKEY,
   hotkeyAccelerator,
   type HotkeyStatus,
@@ -28,6 +31,7 @@ import {
   CHECK_HOTKEYS_CHANNEL,
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
+  TRANSCRIPT_HOTKEY_CHANNEL,
   VOICE_CANCEL_HOTKEY_CHANNEL,
 } from '../../src/channels';
 import { createHotkeys, installHotkeys, isKiteSender } from '../../src/hotkeys';
@@ -462,6 +466,90 @@ describe('Escape while a voice question listens (1.6.4, ADR-0082)', () => {
     expect(callbacks.has(VOICE_CANCEL_HOTKEY)).toBe(true);
     await setVoiceCancel(eventFrom(`${ORIGIN}/live/s1`), false);
     expect(callbacks.has(VOICE_CANCEL_HOTKEY)).toBe(false);
+  });
+});
+
+describe('the Transcript key in a call with Compass (ADR-0166)', () => {
+  it('is held only during a call, only while asked, and reaches the page', () => {
+    const { globalShortcut, callbacks, press } = fakeGlobalShortcut();
+    const send = vi.fn();
+    const hotkeys = createHotkeys(globalShortcut, send);
+    expect(hotkeys.setTranscript(true)).toBeNull();
+    hotkeys.enable();
+    // A call without Compass holds nothing new.
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+    hotkeys.setTranscript(true);
+    hotkeys.setTranscript(true);
+    expect(
+      globalShortcut.register.mock.calls.filter(([keys]) => keys === TRANSCRIPT_HOTKEY),
+    ).toHaveLength(1);
+    press(TRANSCRIPT_HOTKEY);
+    expect(send).toHaveBeenCalledWith('transcript');
+    hotkeys.setTranscript(false);
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+    expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS.answer)).toBe(true);
+  });
+
+  it('is released at the call end and on quit', () => {
+    const { globalShortcut, callbacks } = fakeGlobalShortcut();
+    const hotkeys = createHotkeys(globalShortcut, vi.fn());
+    hotkeys.enable();
+    hotkeys.setTranscript(true);
+    hotkeys.disable();
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+    // The next call starts without it.
+    hotkeys.enable();
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+    hotkeys.setTranscript(true);
+    hotkeys.releaseAll();
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+  });
+
+  it('check() reports it as held by this app and keeps holding it', () => {
+    const { globalShortcut, callbacks } = fakeGlobalShortcut();
+    const hotkeys = createHotkeys(globalShortcut, vi.fn());
+    hotkeys.enable();
+    hotkeys.setTranscript(true);
+    const found = hotkeys.check().filter((status) => status.action === 'transcript');
+    expect(found).toEqual([
+      { action: 'transcript', accelerator: TRANSCRIPT_HOTKEY, registered: true },
+    ]);
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(true);
+  });
+
+  it('is tried again when another app held it, never released before that', () => {
+    const taken = [TRANSCRIPT_HOTKEY];
+    const { globalShortcut, callbacks } = fakeGlobalShortcut(taken);
+    const hotkeys = createHotkeys(globalShortcut, vi.fn());
+    hotkeys.enable();
+    expect(hotkeys.setTranscript(true)?.registered).toBe(false);
+    expect(hotkeys.retryTaken()).toEqual([]);
+    taken.length = 0;
+    expect(hotkeys.retryTaken().map((status) => status.action)).toEqual(['transcript']);
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(true);
+    hotkeys.disable();
+    expect(
+      globalShortcut.unregister.mock.calls.filter(([k]) => k === TRANSCRIPT_HOTKEY),
+    ).toHaveLength(1);
+  });
+
+  it('is turned on and off over IPC by the Kite page only, and sent to the page', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { globalShortcut, callbacks, press } = fakeGlobalShortcut();
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
+    const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };
+    const sendToPage = vi.fn();
+    installHotkeys({ globalShortcut, ipcMain, sendToPage, allowedOrigin: ORIGIN });
+    await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
+    const setTranscript = handlers.get(TRANSCRIPT_HOTKEY_CHANNEL)!;
+    expect(() => setTranscript(eventFrom('https://example.com/'), true)).toThrow(/Kite page/);
+    await setTranscript(eventFrom(`${ORIGIN}/live/s1`), 'yes');
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
+    await setTranscript(eventFrom(`${ORIGIN}/live/s1`), true);
+    press(TRANSCRIPT_HOTKEY);
+    expect(sendToPage).toHaveBeenCalledWith(HOTKEY_CHANNEL, 'transcript');
+    await setTranscript(eventFrom(`${ORIGIN}/live/s1`), false);
+    expect(callbacks.has(TRANSCRIPT_HOTKEY)).toBe(false);
   });
 });
 

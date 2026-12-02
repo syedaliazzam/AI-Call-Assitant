@@ -2,9 +2,9 @@
  * Tests apps/web/src/server/modelAccess.ts (spec §6), with the database mocked: the deeper model is on
  * until an admin turns it off, the setting is cached, a database failure does not stop answers, and a
  * session set to the deeper model falls back to the fast one while it is off. ADR-0095: Groq's switch works
- * the same way, and Groq is off whatever it says when the server has no Groq key. ADR-0099: Gemini and OpenAI
- * have a switch each, are on only for the accounts in KITE_ANSWER_MODELS_USERS with the provider's key, and
- * allowedModel() falls back to the fast model for any model that is off.
+ * the same way, and Groq is off whatever it says when the server has no Groq key. ADR-0099: Gemini
+ * has a switch, is on only for the accounts in KITE_ANSWER_MODELS_USERS with its key, and
+ * allowedModel() falls back to the fast model for any model that is off. ADR-0163: the GPT models always do.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,14 +16,12 @@ const rows = vi.hoisted(() => ({
 
 /** ADR-0095: whether the server has a Groq key. */
 const groqKey = vi.hoisted(() => ({ set: true }));
-/** ADR-0099: whether the server has the Gemini and OpenAI keys. */
-const providerKeys = vi.hoisted(() => ({ gemini: true, openai: true }));
+/** ADR-0099: whether the server has the Gemini key. */
+const providerKeys = vi.hoisted(() => ({ gemini: true }));
 vi.mock('@/server/env', () => ({
   getGroqEnv: () => (groqKey.set ? { apiKey: 'k', model: 'm' } : null),
   getGeminiEnv: () =>
     providerKeys.gemini ? { apiKey: 'k', modelFast: 'f', modelSmart: 's' } : null,
-  getOpenAIEnv: () =>
-    providerKeys.openai ? { apiKey: 'k', modelFast: 'f', modelSmart: 's' } : null,
 }));
 
 vi.mock('@/server/db', () => ({
@@ -52,7 +50,6 @@ import {
 beforeEach(() => {
   groqKey.set = true;
   providerKeys.gemini = true;
-  providerKeys.openai = true;
   vi.unstubAllEnvs();
   resetModelAccessCache();
   rows.select.mockReset();
@@ -149,7 +146,7 @@ describe('Groq (ADR-0095)', () => {
   });
 });
 
-describe('Gemini and OpenAI (ADR-0099)', () => {
+describe('Gemini (ADR-0099)', () => {
   it('reads the rollout list: ids, or * for everyone; unset means no one', () => {
     expect(moreModelsFor('u1', {})).toBe(false);
     expect(moreModelsFor('u1', { KITE_ANSWER_MODELS_USERS: 'u2, u1' })).toBe(true);
@@ -165,14 +162,9 @@ describe('Gemini and OpenAI (ADR-0099)', () => {
     rows.select.mockClear();
     expect(await getProviderEnabled('gemini', 'u2', 1_000)).toBe(false);
     expect(rows.select).not.toHaveBeenCalled();
-    // ADR-0102: OpenAI is on for an account outside the rollout too (key set, switch on).
-    expect(await getProviderEnabled('openai', 'u2', 1_000)).toBe(true);
-    vi.stubEnv('KITE_ANSWER_MODELS_USERS', '');
-    expect(await getProviderEnabled('openai', 'u3', 1_000)).toBe(true);
-    rows.select.mockClear();
     // No key: off, and no setting is read.
-    providerKeys.openai = false;
-    expect(await getProviderEnabled('openai', 'u1', 1_000)).toBe(false);
+    providerKeys.gemini = false;
+    expect(await getProviderEnabled('gemini', 'u1', 1_000)).toBe(false);
     expect(rows.select).not.toHaveBeenCalled();
   });
 
@@ -180,25 +172,26 @@ describe('Gemini and OpenAI (ADR-0099)', () => {
     vi.stubEnv('KITE_ANSWER_MODELS_USERS', 'u1');
     const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
     rows.insert.mockReturnValue({ onConflictDoUpdate });
-    await setProviderEnabled('openai', false);
-    expect(rows.insert).toHaveBeenCalledWith({ key: 'openai_model_enabled', value: 'false' });
-    expect(await getProviderEnabled('openai', 'u1')).toBe(false);
+    await setProviderEnabled('gemini', false);
+    expect(rows.insert).toHaveBeenCalledWith({ key: 'gemini_model_enabled', value: 'false' });
+    expect(await getProviderEnabled('gemini', 'u1')).toBe(false);
+    expect(await getProviderSwitch('gemini')).toBe(false);
     rows.select.mockResolvedValue([]);
-    expect(await getProviderSwitch('gemini')).toBe(true);
     expect(await getGroqSwitch()).toBe(true);
   });
 
   it('falls back to the fast model for any model that is off', () => {
-    const allOn = { smart: true, groq: true, gemini: true, openai: true };
+    const allOn = { smart: true, groq: true, gemini: true };
     expect(allowedModel('gemini-lite', allOn)).toBe('gemini-lite');
-    expect(allowedModel('gpt-terra', allOn)).toBe('gpt-terra');
+    // ADR-0163: the retired GPT models are never used, even with every switch on.
+    expect(allowedModel('gpt-luna', allOn)).toBe('fast');
+    expect(allowedModel('gpt-terra', allOn)).toBe('fast');
     expect(allowedModel('gemini-lite', { ...allOn, gemini: false })).toBe('fast');
     // ADR-0104: the retired Gemini 3.6 Flash is never used, even with every switch on.
     expect(allowedModel('gemini-flash', allOn)).toBe('fast');
-    expect(allowedModel('gpt-luna', { ...allOn, openai: false })).toBe('fast');
     expect(allowedModel('groq', { ...allOn, groq: false })).toBe('fast');
     expect(allowedModel('smart', { ...allOn, smart: false })).toBe('fast');
-    // The older form never gives a Gemini or GPT model.
+    // The older form never gives a Gemini model.
     expect(allowedTier('gemini-lite', true, true)).toBe('fast');
   });
 });

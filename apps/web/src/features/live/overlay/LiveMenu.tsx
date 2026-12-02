@@ -175,6 +175,12 @@ export interface LiveMenuProps {
    * ADR-0094: switches this session's answer model (from the next answer). Absent: no Model row.
    */
   onModel?: ((model: AnswerModel) => void) | undefined;
+  /**
+   * ADR-0166: turns Compass on or off for this call; absent when Compass is not in the call.
+   */
+  onCompass?: ((on: boolean) => void) | undefined;
+  /** ADR-0166: whether Compass is on now. */
+  compassOn?: boolean;
   /** ADR-0094: closes the menu (after a model is picked; ADR-0105: after any choice). */
   onClose?: (() => void) | undefined;
 }
@@ -286,7 +292,6 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
                   smartAllowed={modelChoice.smartAllowed}
                   groqAllowed={modelChoice.groqAllowed}
                   geminiAllowed={modelChoice.geminiAllowed}
-                  openaiAllowed={modelChoice.openaiAllowed}
                   moreModels={modelChoice.moreModels}
                   onSelect={props.onModel}
                   onClose={() => {
@@ -305,6 +310,14 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
           info="Paramount AI answers a finished question by itself, at most once every 15 seconds. This call only."
           onChange={chosen((on: boolean) => onCommand({ type: 'auto-answer', on }))}
         />
+        {props.onCompass && (
+          <MenuSwitch
+            label="Compass"
+            checked={props.compassOn ?? false}
+            info="Follows this meeting's goals and suggests the next question. This call only."
+            onChange={chosen((on: boolean) => props.onCompass?.(on))}
+          />
+        )}
         {/* ADR-0123: no Voice switch any more (Voice mode is gone; own questions answer on a key press). */}
         {props.onClickThrough && (
           <MenuSwitch

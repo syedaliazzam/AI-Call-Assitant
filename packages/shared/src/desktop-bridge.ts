@@ -278,6 +278,16 @@ export interface KiteDesktopApi {
    */
   setVoiceCancelHotkey?: (on: boolean) => Promise<void>;
   /**
+   * ADR-0166 (Windows 1.7.11, Mac 1.8.7): holds the Transcript key (Ctrl+Alt+T, ⌘⌥T) from any app during a call
+   * with Compass on, so it works with Click-through on; a press arrives as the 'transcript' action. Released when the
+   * page asks, when the call ends and on quit. Optional: in an older shell the key works only while the bars have
+   * focus.
+   *
+   * @param on True while Compass is on in the call.
+   * @returns Resolves when done.
+   */
+  setTranscriptHotkey?: (on: boolean) => Promise<void>;
+  /**
    * v1.3.0 (ADR-0052): the one-time sign-in code a paramountai:// link brought, given once to the
    * panel's link page and then forgotten (it never appears in an address). Optional: older shells have
    * none.

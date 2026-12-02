@@ -18,7 +18,8 @@
  *          apps'. Windows keeps Ask AI for as long as the app runs (ADR-0030). ADR-0149 (Mac 1.8.4, Windows 1.7.7): during
  *          a call a key another app held is tried again every RETRY_TAKEN_MS (on Windows it was never taken back), keys
  *          on, off, taken and regained go to the shell's log file, and on a Mac the running apps known to take global
- *          keys are named on the Answer key's status.
+ *          keys are named on the Answer key's status. ADR-0166 (Windows 1.7.11, Mac 1.8.7): the Transcript key is held
+ *          only during a call and while the page asks (Compass on), so it works with Click-through on.
  * Used by: src/main.ts (installHotkeys)
  * Depends on: electron (globalShortcut, ipcMain types), @kite/shared (DEFAULT_GLOBAL_HOTKEYS,
  *             HOTKEY_ACTIONS, HotkeyStatus), src/channels.ts
@@ -47,6 +48,7 @@ import {
   CHECK_HOTKEYS_CHANNEL,
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
+  TRANSCRIPT_HOTKEY_CHANNEL,
   VOICE_CANCEL_HOTKEY_CHANNEL,
 } from './channels';
 
@@ -74,6 +76,14 @@ export interface HotkeyController {
    * @returns Whether it could be registered, when turning it on; otherwise null.
    */
   setVoiceCancel(on: boolean): HotkeyStatus | null;
+  /**
+   * ADR-0166: holds or releases the Transcript key while Compass is on in a call (only during a call). Nothing
+   * holds it otherwise: the overlay's own page reads it while the bars have focus.
+   *
+   * @param on True while Compass is on in the call.
+   * @returns Whether it could be registered, when turning it on; otherwise null.
+   */
+  setTranscript(on: boolean): HotkeyStatus | null;
   /** Releases every shortcut this controller registered. */
   disable(): void;
   /** True while the shortcuts are on. */
@@ -90,8 +100,8 @@ export interface HotkeyController {
   /**
    * Finds which shortcuts another app already uses (Settings). Outside a call it registers each
    * one for a moment and releases it again; during a call it reports the current state. v1.3.0
-   * (ADR-0056): it also tries Transcript's keys (Ctrl+Alt+T) for a moment; they are never held, but
-   * another app holding them globally would keep them from the bars.
+   * (ADR-0056): it also tries Transcript's keys (Ctrl+Alt+T) for a moment; another app holding them globally
+   * would keep them from the bars. ADR-0166: while this app holds them (Compass), they are reported as held.
    *
    * @returns Whether each one can be registered.
    */
@@ -109,7 +119,7 @@ export interface HotkeyController {
 export interface OwnKeys {
   /** Ask Kite's keys (held for as long as the app runs). */
   askKite: string;
-  /** Transcript's keys (never held; Settings checks no other app holds them). */
+  /** Transcript's keys (held only in a call with Compass, ADR-0166; Settings checks no other app holds them). */
   transcript: string;
 }
 
@@ -145,11 +155,36 @@ export function createHotkeys(
   let statuses: HotkeyStatus[] = [];
   /** 1.6.4 (ADR-0082): Escape, while a voice question listens. */
   let voiceCancel: HotkeyStatus | null = null;
+  /** ADR-0166: the Transcript key, while the page asks for it (Compass on in the call). */
+  let transcript: HotkeyStatus | null = null;
 
   /** Releases Escape, if held. */
   const releaseVoiceCancel = () => {
     if (voiceCancel?.registered) globalShortcut.unregister(VOICE_CANCEL_HOTKEY);
     voiceCancel = null;
+  };
+
+  /** Releases the Transcript key, if held. */
+  const releaseTranscript = () => {
+    if (transcript?.registered) globalShortcut.unregister(own.transcript);
+    transcript = null;
+  };
+
+  /**
+   * Registers the Transcript key.
+   *
+   * @returns Whether it could be registered.
+   */
+  const holdTranscript = (): HotkeyStatus => {
+    let ok = false;
+    try {
+      ok = globalShortcut.register(own.transcript, () => send('transcript'));
+    } catch {
+      // An accelerator the OS cannot register at all counts as unavailable.
+      ok = false;
+    }
+    transcript = { action: 'transcript', accelerator: own.transcript, registered: ok };
+    return transcript;
   };
 
   /**
@@ -182,6 +217,8 @@ export function createHotkeys(
     on = false;
     // Escape never outlives the call.
     releaseVoiceCancel();
+    // ADR-0166: nor does the Transcript key.
+    releaseTranscript();
     // ADR-0139 (Mac): Ask AI's key ends with the call too, so no key is held outside one.
     if (askKiteWithCall) releaseAskKite();
   };
@@ -237,6 +274,15 @@ export function createHotkeys(
       }
       return voiceCancel;
     },
+    setTranscript(wanted) {
+      if (!wanted) {
+        releaseTranscript();
+        return null;
+      }
+      // Only during a call, as Escape above.
+      if (!on) return null;
+      return transcript ?? holdTranscript();
+    },
     enableAskKite: holdAskKite,
     releaseAll() {
       disable();
@@ -244,8 +290,9 @@ export function createHotkeys(
     },
     check() {
       const always = askKite ? [askKite] : [];
-      // Never held: tried for a moment and released straight away.
+      // Tried for a moment and released straight away; ADR-0166: not while this app holds it.
       const tryTranscript = (): HotkeyStatus => {
+        if (transcript?.registered) return transcript;
         let ok = false;
         try {
           ok = globalShortcut.register(own.transcript, () => undefined);
@@ -283,6 +330,10 @@ export function createHotkeys(
         gained.push(now);
         return now;
       });
+      // ADR-0166: the Transcript key too, while the page asks for it.
+      if (transcript && !transcript.registered && holdTranscript().registered) {
+        gained.push(transcript);
+      }
       return gained;
     },
   };
@@ -404,6 +455,13 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
       throw new Error('Hotkeys can only be changed by the Kite page');
     }
     controller.setVoiceCancel(on === true);
+  });
+  // ADR-0166: the Transcript key while Compass is on in the call.
+  deps.ipcMain.handle(TRANSCRIPT_HOTKEY_CHANNEL, (event, on: unknown) => {
+    if (!isKiteSender(event, deps.allowedOrigin)) {
+      throw new Error('Hotkeys can only be changed by the Kite page');
+    }
+    controller.setTranscript(on === true);
   });
   // ADR-0149: during a call, keys another app held are tried again; the page sees the change on its next check.
   const retry = setInterval(() => {
