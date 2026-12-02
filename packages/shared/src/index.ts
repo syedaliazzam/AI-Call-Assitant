@@ -15,6 +15,7 @@ export * from './api';
 export * from './desktop-bridge';
 export * from './drive';
 export * from './hotkeys';
+export * from './meetingKeys';
 export * from './screenshot';
 export * from './notes';
 export * from './lessons';

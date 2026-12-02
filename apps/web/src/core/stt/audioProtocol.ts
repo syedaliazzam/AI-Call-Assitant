@@ -31,6 +31,26 @@ export type ToAudioWorker =
       port: MessagePort;
     }
   | {
+      /** ADR-0160: audio captured since the Connect click is coming; own chunks wait for it (earlyJoin.ts). */
+      type: 'early-begin';
+    }
+  | {
+      /** ADR-0160: a chunk of it. */
+      type: 'early';
+      /** Which channel. */
+      channel: ChannelId;
+      /** 16 kHz samples. */
+      samples: Float32Array;
+      /** Capture time of the last sample (the small window's audio clock, seconds). */
+      endTime: number;
+      /** That clock's Unix ms minus audio-clock ms. */
+      offsetMs: number;
+    }
+  | {
+      /** ADR-0160: no more of it is coming. */
+      type: 'early-end';
+    }
+  | {
       /** A channel stopped: its port closes; waiting microphone chunks are sent. */
       type: 'detach';
       /** Which channel. */
@@ -56,6 +76,14 @@ export type FromAudioWorker =
       endTime: number;
       /** The call's capture clock: Unix ms minus audio-clock ms (captureClock.ts). */
       offsetMs: number;
+      /** ADR-0160: true for audio captured before this window's own capture began. */
+      early?: boolean;
+    }
+  | {
+      /** ADR-0160: the early audio was joined; its chunks follow. */
+      type: 'early-joined';
+      /** How much early audio each channel got, ms. */
+      ms: Record<ChannelId, number>;
     }
   | {
       /** The echo canceller's state: 'on', 'off' (not loaded yet, or none) or 'failed'. */

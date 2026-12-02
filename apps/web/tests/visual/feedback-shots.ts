@@ -162,10 +162,10 @@ async function main(): Promise<void> {
     // pressing it twice).
     await overlay.bringToFront();
     await overlay.locator('body').click({ position: { x: WIDTH - 260, y: 20 } });
-    await overlay.keyboard.press('Control+Shift+Space');
+    await overlay.keyboard.press('Control+Shift+Quote');
     await overlay.waitForTimeout(150);
     if ((await overlay.getByText('Listening… (Esc cancels)').count()) === 0) {
-      await overlay.keyboard.press('Control+Shift+Space');
+      await overlay.keyboard.press('Control+Shift+Quote');
     }
     await overlay.setViewportSize({ width: WIDTH, height: 150 });
     await shot(overlay, '3-voice-question');
@@ -177,11 +177,11 @@ async function main(): Promise<void> {
     // An answer (Ctrl+Enter), then Ctrl+Backspace.
     await say(call, 'them', 'HOW WOULD YOU DESIGN A VOICE AGENT FOR A HOSPITAL');
     await overlay.setViewportSize({ width: WIDTH, height: 520 });
-    await overlay.keyboard.press('Control+Enter');
+    await overlay.keyboard.press('Control+Quote');
     await overlay.getByRole('heading', { name: 'Answer line' }).waitFor({ timeout: 15_000 });
     await overlay.waitForTimeout(2_500);
     await shot(overlay, '4-answer');
-    await overlay.keyboard.press('Control+Backspace');
+    await overlay.keyboard.press('Control+Alt+Backspace');
     await overlay.waitForTimeout(800);
     await shot(overlay, '5-after-ctrl-backspace');
     await context.close();

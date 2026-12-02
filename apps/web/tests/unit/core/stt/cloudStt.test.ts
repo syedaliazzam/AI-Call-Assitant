@@ -7,12 +7,16 @@
  * refused with the optional parameters is retried without them. ADR-0101: the microphone's Flux voice stream
  * opens with the microphone channel (English sessions, when the page listens for it), gets every microphone
  * chunk, sends its events apart from the transcript's, reopens after a drop, and closes with the channel.
+ * ADR-0160: the audio captured since the Connect click goes to the sockets first and in order, in one allowed burst,
+ * never to the voice stream; the store reaches back over it while the call starts; a token fetched before Connect is
+ * not used once it is about to end; End clears everything.
  */
 import type { SttTokenResponse } from '@kite/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FromAudioWorker } from '@/core/stt/audioProtocol';
 import {
   createCloudStt,
+  START_RING_MS,
   VOICE_RETRY_MS,
   type CloudSttDeps,
   type CloudSttHandlers,
@@ -101,9 +105,12 @@ function setup(
   const traces: [string, Record<string, unknown>][] = [];
   // ADR-0101: the voice stream's events.
   const voiceEvents: CloudEvent[] = [];
+  // ADR-0160: what the page is told once the early audio is joined.
+  const joinedReports: Record<ChannelId, number>[] = [];
   const handlers: CloudSttHandlers = {
     ...(options.voice ? { onVoiceEvent: (event: CloudEvent) => voiceEvents.push(event) } : {}),
     onTrace: (kind, fields) => traces.push([kind, fields]),
+    onEarlyJoined: (ms) => joinedReports.push(ms),
     onEvent: (channel, event) => events.push([channel, event]),
     onEngine: (channel, engine, reason) => engines.push([channel, engine, reason]),
     onGap: (channel, from, to) => gaps.push([channel, from, to]),
@@ -157,9 +164,10 @@ function setup(
    *
    * @param channel Which channel.
    * @param endTime Its end on the audio clock, s.
+   * @param early   ADR-0160: audio from before this window's own capture.
    * @returns Nothing.
    */
-  const chunk = (channel: ChannelId, endTime: number) =>
+  const chunk = (channel: ChannelId, endTime: number, early = false) =>
     worker.onmessage?.({
       data: {
         type: 'chunk',
@@ -169,10 +177,26 @@ function setup(
         endTime,
         // Unix ms − audio ms.
         offsetMs: 1_700_000_000_000 - 100_000,
+        ...(early ? { early } : {}),
       },
     } as MessageEvent<FromAudioWorker>);
   return {
     cloud,
+    /**
+     * ADR-0160: the audio worker joined the early audio.
+     *
+     * @param ms How much each channel got, ms.
+     * @returns Nothing.
+     */
+    joined: (ms: Record<ChannelId, number>) =>
+      worker.onmessage?.({ data: { type: 'early-joined', ms } } as MessageEvent<FromAudioWorker>),
+    /**
+     * What the page sent the audio worker.
+     *
+     * @returns The messages.
+     */
+    toWorker: () => worker.postMessage.mock.calls.map(([message]) => message as { type: string }),
+    joinedReports,
     sockets,
     local,
     events,
@@ -729,5 +753,134 @@ describe('ADR-0101: the microphone voice stream', () => {
     expect(t.sockets.find((socket) => socket.url.includes('/v2/listen'))!.readyState).toBe(3);
     expect(t.cloud.voiceReady()).toBe(false);
     t.cloud.stop();
+  });
+});
+
+describe('ADR-0160: audio captured since the Connect click', () => {
+  it('is handed to the audio worker before the channels attach, and the page is told when it is joined', async () => {
+    const t = setup();
+    t.cloud.expectEarly();
+    t.cloud.early('them', new Float32Array(1_280), 5, 1_700_000_000_000);
+    await t.cloud.attach('them', stream);
+    expect(t.toWorker().map((message) => message.type)).toEqual([
+      'init',
+      'early-begin',
+      'early',
+      'attach',
+    ]);
+    t.cloud.earlyEnd();
+    expect(t.toWorker().at(-1)).toEqual({ type: 'early-end' });
+    t.joined({ them: 3_000, you: 2_900 });
+    expect(t.joinedReports).toEqual([{ them: 3_000, you: 2_900 }]);
+    expect(t.traces).toContainEqual(['early-audio', { themMs: 3_000, youMs: 2_900 }]);
+    t.cloud.stop();
+  });
+
+  it('waits for a slow socket and then goes first, whole and in order (20 s of it)', async () => {
+    const t = setup({ autoOpen: false });
+    await t.cloud.attach('them', stream);
+    await flush();
+    // 20 s of early audio, then the window's own.
+    for (let i = 1; i <= 250; i += 1) t.chunk('them', 80 + i * 0.08, true);
+    t.chunk('them', 100.08);
+    t.sockets[0]!.open();
+    await flush();
+    t.chunk('them', 100.16);
+    expect(t.sockets[0]!.sent).toHaveLength(252);
+    // Sent once: nothing is sent again later.
+    t.chunk('them', 100.24);
+    expect(t.sockets[0]!.sent).toHaveLength(253);
+    expect(t.gaps).toEqual([]);
+    t.cloud.stop();
+  });
+
+  it('sent to an open socket in one burst, it is not taken for "cannot keep up"', async () => {
+    const t = setup();
+    await t.cloud.attach('them', stream);
+    await flush();
+    t.joined({ them: 8_000, you: 0 });
+    t.sockets[0]!.bufferedAmount = 8 * 32_000;
+    t.chunk('them', 100.08, true);
+    expect(t.cloud.engineOf('them')).toBe('deepgram');
+    t.cloud.stop();
+  });
+
+  it('without a token all of it goes to the on-device engine, marked as late by design', async () => {
+    const t = setup({
+      token: async () => {
+        throw new SttTokenError('network', 'no');
+      },
+    });
+    await t.cloud.attach('them', stream);
+    await flush();
+    t.chunk('them', 80.08, true);
+    t.chunk('them', 100.08);
+    expect(t.local.accept.mock.calls.map((call) => [call[2], call[3]])).toEqual([
+      [80.08, true],
+      [100.08, undefined],
+    ]);
+    t.cloud.stop();
+  });
+
+  it('never goes to the voice stream (a voice question comes later)', async () => {
+    const t = setup({ voice: true });
+    await t.cloud.attach('you', stream);
+    await flush();
+    const [voice] = t.sockets.filter((socket) => new URL(socket.url).pathname === '/v2/listen');
+    t.chunk('you', 80.08, true);
+    expect(voice!.sent).toHaveLength(0);
+    t.chunk('you', 100.08);
+    expect(voice!.sent).toHaveLength(1);
+    t.cloud.stop();
+  });
+
+  it('keeps the store long only while the call starts', async () => {
+    const t = setup();
+    await t.cloud.attach('them', stream);
+    await flush();
+    for (let i = 1; i <= 250; i += 1) t.chunk('them', 80 + i * 0.08, true);
+    t.advance(START_RING_MS + 1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Deepgram drops: only the last 10 s are replayed now (125 chunks of 80 ms).
+    t.sockets[0]!.close(1011);
+    const replay = t.traces.find(([kind]) => kind === 'replay');
+    expect(replay![1].chunks).toBeLessThanOrEqual(126);
+    t.cloud.stop();
+  });
+
+  it('a token fetched before Connect is not used for a handshake once it is about to end', async () => {
+    let requests = 0;
+    const t = setup({
+      // The first reply is 40 s old already (kept ready before Connect).
+      token: async () => {
+        requests += 1;
+        return requests === 1
+          ? ({ ...TOKEN, fetchedAt: 1_700_000_000_000 - 40_000 } as SttTokenResponse)
+          : TOKEN;
+      },
+    });
+    await t.cloud.attach('them', stream);
+    await flush();
+    expect(t.fetchToken).toHaveBeenCalledTimes(1);
+    t.advance(15_000);
+    await t.cloud.attach('you', stream);
+    await flush();
+    expect(t.fetchToken).toHaveBeenCalledTimes(2);
+    t.cloud.stop();
+  });
+
+  it('End (stop) clears it: nothing more is sent or accepted', async () => {
+    const t = setup({ autoOpen: false });
+    await t.cloud.attach('them', stream);
+    await flush();
+    t.chunk('them', 80.08, true);
+    t.cloud.detach('them');
+    t.cloud.stop();
+    expect(t.toWorker().at(-1)).toEqual({ type: 'stop' });
+    t.sockets[0]!.open();
+    await flush();
+    expect(t.sockets[0]!.sent).toEqual([]);
+    t.cloud.early('them', new Float32Array(1_280), 5, 0);
+    expect(t.toWorker().at(-1)).toEqual({ type: 'stop' });
   });
 });

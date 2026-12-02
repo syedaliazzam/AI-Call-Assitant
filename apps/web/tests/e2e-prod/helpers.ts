@@ -279,7 +279,7 @@ export async function answerAndRate(page: Page, how: 'hotkey' | 'chat'): Promise
   const response = page.waitForResponse((r) => isMode(r, mode), { timeout: 60_000 });
   if (how === 'hotkey') {
     await page.locator('body').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Control+Enter');
+    await page.keyboard.press('Control+Quote');
   } else {
     // The browser's call view has no Chat button: its message box is always there.
     const chat = page.getByRole('button', { name: 'Chat' });

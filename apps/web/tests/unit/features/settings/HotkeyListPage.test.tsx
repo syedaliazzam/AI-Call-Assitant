@@ -63,17 +63,19 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
 
   it('draws the keys as separate chips that screen readers skip, and says them in words', () => {
     const answer = /<li data-hotkey-row="answer"[\s\S]*?<\/li>/.exec(html)![0];
-    expect(answer).toContain('<span class="sr-only">Control, Enter</span>');
+    expect(answer).toContain('<span class="sr-only">Control, Quote</span>');
     expect([...answer.matchAll(/<kbd data-key-chip="([^"]+)"/g)].map((match) => match[1])).toEqual([
       'Ctrl',
-      '↵',
+      '&#x27;',
     ]);
     expect(answer).toMatch(/<span aria-hidden="true"[^>]*><kbd/);
     const prevNext = /<li data-hotkey-row="prev-next"[\s\S]*?<\/li>/.exec(html)![0];
     expect(prevNext).toContain(
-      '<span class="sr-only">Control, Left arrow or Control, Right arrow</span>',
+      '<span class="sr-only">Control, Alt, Comma or Control, Alt, Period</span>',
     );
-    expect(prevNext.match(/<kbd /g)).toHaveLength(4);
+    expect(prevNext.match(/<kbd /g)).toHaveLength(6);
+    // ADR-0161: no default clashes with Teams, Meet or Zoom, so no row warns.
+    expect(html).not.toContain('data-meeting-clash');
   });
 
   it('says the keys work only during a call, and keeps the Mac / Windows switch', () => {

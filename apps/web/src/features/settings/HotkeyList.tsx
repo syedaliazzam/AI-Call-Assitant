@@ -12,8 +12,9 @@
  *          Ctrl+Alt+Arrows); ADR-0110 (amended 25 Nov 2026) in a browser the desktop-only shortcuts say "Desktop app
  *          only", and a shortcut another app holds says whether it still works with Paramount AI in front; ADR-0055
  *          (amended 26 Nov 2026) a warning when another app holds the Click-through key; ADR-0128 the list opens on
- *          this computer's set with a Mac / Windows switch, and Help shows this same list. ADR-0139: with the Mac set,
- *          each row that shares a macOS or meeting-app key says so (macSystemNotes()).
+ *          this computer's set with a Mac / Windows switch, and Help shows this same list. ADR-0161: a row whose keys
+ *          Teams, Meet or Zoom also use says which and for what (meetingClashWarning()): the keys an older desktop app
+ *          still holds, or any the user picked (there is no picker in the app yet).
  * Used by: src/features/settings/Settings.tsx, src/features/help/HelpPage.tsx (the Hotkeys section)
  * Depends on: @kite/shared (hotkeyRows, heldRowKeys, keyCombos, spokenKeys, HOTKEY_GROUPS), src/platform,
  *             src/ui/KeyCap.tsx (KEY_ICONS), src/ui/icons.tsx, lucide-react, src/ui/useIsMac.ts, src/ui/shownKeys.ts,
@@ -32,7 +33,7 @@ import {
   hotkeyRows,
   keycapParts,
   keyCombos,
-  macSystemNotes,
+  meetingClashWarning,
   spokenKeys,
   type HotkeyGroupInfo,
   type HotkeyIcon,
@@ -209,7 +210,7 @@ export function clickThroughClashWarning(keys: string): string {
  * (a window tool) uses the same keys, so "In use by another app" may never show there.
  */
 export const MAC_CLASH_NOTE =
-  'On a Mac, macOS may not tell Paramount AI that another app uses the same keys, so a clash may not show here. If a key does nothing during a call, check window tools such as Rectangle or Magnet. The notes under a row name the other apps’ shortcuts it shares.';
+  'On a Mac, macOS may not tell Paramount AI that another app uses the same keys, so a clash may not show here. If a key does nothing during a call, check window tools such as Rectangle or Magnet.';
 
 /**
  * ADR-0139: the note above the list: the keys work only during a call, and are given back when it ends.
@@ -221,8 +222,8 @@ export const MAC_CLASH_NOTE =
  */
 export function callOnlyNote(mac: boolean, desktop: boolean): string {
   const examples = mac
-    ? '⌘ ← / →, ⌘ = / - / 0, ⌘ ↵ and the others'
-    : 'Ctrl+← / →, Ctrl+= / - / 0, Ctrl+Enter and the others';
+    ? "⌘ ', ⌘ ⌥ G, ⌘ ⌥ ⌫ and the others"
+    : "Ctrl+', Ctrl+Alt+G, Ctrl+Alt+Backspace and the others";
   const askAi = askKiteHeldOutsideCalls(mac)
     ? ' Open Ask AI is the one exception: it works whenever the desktop app runs.'
     : '';
@@ -237,7 +238,11 @@ export function callOnlyNote(mac: boolean, desktop: boolean): string {
  * call's own bars show the keys it holds).
  */
 export const OLD_MAC_APP_NOTE =
-  'Mac desktop app 1.8.2 or earlier uses ⌃ (Control) in place of ⌘ until it updates itself. The call’s bars show the keys your app holds.';
+  'Mac desktop app 1.8.4 or earlier keeps its earlier keys (Answer ⌘ ↵; ⌃ in place of ⌘ in 1.8.2 or earlier) until it updates itself. The call’s bars show the keys your app holds.';
+
+/** ADR-0161: the same for Windows. */
+export const OLD_WINDOWS_APP_NOTE =
+  'Windows desktop app 1.7.8 or earlier keeps its earlier keys (Answer Ctrl+Enter) until it updates itself. The call’s bars show the keys your app holds.';
 
 /** ADR-0139: the picture for each kind of row (the overlay button's own icon where it has one). */
 const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => ReactNode>> = {
@@ -411,16 +416,14 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
       {mac !== thisMac && (
         <p className="mb-3 text-[13px] text-ui-muted">
           {mac
-            ? 'These are the keys on a Mac (Mac desktop app 1.8.3 or later, or a browser on a Mac).'
-            : 'These are the keys on Windows (Windows desktop app 1.7.5 or later, or a browser on Windows).'}
+            ? 'These are the keys on a Mac (Mac desktop app 1.8.5 or later, or a browser on a Mac).'
+            : 'These are the keys on Windows (Windows desktop app 1.7.9 or later, or a browser on Windows).'}
         </p>
       )}
       {/* ADR-0139: the browser cannot ask an older Mac app which keys it holds, so this says it. */}
-      {mac && (
-        <p className="mb-3 text-[13px] text-ui-muted" data-old-mac-note="">
-          {OLD_MAC_APP_NOTE}
-        </p>
-      )}
+      <p className="mb-3 text-[13px] text-ui-muted" data-old-app-note="">
+        {mac ? OLD_MAC_APP_NOTE : OLD_WINDOWS_APP_NOTE}
+      </p>
       {mac && thisMac && desktop && (
         <p className="mb-3 text-[13px] text-ui-muted">{MAC_CLASH_NOTE}</p>
       )}
@@ -442,6 +445,9 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                 const Icon = ROW_ICONS[row.icon];
                 const keys = rowKeys(row, statuses, mac);
                 const taken = rowHasConflict(row, statuses);
+                // A key only Paramount AI's own window reads (Transcript) takes nothing from the meeting.
+                const clash =
+                  row.scope === 'global' ? meetingClashWarning(keyCombos(keys), mac) : null;
                 return (
                   <li
                     key={row.id}
@@ -457,12 +463,11 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
                         {row.description}{' '}
                         <span data-hotkey-where="">· {rowWhere(row, desktop)}</span>
                       </p>
-                      {mac &&
-                        macSystemNotes(row).map((note) => (
-                          <p key={note} data-mac-note="" className="mt-1 text-[12px] text-ui-muted">
-                            {note}
-                          </p>
-                        ))}
+                      {clash && (
+                        <p data-meeting-clash="" className="mt-1 text-[12px] text-ui-warning">
+                          {clash}
+                        </p>
+                      )}
                       {taken && (
                         <p className="mt-1 text-[12px] text-ui-danger">
                           In use by another app: {conflictEffect(row)}

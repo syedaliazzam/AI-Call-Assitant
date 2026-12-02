@@ -147,7 +147,7 @@ test('F10 and F4: no microphone warning while listening; each press shows a fres
     const line = overlay.getByRole('group', { name: 'Call message' });
     const press = async (atSeconds: number) => {
       await page.waitForTimeout(Math.max(0, startWall + atSeconds * 1_000 - Date.now()));
-      await page.keyboard.press('Control+Enter');
+      await page.keyboard.press('Control+Quote');
       await page.waitForTimeout(1_500);
       keys.push((await line.getAttribute('data-status').catch(() => null)) ?? 'none');
     };

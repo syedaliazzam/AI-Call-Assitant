@@ -439,6 +439,20 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     },
 
     /**
+     * ADR-0160: opens the call window ahead of Connect, where this shell can (older ones do nothing).
+     *
+     * @param sessionId The session on the Connect card.
+     */
+    prepareCallWindow(sessionId: string) {
+      void bridge.prepareCallWindow?.(sessionId).catch(() => undefined);
+    },
+
+    /** ADR-0160: lets it go again, where this shell can. */
+    releaseCallWindow() {
+      void bridge.releaseCallWindow?.().catch(() => undefined);
+    },
+
+    /**
      * Asks for the home panel's size (desktop 1.3.0; older shells keep theirs).
      *
      * @param width  Width, CSS px.

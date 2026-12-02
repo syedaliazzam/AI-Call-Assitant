@@ -3,7 +3,7 @@
  * Purpose: Asks Kite's server for a 60-second Deepgram token (POST /api/stt/token, ADR-0076). The browser
  *          only ever holds this short-lived token, never the server's Deepgram key. Asked at Connect and
  *          for each reconnect (a token is only needed for the WebSocket handshake); never at a key press.
- * Used by: src/core/stt/cloudStt.ts
+ * Used by: src/core/stt/cloudStt.ts, src/core/stt/tokenKeeper.ts (ADR-0160: fetched before Connect)
  * Depends on: @kite/shared (SttTokenResponse)
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C2; ADR-0076
  */
@@ -11,6 +11,12 @@ import type { SttTokenErrorCode, SttTokenResponse } from '@kite/shared';
 
 /** Longest wait for the token, ms (the grant itself measured 0.9–2.4 s from Pakistan). */
 export const TOKEN_TIMEOUT_MS = 8_000;
+
+/** ADR-0160: a token and when it was asked for, so its real age is known when it was fetched before Connect. */
+export type FetchedSttToken = SttTokenResponse & {
+  /** When it was asked for (Unix ms); absent when it was fetched just now. */
+  fetchedAt?: number;
+};
 
 /** A token request that failed. */
 export class SttTokenError extends Error {

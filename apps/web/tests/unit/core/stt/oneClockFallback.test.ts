@@ -68,6 +68,8 @@ describe('createSttEngine accept() and setClock()', () => {
     };
     const onPartial = vi.fn();
     const engine = createSttEngine({ source: 'local', onPartial }, deps);
+    // ADR-0160: audio handed over before the model is loaded waits for it (sttEngine.test.ts); here it is loaded.
+    worker.onmessage?.({ data: { type: 'ready', load: {} } } as MessageEvent<FromWorker>);
     const samples = new Float32Array(1_280).fill(0.1);
     engine.accept('them', samples, 101.08, true);
     engine.setClock(1_699_999_900_000);

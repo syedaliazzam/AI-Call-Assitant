@@ -9,7 +9,12 @@
  * final lines the worker sent before it, and after DRAIN_TIMEOUT_MS when no pong comes.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DRAIN_TIMEOUT_MS, createSttEngine, type SttEngineDeps } from '@/core/stt/sttEngine';
+import {
+  DRAIN_TIMEOUT_MS,
+  PENDING_MAX_SECONDS,
+  createSttEngine,
+  type SttEngineDeps,
+} from '@/core/stt/sttEngine';
 import type { FromWorker, ToWorker } from '@/core/stt/protocol';
 
 /**
@@ -113,6 +118,40 @@ describe('createSttEngine', () => {
     expect(load.files.encoder.url).toBe(
       'http://localhost:3000/models/stt/zipformer-en-2023-06-21/encoder-epoch-99-avg-1.int8.onnx',
     );
+  });
+
+  it('ADR-0160: audio handed over before the model is loaded waits, in order, and is decoded then', () => {
+    const { engine, posted, reply } = setup();
+    engine.accept('them', new Float32Array(1_280), 1);
+    engine.accept('you', new Float32Array(1_280), 1);
+    engine.detach('them');
+    expect(posted.map((item) => item.message.type)).toEqual(['load']);
+    reply(READY);
+    expect(posted.slice(1).map(({ message }) => message)).toMatchObject([
+      { type: 'accept', channel: 'them', endTime: 1, replay: true },
+      { type: 'accept', channel: 'you', endTime: 1, replay: true },
+      { type: 'detach', channel: 'them' },
+    ]);
+    // Loaded: straight on.
+    engine.accept('you', new Float32Array(1_280), 1.08);
+    expect(posted.at(-1)!.message).toMatchObject({ type: 'accept', endTime: 1.08 });
+    engine.stop();
+  });
+
+  it('ADR-0160: that waiting audio is bounded, and stop() forgets it', () => {
+    const { engine, posted, reply } = setup();
+    const second = new Float32Array(16_000);
+    for (let at = 1; at <= PENDING_MAX_SECONDS + 30; at += 1) engine.accept('them', second, at);
+    reply(READY);
+    const accepted = posted.flatMap(({ message }) => (message.type === 'accept' ? [message] : []));
+    expect(accepted).toHaveLength(PENDING_MAX_SECONDS);
+    expect(accepted.at(-1)!.endTime).toBe(PENDING_MAX_SECONDS + 30);
+    engine.stop();
+    const other = setup();
+    other.engine.accept('them', second, 1);
+    other.engine.stop();
+    other.reply(READY);
+    expect(other.posted.some(({ message }) => message.type === 'accept')).toBe(false);
   });
 
   it('passes a beam width set by /dev/stt-test to the worker', () => {

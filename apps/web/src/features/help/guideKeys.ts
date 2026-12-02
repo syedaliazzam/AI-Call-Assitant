@@ -18,11 +18,11 @@ import { hotkeyLabel, macKeys } from '@kite/shared';
 export const HOTKEYS_MARKER = '{{hotkeys}}';
 
 /**
- * Windows keys as the guide writes them: "Ctrl+Enter", "Ctrl+Alt+Shift+Arrows", "Ctrl+=", "Ctrl+-", and a group
- * such as "Ctrl+Shift+Left / Right" or "Ctrl+Left / Ctrl+Right".
+ * Windows keys as the guide writes them: "Ctrl+Enter", "Ctrl+Alt+Shift+Home", "Ctrl+Alt+]", "Ctrl+'", and a group
+ * such as "Ctrl+Alt+Home / End" or "Ctrl+Alt+, / .".
  */
 export const GUIDE_KEYS =
-  /(?:Ctrl|Alt)(?:\+(?:[A-Za-z0-9]+|=|-))+(?: \/ (?:Ctrl\+)?(?:Left|Right|Up|Down))*/g;
+  /(?:Ctrl|Alt)(?:\+(?:[A-Za-z0-9]+|[=\-'.,/;[\]]))+(?: \/ (?:Ctrl\+(?:Alt\+)?)?(?:Left|Right|Up|Down|Home|End|PageUp|PageDown|[.,;[\]](?![\w])))*/g;
 
 /**
  * One key, or one part of a group, as the guide writes it for Windows, turned into an accelerator.

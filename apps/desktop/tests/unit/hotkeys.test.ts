@@ -76,25 +76,25 @@ describe('createHotkeys', () => {
     const statuses = hotkeys.enable();
     expect(statuses.every((status) => status.registered)).toBe(true);
     expect([...callbacks.keys()].sort()).toEqual(Object.values(DEFAULT_GLOBAL_HOTKEYS).sort());
-    press('CommandOrControl+Enter');
+    press("CommandOrControl+'");
     // ADR-0095 (1.7.0): Ctrl+Shift+Left jumps a spot (Ctrl+Alt+Left from 1.3.0 to 1.6.5); the nudge is Ctrl+Alt+Shift+Left.
-    press('CommandOrControl+Shift+Left');
-    press('CommandOrControl+Alt+Shift+Left');
+    press('CommandOrControl+Alt+Home');
+    press('CommandOrControl+Alt+Shift+Home');
     expect(send.mock.calls).toEqual([['answer'], ['overlay-spot-left'], ['overlay-left']]);
     expect(hotkeys.enabled()).toBe(true);
   });
 
   it('reports a shortcut another app holds, and never releases it', () => {
-    const { globalShortcut } = fakeGlobalShortcut(['CommandOrControl+Alt+Y']);
+    const { globalShortcut } = fakeGlobalShortcut(['CommandOrControl+Alt+/']);
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
     const statuses = hotkeys.enable();
     expect(statuses.find((status) => status.action === 'overlay-toggle')).toEqual({
       action: 'overlay-toggle',
-      accelerator: 'CommandOrControl+Alt+Y',
+      accelerator: 'CommandOrControl+Alt+/',
       registered: false,
     });
     hotkeys.disable();
-    expect(globalShortcut.unregister).not.toHaveBeenCalledWith('CommandOrControl+Alt+Y');
+    expect(globalShortcut.unregister).not.toHaveBeenCalledWith('CommandOrControl+Alt+/');
     expect(globalShortcut.unregister).toHaveBeenCalledTimes(
       Object.keys(DEFAULT_GLOBAL_HOTKEYS).length - 1,
     );
@@ -136,7 +136,7 @@ describe('isKiteSender', () => {
 describe('installHotkeys', () => {
   it('turns the shortcuts on and off over IPC for the Kite page only', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    const { globalShortcut, callbacks, press } = fakeGlobalShortcut(['CommandOrControl+Alt+Y']);
+    const { globalShortcut, callbacks, press } = fakeGlobalShortcut(['CommandOrControl+Alt+/']);
     const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
     const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };
     const sendToPage = vi.fn();
@@ -148,9 +148,9 @@ describe('installHotkeys', () => {
     }[];
     expect(statuses.filter((status) => !status.registered)).toHaveLength(1);
     expect(JSON.stringify(vi.mocked(console.info).mock.calls)).toContain(
-      '"taken":["CommandOrControl+Alt+Y"]',
+      '"taken":["CommandOrControl+Alt+/"]',
     );
-    press('CommandOrControl+Enter');
+    press("CommandOrControl+'");
     expect(sendToPage).toHaveBeenCalledWith(HOTKEY_CHANNEL, 'answer');
 
     expect(() => setHotkeys(eventFrom('https://example.com/'), false)).toThrow(/Kite page/);
@@ -200,14 +200,14 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
       allowedOrigin: ORIGIN,
     });
     controller.enable();
-    press('CommandOrControl+Enter');
-    press('CommandOrControl+Alt+Y');
-    press('CommandOrControl+Alt+Shift+Up');
-    press('CommandOrControl+Shift+Down');
+    press("CommandOrControl+'");
+    press('CommandOrControl+Alt+/');
+    press('CommandOrControl+Alt+Shift+PageUp');
+    press('CommandOrControl+Alt+PageDown');
     // v1.0.2 (ADR-0035): the script bar goes to the page, which decides what the overlay shows.
-    press('CommandOrControl+Alt+S');
+    press('CommandOrControl+Alt+Shift+S');
     // v1.3.2: Click-through goes to the page too: the live page holds the switch.
-    press('CommandOrControl+Alt+X');
+    press('CommandOrControl+Alt+Shift+X');
     expect(sendToPage.mock.calls).toEqual([
       [HOTKEY_CHANNEL, 'answer'],
       [HOTKEY_CHANNEL, 'script-bar'],
@@ -224,12 +224,12 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
     const { globalShortcut } = fakeGlobalShortcut();
     const controller = createHotkeys(globalShortcut, vi.fn());
     expect(controller.check().find((s) => s.action === 'script-bar')).toMatchObject({
-      accelerator: 'CommandOrControl+Alt+S',
+      accelerator: 'CommandOrControl+Alt+Shift+S',
     });
     const statuses = controller.enable();
     expect(statuses.find((s) => s.action === 'script-bar')?.registered).toBe(true);
     controller.disable();
-    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Alt+S');
+    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Alt+Shift+S');
   });
 
   it('v1.3.2: Click-through is Ctrl+Alt+X, clashing with no other Kite shortcut', () => {
@@ -237,7 +237,7 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
     const controller = createHotkeys(globalShortcut, vi.fn());
     const statuses = controller.enable();
     expect(statuses.find((s) => s.action === 'click-through')).toMatchObject({
-      accelerator: 'CommandOrControl+Alt+X',
+      accelerator: 'CommandOrControl+Alt+Shift+X',
       registered: true,
     });
     const all = statuses.map((s) => s.accelerator);
@@ -253,7 +253,7 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
   });
 
   it('check() finds conflicts outside a call and releases everything again', () => {
-    const { globalShortcut, callbacks } = fakeGlobalShortcut(['CommandOrControl+Alt+Y']);
+    const { globalShortcut, callbacks } = fakeGlobalShortcut(['CommandOrControl+Alt+/']);
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
     const statuses = hotkeys.check();
     expect(statuses.filter((status) => !status.registered).map((s) => s.action)).toEqual([
@@ -264,21 +264,17 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
     void callbacks;
   });
 
-  it('holds Ctrl+Shift+Arrows for the jumps only during a call, and releases them at End (1.7.0, ADR-0095)', () => {
-    // v1.3.0 to 1.6.5 never held them (they select text by word in other apps); the developer moved the
-    // jumps there in 1.7.0, so they must never outlive the call.
+  it('holds the jump keys only during a call, and releases them at End (ADR-0161)', () => {
     const { globalShortcut, callbacks } = fakeGlobalShortcut();
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
-    expect(callbacks.has('CommandOrControl+Shift+Left')).toBe(false);
+    const jumps = ['Home', 'End', 'PageUp', 'PageDown'].map((key) => `CommandOrControl+Alt+${key}`);
+    for (const key of jumps) expect(callbacks.has(key)).toBe(false);
     hotkeys.enable();
-    for (const arrow of ['Up', 'Down', 'Left', 'Right']) {
-      expect(callbacks.has(`CommandOrControl+Shift+${arrow}`)).toBe(true);
-      expect(Object.values(DEFAULT_GLOBAL_HOTKEYS)).not.toContain(`CommandOrControl+Alt+${arrow}`);
-    }
+    for (const key of jumps) expect(callbacks.has(key)).toBe(true);
+    // The text-selection keys they were on before are other apps' again.
+    expect(callbacks.has('CommandOrControl+Shift+Left')).toBe(false);
     hotkeys.disable();
-    for (const arrow of ['Up', 'Down', 'Left', 'Right']) {
-      expect(callbacks.has(`CommandOrControl+Shift+${arrow}`)).toBe(false);
-    }
+    for (const key of jumps) expect(callbacks.has(key)).toBe(false);
   });
 
   it('check() also tries Transcript (Ctrl+Alt+T) for a moment, and reports another app holding it', () => {
@@ -316,13 +312,13 @@ describe('the call keys added in 1.6.4 (ADR-0082)', () => {
   /** The shortcuts that became global during a call in 1.6.4, in the order the test presses them. */
   const ADDED = [
     SCREENSHOT_SEND_HOTKEY,
-    'CommandOrControl+Backspace',
-    'CommandOrControl+Shift+Backspace',
-    'CommandOrControl+Left',
-    'CommandOrControl+Right',
-    'CommandOrControl+=',
-    'CommandOrControl+-',
-    'CommandOrControl+0',
+    'CommandOrControl+Alt+Backspace',
+    'CommandOrControl+Alt+Shift+W',
+    'CommandOrControl+Alt+,',
+    'CommandOrControl+Alt+.',
+    'CommandOrControl+Alt+]',
+    'CommandOrControl+Alt+[',
+    'CommandOrControl+Alt+;',
   ];
 
   it('are registered during a call, reach the page, and are released at End', () => {
@@ -550,15 +546,15 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const { controller, sendToPage, overlayAction } = macInstall(globalShortcut);
     controller.enable();
     expect([...callbacks.keys()].sort()).toEqual(
-      [...Object.values(globalHotkeys(true)), 'Command+Alt+K'].sort(),
+      [...Object.values(globalHotkeys(true)), 'Command+Alt+Shift+K'].sort(),
     );
     for (const key of callbacks.keys()) expect(key, key).toMatch(/^Command\+/);
     for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Control/);
-    press('Command+Left');
-    press('Command+Backspace');
-    press('Command+=');
-    press('Command+Enter');
-    press('Command+Alt+K');
+    press('Command+Alt+,');
+    press('Command+Alt+Backspace');
+    press('Command+Alt+]');
+    press("Command+'");
+    press('Command+Alt+Shift+K');
     expect(sendToPage.mock.calls.map((call) => call[1])).toEqual([
       'prev',
       'clear',
@@ -566,20 +562,20 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
       'answer',
       'ask-kite',
     ]);
-    press('Command+Alt+Y');
-    press('Command+Shift+Up');
+    press('Command+Alt+/');
+    press('Command+Alt+PageUp');
     expect(overlayAction.mock.calls.map((call) => call[0])).toEqual([
       'overlay-toggle',
       'overlay-row-top',
     ]);
     const statuses = controller.check();
-    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Command+Left');
+    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Command+Alt+,');
     expect(statuses.find((status) => status.action === 'transcript')?.accelerator).toBe(
       'Command+Alt+T',
     );
     // Ask AI once, not twice.
     expect(statuses.filter((status) => status.action === 'ask-kite')).toEqual([
-      { action: 'ask-kite', accelerator: 'Command+Alt+K', registered: true },
+      { action: 'ask-kite', accelerator: 'Command+Alt+Shift+K', registered: true },
     ]);
   });
 
@@ -594,7 +590,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const statuses = (await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), true)) as HotkeyStatus[];
     expect(onCallChange).toHaveBeenLastCalledWith(true);
     expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + 1);
-    expect(callbacks.has('Command+Alt+K')).toBe(true);
+    expect(callbacks.has('Command+Alt+Shift+K')).toBe(true);
     expect(statuses.map((status) => status.action)).toContain('ask-kite');
     // Escape joins while a voice question listens.
     await handlers.get(VOICE_CANCEL_HOTKEY_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
@@ -617,13 +613,13 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
   });
 
   it('releases every key when the app quits mid-call, and never releases a key another app holds', () => {
-    const { globalShortcut, callbacks } = fakeGlobalShortcut(['Command+Alt+K']);
+    const { globalShortcut, callbacks } = fakeGlobalShortcut(['Command+Alt+Shift+K']);
     const { controller } = macInstall(globalShortcut);
     const statuses = controller.enable();
     expect(statuses.find((status) => status.action === 'ask-kite')?.registered).toBe(false);
     controller.releaseAll();
     expect(callbacks.size).toBe(0);
-    expect(globalShortcut.unregister).not.toHaveBeenCalledWith('Command+Alt+K');
+    expect(globalShortcut.unregister).not.toHaveBeenCalledWith('Command+Alt+Shift+K');
   });
 
   it('leaves Windows as before: Ctrl keys, Ask AI held from the start and after a call (ADR-0030)', async () => {
@@ -652,7 +648,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
 
 describe('taken keys tried again, the log and the Mac key apps (ADR-0149)', () => {
   it('takes back a key another app held at call start once it comes free, and only during a call', () => {
-    const held = ['CommandOrControl+Enter'];
+    const held = ["CommandOrControl+'"];
     const { globalShortcut, press } = fakeGlobalShortcut(held);
     const send = vi.fn();
     const hotkeys = createHotkeys(globalShortcut, send);
@@ -664,18 +660,18 @@ describe('taken keys tried again, the log and the Mac key apps (ADR-0149)', () =
     // The other app lets go: the next try takes it, and a press now answers.
     held.length = 0;
     expect(hotkeys.retryTaken().map((status) => status.action)).toEqual(['answer']);
-    press('CommandOrControl+Enter');
+    press("CommandOrControl+'");
     expect(send).toHaveBeenCalledWith('answer');
     // The check during the call reports it held, and End releases it with the rest.
     expect(hotkeys.check().find((status) => status.action === 'answer')?.registered).toBe(true);
     hotkeys.disable();
-    expect(globalShortcut.unregister).toHaveBeenCalledWith('CommandOrControl+Enter');
+    expect(globalShortcut.unregister).toHaveBeenCalledWith("CommandOrControl+'");
   });
 
   it('retries on a timer during a call, and logs keys on, regained and off', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    const held = ['CommandOrControl+Enter'];
+    const held = ["CommandOrControl+'"];
     const { globalShortcut } = fakeGlobalShortcut(held);
     const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
     const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };

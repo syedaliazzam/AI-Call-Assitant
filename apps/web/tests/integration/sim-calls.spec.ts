@@ -265,7 +265,7 @@ const cards = () => page.getByRole('region', { name: 'Answers', exact: true }).l
  */
 async function answerFromOverlay(overlay: Page): Promise<void> {
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Enter');
+  await overlay.keyboard.press('Control+Quote');
 }
 
 test('a) interview: only real questions are answered, once each', async () => {
@@ -274,7 +274,7 @@ test('a) interview: only real questions are answered, once each', async () => {
   await say('them', 'HI THANKS FOR JOINING TODAY');
   await say('you', 'THANKS FOR HAVING ME TODAY');
   await say('them', 'SAY YES WHEN READY');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect(page.getByText('No question to answer yet', { exact: false })).toBeVisible();
   expect(received).toHaveLength(0);
   await expect(cards()).toHaveCount(0);
@@ -282,11 +282,11 @@ test('a) interview: only real questions are answered, once each', async () => {
   // A garbled line: says so, and spends nothing; a second press asks, and Claude says it is noise.
   await say('you', 'YES I AM READY NOW');
   await say('them', 'GRONK BLIMP SPROCKET WIBBLE FLANGE');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   const garbled = page.getByText("Didn't catch the question clearly", { exact: false });
   await expect(garbled).toBeVisible();
   expect(received).toHaveLength(0);
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => received.length).toBe(1);
   await expect(garbled).toBeVisible();
   await expect(cards()).toHaveCount(0);
@@ -294,7 +294,7 @@ test('a) interview: only real questions are answered, once each', async () => {
 
   // Words the rules cannot tell from a question: Claude's garbled type is the second net.
   await say('them', 'WHAT THE TUESDAY POTATO OF THE RIVER SINGS UNDER');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => received.length).toBe(1);
   await expect(garbled).toBeVisible();
   await expect(cards()).toHaveCount(0);
@@ -306,7 +306,7 @@ test('a) interview: only real questions are answered, once each', async () => {
   const Q3 = 'WHY DID YOU CHOOSE GO FOR IT';
   const FOLLOW_UP = 'AND HOW LONG DID THAT TAKE';
   await say('them', Q1);
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect(page.getByRole('heading', { name: 'Answer line' }).first()).toContainText(
     'Answer 1',
   );
@@ -314,13 +314,13 @@ test('a) interview: only real questions are answered, once each', async () => {
 
   // "Give me a second" after it: Answer goes back to that question, and shows what is there.
   await say('them', 'GIVE ME A SECOND');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect(cards()).toHaveCount(1);
   expect(received).toHaveLength(1);
 
   for (const [index, question] of [Q2, Q3, FOLLOW_UP].entries()) {
     await say('them', question);
-    await page.keyboard.press('Control+Enter');
+    await page.keyboard.press('Control+Quote');
     await expect(cards()).toHaveCount(index + 2);
     await expect.poll(() => received.length).toBe(index + 2);
     // Newest at the top of the list (the card under the answer is the one before).
@@ -332,7 +332,7 @@ test('a) interview: only real questions are answered, once each', async () => {
 
   // The same question again within a minute is one entry, showing the newest answer.
   await say('them', 'AND HOW LONG DID THAT TAKE YOU');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => received.length).toBe(5);
   await expect(cards()).toHaveCount(4);
   await expect(page.getByRole('heading', { name: 'Answer line' }).first()).toContainText(
@@ -342,9 +342,9 @@ test('a) interview: only real questions are answered, once each', async () => {
   // The arrows move between this call's questions.
   const selected = page.locator('article[aria-current="true"]');
   await expect(selected).toContainText('Answer 5');
-  await page.keyboard.press('Control+ArrowLeft');
+  await page.keyboard.press('Control+Alt+Comma');
   await expect(selected).toContainText('Answer 3');
-  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.press('Control+Alt+Period');
   await expect(selected).toContainText('Answer 5');
 
   // The transcript reads well: oldest first, named, questions marked, the noise out of the way.
@@ -370,13 +370,13 @@ test('a) interview: only real questions are answered, once each', async () => {
   // Clear transcript keeps the answers.
   const before = await cards().count();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('Control+Shift+Backspace');
+  await page.keyboard.press('Control+Alt+Shift+w');
   await expect(bubbles).toHaveCount(0);
   await expect(cards()).toHaveCount(before);
 
   // ADR-0123: Ctrl+Shift+Space answers the user's own last spoken question (ADR-0082 to ADR-0123 it listened
   // for a voice question; until 1.6.3 it opened the typed box): nothing listens and the box is not focused.
-  await page.keyboard.press('Control+Shift+Space');
+  await page.keyboard.press('Control+Shift+Quote');
   await page.waitForTimeout(500);
   await expect(page.getByRole('button', { name: 'Stop listening' })).toHaveCount(0);
   await expect(page.getByLabel('Type a question')).not.toBeFocused();
@@ -387,7 +387,7 @@ test('b) coding round: a problem on screen gets the coding shape, from the scree
   nextScreen = 'coding';
   const asked = 'OKAY HERE IS THE PROBLEM CAN YOU SOLVE THIS ONE';
   await say('them', asked);
-  await page.keyboard.press('Control+Shift+Enter');
+  await page.keyboard.press('Control+Alt+g');
   await expect(cards()).toHaveCount(1);
   expect(received[0]!.mode).toBe('screenshot');
   expect(received[0]!.image).toMatch(/^data:image\/jpeg;base64,/);
@@ -425,7 +425,7 @@ test('Mac 1.8.1 / Windows 1.7.5: the card names the screen; "Wrong screen?" take
   const { say } = await openCall('desktop', '&screens=2');
   nextScreen = 'slide';
   await say('them', 'WHAT DO YOU MAKE OF WHAT IS ON THE SCREEN');
-  await page.keyboard.press('Control+Shift+Enter');
+  await page.keyboard.press('Control+Alt+g');
   await expect(cards()).toHaveCount(1);
   const card = cards().first();
   await expect(card.getByRole('heading', { name: 'Answer line' })).toContainText(
@@ -450,7 +450,7 @@ test('an older desktop app (1.7.4 / 1.8.0): the screenshot card shows the thumbn
   const { say } = await openCall('desktop');
   nextScreen = 'slide';
   await say('them', 'WHAT DO YOU MAKE OF WHAT IS ON THE SCREEN');
-  await page.keyboard.press('Control+Shift+Enter');
+  await page.keyboard.press('Control+Alt+g');
   await expect(cards()).toHaveCount(1);
   const card = cards().first();
   await expect(card.getByRole('heading', { name: 'Answer line' })).toContainText(
@@ -472,7 +472,7 @@ test('c) screens: each kind in its own shape, never merged', async () => {
   ];
   for (const [index, { type, words }] of KINDS.entries()) {
     nextScreen = type;
-    await page.keyboard.press('Control+Shift+Enter');
+    await page.keyboard.press('Control+Alt+g');
     await expect(cards()).toHaveCount(index + 1);
     const card = cards().first();
     await expect(card.getByRole('heading', { name: 'Answer line' })).toContainText(words);
@@ -481,7 +481,7 @@ test('c) screens: each kind in its own shape, never merged', async () => {
   expect(received.map((request) => request.mode)).toEqual(new Array(4).fill('screenshot'));
   // The code error's corrected code is there; the unreadable screen is one line with nothing guessed.
   await expect(cards().first().getByRole('list', { name: 'Answer details' })).toHaveCount(0);
-  await page.keyboard.press('Control+ArrowLeft');
+  await page.keyboard.press('Control+Alt+Comma');
   await expect(cards().nth(1).locator('pre')).toContainText('if values else 0');
   await expect(page.locator('article[aria-current="true"]')).toContainText('divides by zero');
 });
@@ -638,7 +638,7 @@ test('the overlay: panels open with an answer, the arrows move, Clear clears the
   await expect(answerPanel.getByRole('heading', { name: 'Answer line' })).toContainText('Answer 4');
   await expect(cards()).toHaveCount(1);
   // Ctrl+Backspace does the same from the overlay's keyboard.
-  await overlay.keyboard.press('Control+Backspace');
+  await overlay.keyboard.press('Control+Alt+Backspace');
   await expect(overlay.getByRole('heading', { name: 'Answer line' })).toHaveCount(0);
   await expect(cards()).toHaveCount(0);
   await say('them', 'AND WHAT WOULD YOU MEASURE FIRST');
@@ -764,7 +764,7 @@ test('e) v1.4 timelines: whole questions, one answer each, no answers to talk ab
   await call.speak('you', 'I WANT TO WORK ON LARGER SYSTEMS', 2_000);
   await call.speak('them', 'STOP SMIRKING');
   await pause(500);
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await pause(1_500);
   expect(call.since(mark)).toHaveLength(1);
 });
@@ -806,13 +806,13 @@ test('f) Batch D, auto-answer off: no re-ask of a finished press, a press always
 
   // P0-B (D1): a press on finished words is not asked again when they go on into a new question.
   await call.turn('them', 'HOW WOULD YOU SCALE THE SERVICE?', { endOfTurn: true });
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(1);
   await call.turn('them', 'AND WHAT ABOUT CACHING?', { startAfterThemMs: 800, endOfTurn: true });
   await pause(1_500);
   expect(since()).toHaveLength(1);
   // P1-G: the press answers the new question, on its own card.
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(2);
   expect(since()[1]).toContain('CACHING');
   expect(since()[1]).not.toContain('SCALE');
@@ -823,7 +823,7 @@ test('f) Batch D, auto-answer off: no re-ask of a finished press, a press always
   await pause(300);
   mark = received.length;
   await call.turn('them', 'TELL ME ABOUT THE TIME YOU', { grey: true });
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(1);
   // ADR-0147: they say the rest after the press (a line's end is when turn() sends it), so its words end well
   // after the press: they went on, and the card is asked again.
@@ -837,7 +837,7 @@ test('f) Batch D, auto-answer off: no re-ask of a finished press, a press always
   await pause(1_500);
   expect(since()).toHaveLength(2);
   // P1-G: a press answers it, on its own card, without the finished sentence again.
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => since().length, { timeout: 5_000 }).toBe(3);
   expect(since()[2]).toContain('HARDEST PART');
   expect(since()[2]).not.toContain('MIGRATION');
@@ -883,7 +883,7 @@ test('ADR-0082 / ADR-0123: Ctrl+Alt+Enter listens on the status bar, Escape canc
 
   // Ctrl+Alt+Enter: the status bar says it is listening, with Cancel; no box opens.
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await expect(listening).toContainText('Listening… (Esc cancels)');
   await expect(listening.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await expect(overlay.getByRole('textbox')).toHaveCount(0);
@@ -895,17 +895,17 @@ test('ADR-0082 / ADR-0123: Ctrl+Alt+Enter listens on the status bar, Escape canc
   expect(received.length).toBe(before);
 
   // Pressed again while listening, it cancels too; so does the status bar's Cancel.
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await expect(listening).toBeVisible();
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await expect(listening).toHaveCount(0);
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await listening.getByRole('button', { name: 'Cancel' }).click();
   await expect(listening).toHaveCount(0);
 
   // Spoken: a screenshot first, then the spoken question; both go together, never as a "You" line.
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await expect(listening).toBeVisible();
   await page.evaluate(() => window.kiteSim.dictate('WHAT IS ON MY SCREEN'));
   await expect.poll(() => received.length, { timeout: 4_000 }).toBe(before + 1);
@@ -941,7 +941,7 @@ test('ADR-0123: on a call Ctrl+Enter answers only them, even after you ask aloud
   expect(received.every((request) => request.mode === 'answer')).toBe(true);
 
   // Ctrl+Shift+Space: my own last spoken question, as mine (mode chat, "Your question:").
-  await overlay.keyboard.press('Control+Shift+Space');
+  await overlay.keyboard.press('Control+Shift+Quote');
   await expect.poll(() => received.at(-1)?.question).toBe('HOW LONG SHOULD MY ANSWER TO THAT BE?');
   expect(received.at(-1)!.mode).toBe('chat');
   await expect(overlay.locator('[data-question-label="yours"]')).toHaveText('Your question:');
@@ -985,7 +985,7 @@ test('ADR-0123: on your own Ctrl+Enter answers your newest words once (two lines
 
   // Nothing new said: the same card again, no second request (Ctrl+Enter or Ctrl+Shift+Space).
   await answerFromOverlay(overlay);
-  await overlay.keyboard.press('Control+Shift+Space');
+  await overlay.keyboard.press('Control+Shift+Quote');
   await overlay.waitForTimeout(800);
   expect(received.length).toBe(joined);
 
@@ -1019,7 +1019,7 @@ test('ADR-0123: with no other side at all, Ctrl+Enter answers you; with nothing 
   expect(received.at(-1)!.mode).toBe('chat');
   // ADR-0123 amended: Ctrl+Shift+Space on your own answers what was said since, small talk included.
   await page.evaluate(() => window.kiteSim.speak('you', 'GOOD MORNING.', 1_000));
-  await overlay.keyboard.press('Control+Shift+Space');
+  await overlay.keyboard.press('Control+Shift+Quote');
   await expect.poll(() => received.at(-1)?.question).toBe('GOOD MORNING.');
   expect(received.at(-1)!.mode).toBe('chat');
   expect(received.length).toBe(2);
@@ -1045,7 +1045,7 @@ test('ADR-0144: on your own, words written from a silent other side do not turn 
   await page.evaluate(() => window.kiteSim.turn('you', 'WHAT IS THE CAPITAL OF FRANCE?'));
   await expect(hint('you')).toBeVisible();
   await page.locator('body').click();
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => received.at(-1)?.question).toBe('WHAT IS THE CAPITAL OF FRANCE?');
   expect(received.at(-1)!.mode).toBe('chat');
   expect(questions().some((question) => /SARAH/.test(question))).toBe(false);
@@ -1055,7 +1055,7 @@ test('ADR-0144: on your own, words written from a silent other side do not turn 
   await page.evaluate(() => window.kiteSim.turn('them', 'WHAT IS YOUR NOTICE PERIOD?'));
   await level('them', 0.4);
   await expect(hint('them')).toBeVisible();
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Quote');
   await expect.poll(() => received.at(-1)?.question ?? '').toMatch(/NOTICE PERIOD/);
   expect(received.at(-1)!.mode).toBe('answer');
 });
@@ -1089,7 +1089,7 @@ test('ADR-0144: on your own, a press right after you speak waits for your words 
   // the press found nothing new yet and showed the earlier card again).
   await page.evaluate(() => window.kiteSim.level('you', 0.6));
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Shift+Space');
+  await overlay.keyboard.press('Control+Shift+Quote');
   await page.waitForTimeout(700);
   await page.evaluate(() => window.kiteSim.turn('you', 'WHAT IS A MONAD?'));
   await expect.poll(() => received.at(-1)?.question).toBe('WHAT IS A MONAD?');
@@ -1154,7 +1154,7 @@ test('ADR-0121: a screenshot voice question the user talks over sends the image 
   // Ctrl+Alt+Enter: a screenshot, then the question in two utterances. The second comes within the hold
   // (0.3 s) of the first, which is what cancels a held answer (ADR-0101).
   await overlay.locator('body').click({ position: { x: 2, y: 2 } });
-  await overlay.keyboard.press('Control+Alt+Enter');
+  await overlay.keyboard.press('Control+Alt+Quote');
   await expect(listening).toBeVisible();
   // 150 ms apart, as speech arrives: the held answer of the first part has been sent by then.
   await page.evaluate(async () => {

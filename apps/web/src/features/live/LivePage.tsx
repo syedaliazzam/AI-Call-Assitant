@@ -16,6 +16,9 @@
  * safety net (core/live/callWatch.ts) recovers a call that silently stopped, or says "Transcription stopped —
  * Reconnect". ADR-0153: the other side's audible timeline uses a threshold over a 250 ms window. ADR-0155: the
  * running call follows the Timing trace switch.
+ * ADR-0160: a desktop call started from the Connect card takes over the audio captured since the click
+ * (core/live/earlyAudio.ts), does not wait for the on-device model (the cloud call's fallback), and uses a Deepgram
+ * token fetched before Connect (core/stt/tokenKeeper.ts).
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Connect, Live session), §6.1,
  *               §7.4 (save-transcript toggle); day-03-sessions.md Stage 4; ADR-0072; ADR-0098
  *
@@ -64,6 +67,7 @@ import {
   CallCaptureError,
   startCallCapture,
   type CallCapture,
+  type CallCaptureOptions,
   type ChannelLevels,
 } from '@/core/audio/capture';
 import { warmSession } from '@/core/answer/warm';
@@ -88,6 +92,9 @@ import { createSttEngine, type SttEngine } from '@/core/stt/sttEngine';
 import { SpeakerLabels, ThemSplitter } from '@/core/transcript/voices';
 import { speakerLabelsOn } from '@/core/storage/speakerLabelsPrefs';
 import { createCloudStt, type CloudStt } from '@/core/stt/cloudStt';
+import { createTokenKeeper } from '@/core/stt/tokenKeeper';
+import { takeEarlyAudio, type EarlyAudioStart, type EarlyAudioTaker } from '@/core/live/earlyAudio';
+import { LevelSmoother, rms, rmsToLevel } from '@/core/audio/levels';
 import { withNameKeyterm } from '@/core/stt/sessionHotwords';
 import { findNameOffer, theirLabel, theirName, withTheirName } from '@/core/transcript/theirName';
 import type { CloudEvent, LabelWord } from '@/core/stt/deepgram';
@@ -283,6 +290,12 @@ const NO_KEYTERMS: readonly string[] = [];
 function liveSessionLanguage(code: string): 'en' | 'multi' {
   return code === 'en' || code.startsWith('en-') ? 'en' : 'multi';
 }
+
+/**
+ * ADR-0160: before the call's capture is tried once more when it failed while the Connect card's early capture held
+ * the same sound and microphone (which is stopped first), ms.
+ */
+const CAPTURE_RETRY_MS = 300;
 
 /** ADR-0076 (timing trace): a channel quiet this long before sound counts as a new speech onset, ms. */
 const ONSET_QUIET_MS = 500;
@@ -603,6 +616,21 @@ export function LivePage({
   }, [hotwords]);
   // ADR-0076: the call's cloud transcription (accounts with cloud transcription only), or null.
   const cloudRef = useRef<CloudStt | null>(null);
+  // ADR-0160: the Deepgram token kept ready while the Connect card is open, and the Connect card's early audio
+  // while a call takes it over.
+  const [tokenKeeper] = useState(() => createTokenKeeper());
+  const earlyRef = useRef<EarlyAudioTaker | null>(null);
+  useEffect(() => {
+    if (!cloudStt || view !== 'connect' || connection !== 'idle') return;
+    tokenKeeper.start();
+    return () => tokenKeeper.stop();
+  }, [cloudStt, view, connection, tokenKeeper]);
+  // ADR-0160: a cloud call may run before the on-device model is loaded; until then the stuck-engine watchdog must
+  // not count its sound (a restart would load a second model).
+  const modelReadyRef = useRef(false);
+  useEffect(() => {
+    modelReadyRef.current = model.status === 'ready';
+  }, [model.status]);
   // ADR-0138: this call's speaker labels, the splitter of the other side's turns, and the labeller socket's
   // number (Deepgram's speaker numbers restart with each one). Null when the user turned labels off.
   const speakerLabelsRef = useRef<SpeakerLabels | null>(null);
@@ -1104,6 +1132,9 @@ export function LivePage({
       saverRef.current = null;
       captureRef.current?.stop();
       captureRef.current = null;
+      // ADR-0160: the Connect card's early capture stops too.
+      earlyRef.current?.done();
+      earlyRef.current = null;
       // ADR-0076: the call's sockets and audio worker go with the page.
       cloudRef.current?.stop();
       cloudRef.current = null;
@@ -1239,8 +1270,29 @@ export function LivePage({
         onTrace: (kind, fields) => callTimings.noteTrace(kind, fields),
         // ADR-0101: the microphone's Flux voice stream, for voice questions only.
         onVoiceEvent: (event) => dictationRoute.voice(event),
+        // ADR-0160: the early audio is in: the Connect card stops capturing and forgets it.
+        onEarlyJoined: () => earlyRef.current?.done(),
       },
+      // ADR-0160: the token kept ready before Connect (a fresh one when it is too old).
+      deps: { fetchToken: () => tokenKeeper.get() },
     });
+  };
+
+  /**
+   * ADR-0160: the meters did not run while the Connect card captured: the early audio's own loudness goes into the
+   * press rules' memory of sound (ADR-0144), so the first words count as really spoken.
+   *
+   * @param start What the Connect card handed over first.
+   */
+  const noteEarlySound = (start: EarlyAudioStart) => {
+    if (start.offsetMs === null) return;
+    const smoothers = { you: new LevelSmoother(), them: new LevelSmoother() };
+    for (const piece of start.pieces) {
+      const level = smoothers[piece.channel].update(rmsToLevel(rms(piece.samples)));
+      const at = piece.endTime * 1000 + start.offsetMs;
+      if (piece.channel === 'them') themAudible.current.level(level, at);
+      else micHeard.current.level(level, at);
+    }
   };
 
   /**
@@ -1272,6 +1324,8 @@ export function LivePage({
     // ADR-0098: the session's live lock on the server, for this call (a reconnect sends the call's own id and
     // keeps it). Only a refusal stops the call: with no answer it starts, and its heartbeat takes the lock.
     const reconnecting = callIdRef.current !== null;
+    // ADR-0160: a page opened ahead may have got a new answer language since it opened.
+    if (!reconnecting) setLanguage(session.preferences.language);
     const lockCallId = callIdRef.current ?? crypto.randomUUID();
     const takingOver = takeTakeOver(session.id) || takeOverChosen.current;
     const lock = await startLiveLock(session.id, lockCallId, takingOver);
@@ -1313,6 +1367,7 @@ export function LivePage({
     // once, well inside the click's activation, so picture-in-picture still opens).
     await turnPrivateOn();
     let overlay: OverlayAtStart = 'off';
+    let earlyStart: EarlyAudioStart | null = null;
     if (fromCard && startsCallsInOverlay()) {
       overlay = await openOverlay(session.id).then(
         () => 'opened' as const,
@@ -1328,7 +1383,21 @@ export function LivePage({
       // ADR-0101: voice questions ask this object whether the voice stream is open.
       cloudVoiceRef.current = cloudRef.current;
       const cloud = cloudRef.current;
-      const capture = await startCallCapture({
+      // ADR-0160: the audio the Connect card has captured since the click, joined in front of this capture.
+      const early =
+        launcherCall && fromCard && !reconnecting && cloud ? takeEarlyAudio(session.id) : null;
+      earlyRef.current = early;
+      earlyStart = early ? await early.first : null;
+      if (early && earlyStart && cloud) {
+        noteEarlySound(earlyStart);
+        cloud.expectEarly();
+        early.onPieces((pieces, offsetMs) => {
+          for (const piece of pieces) {
+            cloud.early(piece.channel, piece.samples, piece.endTime, offsetMs);
+          }
+        });
+      } else early?.done();
+      const captureOptions: CallCaptureOptions = {
         engine: cloud ?? engine,
         ...(chosenMic ? { micDeviceId: chosenMic } : {}),
         onLevels: (next) => {
@@ -1356,7 +1425,10 @@ export function LivePage({
             // ADR-0076 (P0-4): only a channel the on-device engine really decodes counts for its stuck-engine
             // watchdog: not one on Deepgram, and not "You" while the worker sets it aside.
             const onDevice = !cloudRef.current || cloudRef.current.engineOf(channel) === 'local';
-            if (soundCountsForWatchdog(channel, onDevice, backlogRef.current)) {
+            if (
+              modelReadyRef.current &&
+              soundCountsForWatchdog(channel, onDevice, backlogRef.current)
+            ) {
               watchdog.current.noteSound(performance.now());
             }
           }
@@ -1366,6 +1438,15 @@ export function LivePage({
             ...current,
             [event.channel]: channelEndedMessage(event.channel, platform),
           })),
+      };
+      const capture = await startCallCapture(captureOptions).catch(async (error: unknown) => {
+        if (!early || !earlyStart || !(error instanceof CallCaptureError)) throw error;
+        // ADR-0160: should the two captures ever get in each other's way, the early one gives way (what it has
+        // heard is already here) and this one is tried once more.
+        cloud?.earlyEnd();
+        early.done();
+        await new Promise((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
+        return startCallCapture(captureOptions);
       });
       captureRef.current = capture;
       setThemSource(capture.themSource);
@@ -1382,7 +1463,8 @@ export function LivePage({
       if (!reconnecting) callWatch.current = new CallWatch();
       setConnection('connected');
       // A reconnect keeps the call's start and record.
-      const startedAtNow = callStartRef.current ?? Date.now();
+      // ADR-0160: with early audio the call began when that audio did, so its first lines are in the call.
+      const startedAtNow = callStartRef.current ?? earlyStart?.startedAt ?? Date.now();
       callStartRef.current = startedAtNow;
       setCallStartedAt(startedAtNow);
       if (!callIdRef.current) {
@@ -1433,6 +1515,14 @@ export function LivePage({
           documentChars: documents.reduce((total, document) => total + document.chars, 0),
         });
         if (!cloudStt) callTimings.noteEngine('local');
+        // ADR-0160: from the Connect click to the first captured audio, and to this capture (times only).
+        if (earlyStart) {
+          callTimings.noteTrace('early-start', {
+            captureMs:
+              earlyStart.startedAt === null ? null : earlyStart.startedAt - earlyStart.clickedAt,
+            connectedMs: Date.now() - earlyStart.clickedAt,
+          });
+        }
       }
       // Warm Claude's prompt cache again: the warm-up from when the page opened may have
       // expired (5 minutes) while the user read the instructions. If it is still warm this is
@@ -1477,6 +1567,15 @@ export function LivePage({
       releaseLock.current = null;
       // ADR-0098: a new call that never ran gives the session's lock back (a reconnect keeps its call's).
       if (!reconnecting) endLiveLock(session.id, lockCallId);
+      // ADR-0160: the early audio goes with the failed start, and so does what waited for it: the next Connect
+      // makes a new cloud transcription.
+      earlyRef.current?.done();
+      earlyRef.current = null;
+      if (!reconnecting) {
+        cloudRef.current?.stop();
+        cloudRef.current = null;
+        cloudVoiceRef.current = null;
+      }
       // The overlay opened for this call is closed again: there is no call to follow.
       if (overlay === 'opened')
         void getPlatform()
@@ -1554,6 +1653,9 @@ export function LivePage({
     });
     const capture = captureRef.current;
     captureRef.current = null;
+    // ADR-0160: End clears any early audio still waiting, here and in the Connect card.
+    earlyRef.current?.done();
+    earlyRef.current = null;
     // The call's final lines, taken just before the transcript is cleared (after the line
     // still being spoken was flushed), for the notes.
     let finalLines: NotesLine[] = [];
@@ -1899,7 +2001,12 @@ export function LivePage({
   const [startWanted, setStartWanted] = useState(false);
   useEffect(() => {
     if (!launcherCall) return;
-    const stop = watchCallStart(session.id, 'start', () => setStartWanted(true));
+    const stop = watchCallStart(session.id, 'start', () => {
+      // ADR-0160: the note left beside this message is used up too. A page opened before Connect hears the message,
+      // so an unread note would otherwise start a call by itself the next time this session's page opens.
+      takeCallStart(session.id);
+      setStartWanted(true);
+    });
     // Read after listening, so a request in between is not lost; a microtask keeps setState out of
     // the effect's own run.
     void Promise.resolve().then(() => {
@@ -1981,14 +2088,17 @@ export function LivePage({
   }, [connection, ending, transcriptionStopped, hygiene, hasChannelError, cloudStt]);
   useEffect(() => {
     if (!startWanted || !launcherCall) return;
-    if (model.status === 'error') {
+    // ADR-0160: a cloud call neither waits for the on-device model nor fails with it: the model is only its
+    // fallback, and what the fallback is handed before it is loaded waits for it (sttEngine.ts).
+    if (!cloudStt && model.status === 'error') {
       void Promise.resolve().then(() => {
         setStartWanted(false);
         failLauncherCall(model.error ?? 'The speech model could not load. Try again.');
       });
       return;
     }
-    if (model.status !== 'ready' || view !== 'connect' || connection !== 'idle' || ending) return;
+    if (!cloudStt && model.status !== 'ready') return;
+    if (view !== 'connect' || connection !== 'idle' || ending) return;
     void Promise.resolve().then(() => {
       setStartWanted(false);
       setLauncherState('connecting');
@@ -2005,6 +2115,7 @@ export function LivePage({
     ending,
     session.id,
     failLauncherCall,
+    cloudStt,
   ]);
 
   // Pausing stops feeding the speech engine, and the watchdog with it, which would otherwise take
@@ -2243,6 +2354,8 @@ export function LivePage({
       youName={accountName}
       startedAt={callStartedAt ?? undefined}
       flush={platform === 'browser'}
+      // ADR-0160: "Listening" only while audio is really captured.
+      listening={connection === 'connected' && !(channelErrors.you && channelErrors.them)}
       voiceNames={voiceNames}
       onRenameVoice={renameVoice}
       {...(answerBridge

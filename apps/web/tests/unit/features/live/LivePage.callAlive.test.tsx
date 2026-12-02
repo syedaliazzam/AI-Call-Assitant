@@ -9,6 +9,9 @@
  * - Fix 2 (safety net): a call whose cloud transcription was lost is recovered once by itself (a new cloud
  *   transcription, the same streams re-attached); a second loss within two minutes shows "Transcription stopped —
  *   Reconnect", and Reconnect connects again. Both go into the call log's trace.
+ * - ADR-0160: a desktop call started from the Connect card connects without waiting for the on-device model, takes
+ *   over the audio captured since the click, tells the card once it is joined, starts the call's clock with that audio,
+ *   and lets it go at a failed start.
  * All content is invented.
  *
  * @vitest-environment happy-dom
@@ -59,6 +62,16 @@ const h = vi.hoisted(() => {
     engines: [] as FakeEngine[],
     clouds: [] as FakeCloud[],
     captures: [] as FakeCapture[],
+    // ADR-0160: a desktop app with the home panel, the model's loading, and the Connect card's early audio.
+    desktop: false,
+    modelReady: Promise.resolve() as Promise<void>,
+    onStart: null as (() => void) | null,
+    early: {
+      first: null as null | object,
+      done: vi.fn(),
+      pieces: [] as object[],
+    },
+    captureFails: 0,
   };
 });
 
@@ -66,7 +79,7 @@ vi.mock('@/core/stt/sttEngine', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createSttEngine: vi.fn((options: { hotwords: string }) => {
     const engine = {
-      ready: Promise.resolve(),
+      ready: h.modelReady,
       hotwords: options.hotwords,
       stop: vi.fn(),
       setHotwords: vi.fn(async () => undefined),
@@ -88,6 +101,9 @@ vi.mock('@/core/stt/cloudStt', async (importOriginal) => ({
       stopped: false,
       attach: vi.fn(async () => undefined),
       detach: vi.fn(),
+      expectEarly: vi.fn(),
+      early: vi.fn(),
+      earlyEnd: vi.fn(),
       drain: vi.fn(async () => undefined),
       catchUp: vi.fn(async () => ({ waitedMs: 0, timedOut: false })),
       engineOf: () => 'deepgram',
@@ -115,6 +131,11 @@ vi.mock('@/core/audio/capture', async (importOriginal) => ({
       /** The engine the capture feeds. */
       engine: Attachable;
     }) => {
+      if (h.captureFails > 0) {
+        h.captureFails -= 1;
+        const { CallCaptureError } = await import('@/core/audio/capture');
+        throw new CallCaptureError('them', 'not-supported', 'No sound.');
+      }
       const capture = {
         themSource: 'tab-audio',
         otherSideStream: () => null,
@@ -141,8 +162,8 @@ vi.mock('@/core/audio/capture', async (importOriginal) => ({
 vi.mock('@/platform', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getPlatform: () => ({
-    kind: 'browser',
-    hasHomePanel: () => false,
+    kind: h.desktop ? 'desktop' : 'browser',
+    hasHomePanel: () => h.desktop,
     supportsLiveCalls: () => true,
     setCallActive: () => undefined,
     accurate: null,
@@ -185,7 +206,27 @@ vi.mock('@/core/live/callStart', async (importOriginal) => ({
   reportCallStart: () => undefined,
   reportLiveElsewhere: () => undefined,
   takeCallStart: () => false,
-  watchCallStart: () => () => undefined,
+  watchCallStart: (_id: string, _type: string, onStart: () => void) => {
+    h.onStart = onStart;
+    return () => undefined;
+  },
+}));
+vi.mock('@/core/live/earlyAudio', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  takeEarlyAudio: vi.fn(() => ({
+    first: Promise.resolve(h.early.first),
+    onPieces: (handler: (pieces: object[], offsetMs: number) => void) =>
+      handler(h.early.pieces, 1_000),
+    done: h.early.done,
+  })),
+}));
+vi.mock('@/core/stt/tokenKeeper', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createTokenKeeper: () => ({
+    start: () => undefined,
+    stop: () => undefined,
+    get: async () => ({}),
+  }),
 }));
 vi.mock('@/core/live/deviceId', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -527,6 +568,13 @@ beforeEach(() => {
   h.engines.length = 0;
   h.clouds.length = 0;
   h.captures.length = 0;
+  h.desktop = false;
+  h.modelReady = Promise.resolve();
+  h.onStart = null;
+  h.early.first = null;
+  h.early.pieces = [];
+  h.early.done.mockClear();
+  h.captureFails = 0;
   vi.mocked(createCloudStt).mockClear();
   vi.mocked(createSttEngine).mockClear();
   vi.mocked(startCallCapture).mockClear();
@@ -633,5 +681,78 @@ describe('LivePage: the safety net (ADR-0151, Fix 2)', () => {
     await settle();
     expect(startCallCapture).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain('Transcription stopped');
+  });
+});
+
+describe('LivePage: a desktop call from the Connect card (ADR-0160)', () => {
+  /** One early chunk of the other side. */
+  const PIECE = { channel: 'them', samples: new Float32Array(1_280).fill(0.2), endTime: 2 };
+
+  /** Starts the call as the Connect card does. */
+  const start = async () => {
+    h.desktop = true;
+    // The on-device model never finishes loading in these tests.
+    h.modelReady = new Promise<void>(() => undefined);
+    await render({ session: SESSION, documents: [], hotwords: '', keyterms: [] });
+    await settle();
+    await act(async () => h.onStart!());
+    await settle();
+  };
+
+  it('connects before the model is loaded, with the audio since the click joined in front', async () => {
+    h.early.first = { clickedAt: 2_000, startedAt: 2_400, pieces: [PIECE], offsetMs: 1_000 };
+    h.early.pieces = [PIECE];
+    await start();
+    expect(startCallCapture).toHaveBeenCalledTimes(1);
+    const cloud = h.clouds[0] as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    // Early audio is announced and handed over before the channels attach.
+    expect(cloud.expectEarly!.mock.invocationCallOrder[0]).toBeLessThan(
+      cloud.attach!.mock.invocationCallOrder[0]!,
+    );
+    expect(cloud.early).toHaveBeenCalledWith('them', PIECE.samples, 2, 1_000);
+    expect(traced()).toContainEqual([
+      'early-start',
+      { captureMs: 400, connectedMs: expect.any(Number) },
+    ]);
+    // The card goes on capturing until the audio is joined.
+    expect(h.early.done).not.toHaveBeenCalled();
+    const options = vi.mocked(createCloudStt).mock.calls[0]![0];
+    options.handlers.onEarlyJoined!({ them: 400, you: 400 });
+    expect(h.early.done).toHaveBeenCalledTimes(1);
+  });
+
+  it('without early audio it connects as before', async () => {
+    await start();
+    expect(startCallCapture).toHaveBeenCalledTimes(1);
+    const cloud = h.clouds[0] as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    expect(cloud.expectEarly).not.toHaveBeenCalled();
+    expect(h.early.done).toHaveBeenCalled();
+  });
+
+  it('a capture that fails beside the early one is tried once more without it', async () => {
+    h.early.first = { clickedAt: 2_000, startedAt: 2_400, pieces: [PIECE], offsetMs: 1_000 };
+    h.captureFails = 1;
+    await start();
+    expect(h.early.done).toHaveBeenCalled();
+    await settle(500);
+    expect(startCallCapture).toHaveBeenCalledTimes(2);
+    expect(h.captures).toHaveLength(1);
+  });
+
+  it('a start that fails lets the early audio go, with the cloud transcription that held it', async () => {
+    h.early.first = { clickedAt: 2_000, startedAt: 2_400, pieces: [PIECE], offsetMs: 1_000 };
+    h.captureFails = 2;
+    await start();
+    await settle(500);
+    expect(h.early.done).toHaveBeenCalled();
+    expect(h.clouds[0]!.stop).toHaveBeenCalled();
+  });
+
+  it('closing the page lets it go too', async () => {
+    h.early.first = { clickedAt: 2_000, startedAt: 2_400, pieces: [PIECE], offsetMs: 1_000 };
+    await start();
+    await act(async () => root.unmount());
+    expect(h.early.done).toHaveBeenCalled();
+    root = createRoot(container);
   });
 });

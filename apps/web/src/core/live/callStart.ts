@@ -144,6 +144,46 @@ export function takeCallStart(sessionId: string, deps = defaultCallStartDeps()):
 }
 
 /**
+ * ADR-0160: whether the card has asked for this call within the last CALL_START_TTL_MS, without using the note up.
+ *
+ * @param sessionId The live page's session.
+ * @param deps      See CallStartDeps.
+ * @returns True when a start is waiting to be taken.
+ * Called from: LiveSession.tsx (a page opened ahead of Connect)
+ */
+export function callStartWaiting(sessionId: string, deps = defaultCallStartDeps()): boolean {
+  try {
+    const note = JSON.parse(deps.storage?.getItem(CALL_START_KEY) ?? 'null') as {
+      sessionId?: unknown;
+      at?: unknown;
+    } | null;
+    return (
+      note?.sessionId === sessionId &&
+      typeof note.at === 'number' &&
+      deps.now() - note.at <= CALL_START_TTL_MS &&
+      note.at <= deps.now()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ADR-0160: removes any note left by an earlier start that no page took, so a page opened ahead of Connect can never
+ * start a call by itself.
+ *
+ * @param deps See CallStartDeps.
+ * Called from: LauncherConnect.tsx (as the card opens)
+ */
+export function clearCallStart(deps = defaultCallStartDeps()): void {
+  try {
+    deps.storage?.removeItem(CALL_START_KEY);
+  } catch {
+    // Blocked storage: nothing was kept there either.
+  }
+}
+
+/**
  * Tells the card how the start went.
  *
  * @param sessionId The session.

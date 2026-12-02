@@ -23,6 +23,11 @@ describe('guideKeysFor', () => {
     expect(guideKeysFor('Ctrl+Shift+Space', true)).toBe('⌘ ⇧ ␣');
     expect(guideKeysFor('Ctrl+=', true)).toBe('⌘ =');
     expect(guideKeysFor('Ctrl+-', true)).toBe('⌘ -');
+    // ADR-0161: punctuation keys, alone and in groups.
+    expect(guideKeysFor("Ctrl+'", true)).toBe("⌘ '");
+    expect(guideKeysFor("Ctrl+Shift+'", true)).toBe("⌘ ⇧ '");
+    expect(guideKeysFor('Ctrl+Alt+, / .', true)).toBe('⌘ ⌥ , / .');
+    expect(guideKeysFor('Ctrl+Alt+PageUp / PageDown', true)).toBe('⌘ ⌥ PgUp / PgDn');
     expect(guideKeysFor('Ctrl+Left / Ctrl+Right', true)).toBe('⌘ ← / ⌘ →');
     expect(guideKeysFor('Ctrl+Shift+Left / Right', true)).toBe('⌘ ⇧ ← / →');
     expect(guideKeysFor('Ctrl+Alt+Shift+Arrows', true)).toBe('⌘ ⌥ ⇧ Arrows');

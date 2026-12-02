@@ -64,6 +64,8 @@ import {
   OPEN_COMPACT_CHANNEL,
   LINK_CODE_CHANNEL,
   OPEN_CALL_WINDOW_CHANNEL,
+  PREPARE_CALL_WINDOW_CHANNEL,
+  RELEASE_CALL_WINDOW_CHANNEL,
   OVERLAY_CLICK_THROUGH_CHANNEL,
   OVERLAY_RELEASE_FOCUS_CHANNEL,
   SIZE_PANEL_CHANNEL,
@@ -302,6 +304,10 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   // v1.3.0 (ADR-0055): a session id (the shell checks it is a UUID) and two numbers; nothing else.
   openCallWindow: (sessionId: string) =>
     ipcRenderer.invoke(OPEN_CALL_WINDOW_CHANNEL, String(sessionId)),
+  // ADR-0160: the call window opened ahead of Connect. Only the session id crosses; the shell checks it again.
+  prepareCallWindow: (sessionId: string) =>
+    ipcRenderer.invoke(PREPARE_CALL_WINDOW_CHANNEL, String(sessionId)),
+  releaseCallWindow: () => ipcRenderer.invoke(RELEASE_CALL_WINDOW_CHANNEL),
   setOverlayClickThrough: (through: boolean) =>
     ipcRenderer.invoke(OVERLAY_CLICK_THROUGH_CHANNEL, through === true),
   // v1.3.2: no argument crosses; the shell checks the sender is the overlay and that it has focus.

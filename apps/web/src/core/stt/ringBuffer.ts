@@ -3,7 +3,7 @@
  * Purpose: The last RING_SECONDS of one channel's cleaned audio (ADR-0076, investigation C9). When a
  *          channel moves from Deepgram to the on-device engine, the audio Deepgram had not finished with is
  *          replayed from here first, so the words spoken during the gap are not lost. Memory only; never
- *          stored, sent or logged.
+ *          stored, sent or logged. ADR-0160: longer while the call starts (cloudStt.ts START_RING_SECONDS).
  * Used by: src/core/stt/cloudStt.ts; tests/unit/core/stt/ringBuffer.test.ts
  * Depends on: nothing
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C1, C9; ADR-0076
@@ -26,7 +26,21 @@ export class RingBuffer {
   private chunks: RingChunk[] = [];
 
   /** @param seconds How much to keep (default RING_SECONDS). */
-  constructor(private readonly seconds: number = RING_SECONDS) {}
+  constructor(private seconds: number = RING_SECONDS) {}
+
+  /**
+   * ADR-0160: changes how much is kept (longer while the call starts, RING_SECONDS after).
+   *
+   * @param seconds The new window.
+   * Called from: cloudStt.ts
+   */
+  keep(seconds: number): void {
+    this.seconds = seconds;
+    const newest = this.newestEnd();
+    if (newest === null) return;
+    const keepFrom = newest - seconds;
+    while (this.chunks.length > 0 && this.chunks[0]!.endTime <= keepFrom) this.chunks.shift();
+  }
 
   /**
    * Adds a chunk and drops what is older than the window.

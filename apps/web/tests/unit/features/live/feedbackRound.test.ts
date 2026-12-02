@@ -50,23 +50,16 @@ function ctrl(key: string, fields: Partial<KeyPress> = {}): KeyPress {
 }
 
 describe('the call keys (ADR-0082)', () => {
-  it('Ctrl+Backspace clears the answers; Ctrl+Shift+Backspace the transcript', () => {
-    expect(hotkeyFor(ctrl('Backspace'), false)).toBe('clear');
-    expect(hotkeyFor(ctrl('Backspace', { shiftKey: true }), false)).toBe('clear-transcript');
-  });
-
-  it('Ctrl+= (or +), Ctrl+- and Ctrl+0 zoom, but never while typing', () => {
-    expect(hotkeyFor(ctrl('='), false)).toBe('zoom-in');
-    expect(hotkeyFor(ctrl('+', { shiftKey: true }), false)).toBe('zoom-in');
-    expect(hotkeyFor(ctrl('-'), false)).toBe('zoom-out');
-    expect(hotkeyFor(ctrl('0'), false)).toBe('zoom-reset');
+  it('clear the answers, clear the transcript, zoom, and ask by voice (ADR-0161 keys)', () => {
+    expect(hotkeyFor(ctrl('Backspace', { altKey: true }), false)).toBe('clear');
+    expect(hotkeyFor(ctrl('W', { altKey: true, shiftKey: true }), false)).toBe('clear-transcript');
+    expect(hotkeyFor(ctrl(']', { altKey: true }), false)).toBe('zoom-in');
+    expect(hotkeyFor(ctrl('[', { altKey: true }), false)).toBe('zoom-out');
+    expect(hotkeyFor(ctrl(';', { altKey: true }), false)).toBe('zoom-reset');
+    expect(hotkeyFor(ctrl("'", { shiftKey: true }), false)).toBe('chat');
+    expect(hotkeyFor(ctrl("'", { altKey: true }), false)).toBe('screenshot-send');
     const box = { tagName: 'INPUT' } as unknown as EventTarget;
-    expect(hotkeyFor(ctrl('=', { target: box }), false)).toBeNull();
-  });
-
-  it('Ctrl+Shift+Space is the voice question and Ctrl+Alt+Enter the screenshot one', () => {
-    expect(hotkeyFor(ctrl(' ', { shiftKey: true }), false)).toBe('chat');
-    expect(hotkeyFor(ctrl('Enter', { altKey: true }), false)).toBe('screenshot-send');
+    expect(hotkeyFor(ctrl(']', { altKey: true, target: box }), false)).toBeNull();
   });
 
   it('only a plain Escape cancels a voice question', () => {

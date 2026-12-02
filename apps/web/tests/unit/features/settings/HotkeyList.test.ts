@@ -3,7 +3,7 @@
  * hotkey list (ADR-0029): a row reports a conflict only for its own global shortcuts; focused
  * shortcuts never conflict; labels read correctly on Windows and macOS; v1.3.0 (ADR-0056): a desktop
  * app with the six positions (and the browser) gets the jump, nudge and Transcript rows, an older one
- * its own move row. Desktop 1.5.0 (ADR-0068): the recording row (Ctrl+Alt+R) only where meetings can be
+ * its own move row. Desktop 1.5.0 (ADR-0068): the recording row (Ctrl+Alt+Shift+E) only where meetings can be
  * recorded, and it reports a conflict when another app holds the keys. ADR-0110: a Mac lists the Mac keys;
  * amended 25 Nov 2026: a browser marks the desktop-only shortcuts, a taken shortcut says whether it still works
  * with Paramount AI in front or not at all, and a Mac gets the note that macOS may not report a clash.
@@ -12,13 +12,7 @@
  * use ⌘, a Mac 1.8.2 app's ⌃ keys still show, rows are grouped by purpose, and the note says keys work only during
  * a call (the rendered page is in HotkeyListPage.test.tsx).
  */
-import {
-  DEFAULT_GLOBAL_HOTKEYS,
-  HOTKEY_ROWS,
-  hotkeyLabel,
-  macSystemNotes,
-  type HotkeyStatus,
-} from '@kite/shared';
+import { DEFAULT_GLOBAL_HOTKEYS, HOTKEY_ROWS, hotkeyLabel, type HotkeyStatus } from '@kite/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/platform', () => ({ getPlatform: () => ({}) }));
@@ -31,6 +25,7 @@ const {
   isClickThroughRow,
   MAC_CLASH_NOTE,
   OLD_MAC_APP_NOTE,
+  OLD_WINDOWS_APP_NOTE,
   rowHasConflict,
   rowKeys,
   rowWhere,
@@ -55,8 +50,8 @@ describe('the Mac / Windows switch (ADR-0128)', () => {
     const windows = hotkeyRowsFor(true, true, false);
     expect(mac.map((row) => row.id)).toEqual(windows.map((row) => row.id));
     const answer = (rows: typeof mac) => rows.find((row) => row.actions.includes('answer'))!;
-    expect(hotkeyLabel(rowKeys(answer(mac), null, true), true)).toBe('⌘ ↵');
-    expect(hotkeyLabel(rowKeys(answer(windows), null, false), false)).toBe('Ctrl+↵');
+    expect(hotkeyLabel(rowKeys(answer(mac), null, true), true)).toBe("⌘ '");
+    expect(hotkeyLabel(rowKeys(answer(windows), null, false), false)).toBe("Ctrl+'");
   });
 
   it('shows a Mac 1.8.0 app’s previous / next and zoom keys (⌃ ⌥), not the new ones', () => {
@@ -65,7 +60,10 @@ describe('the Mac / Windows switch (ADR-0128)', () => {
       rows.find((candidate) => (candidate.actions as readonly string[]).includes(action))!;
     const mac180: HotkeyStatus[] = [
       { action: 'prev', accelerator: 'Control+Alt+Left', registered: true },
+      { action: 'next', accelerator: 'Control+Alt+Right', registered: true },
       { action: 'zoom-in', accelerator: 'Control+Alt+=', registered: true },
+      { action: 'zoom-out', accelerator: 'Control+Alt+-', registered: true },
+      { action: 'zoom-reset', accelerator: 'Control+Alt+0', registered: true },
     ];
     expect(hotkeyLabel(rowKeys(row('prev'), mac180, true), true)).toBe('⌃ ⌥ ← / →');
     expect(hotkeyLabel(rowKeys(row('zoom-in'), mac180, true), true)).toBe('⌃ ⌥ = / - / 0');
@@ -123,7 +121,7 @@ describe('hotkeyLabel', () => {
 });
 
 describe('the recording row (desktop 1.5.0, ADR-0068)', () => {
-  it('shows only where meetings can be recorded, and reports a taken Ctrl+Alt+R', () => {
+  it('shows only where meetings can be recorded, and reports a taken key', () => {
     const label = 'record';
     expect(hotkeyRowsFor(true).map((row) => row.id)).not.toContain(label);
     expect(hotkeyRowsFor(true, true).map((row) => row.id)).toContain(label);
@@ -137,25 +135,35 @@ describe('the recording row (desktop 1.5.0, ADR-0068)', () => {
     expect(HOTKEY_ROWS.filter((row) => rowHasConflict(row, taken)).map((row) => row.id)).toEqual([
       label,
     ]);
-    expect(DEFAULT_GLOBAL_HOTKEYS.record).toBe('CommandOrControl+Alt+R');
+    expect(DEFAULT_GLOBAL_HOTKEYS.record).toBe('CommandOrControl+Alt+Shift+E');
   });
 });
 
 describe('the keys a row shows (ADR-0095)', () => {
   const move = HOTKEY_ROWS.find((row) => row.actions.includes('overlay-row-top'))!;
 
-  it('shows Ctrl+Shift+Arrows for moving the overlay, in a browser and in desktop 1.7.0', () => {
-    expect(rowKeys(move, null)).toBe('CommandOrControl+Shift+Arrows');
+  it('shows Ctrl+Alt+Home / End / Page Up / Page Down for moving the overlay, in a browser and in desktop 1.7.9', () => {
+    const keys = 'CommandOrControl+Alt+Home / End / PageUp / PageDown';
+    expect(rowKeys(move, null)).toBe(keys);
     const current: HotkeyStatus[] = [
-      { action: 'overlay-row-top', accelerator: 'CommandOrControl+Shift+Up', registered: true },
+      { action: 'overlay-row-top', accelerator: 'CommandOrControl+Alt+PageUp', registered: true },
     ];
-    expect(rowKeys(move, current)).toBe('CommandOrControl+Shift+Arrows');
+    expect(rowKeys(move, current)).toBe(keys);
   });
 
   it('shows the keys an older desktop app reports (Ctrl+Alt+Arrows until 1.6.5)', () => {
-    const older: HotkeyStatus[] = [
-      { action: 'overlay-row-top', accelerator: 'CommandOrControl+Alt+Up', registered: true },
-    ];
+    const older: HotkeyStatus[] = (
+      [
+        ['overlay-spot-left', 'Left'],
+        ['overlay-spot-right', 'Right'],
+        ['overlay-row-top', 'Up'],
+        ['overlay-row-bottom', 'Down'],
+      ] as const
+    ).map(([action, key]) => ({
+      action,
+      accelerator: `CommandOrControl+Alt+${key}`,
+      registered: true,
+    }));
     expect(rowKeys(move, older)).toBe('CommandOrControl+Alt+Arrows');
   });
 
@@ -169,11 +177,11 @@ describe('Settings on a Mac (ADR-0139, Mac 1.8.3)', () => {
   it('lists the Mac keys (Command for Ctrl), and an older Mac app reporting its own keys shows those', () => {
     const rows = hotkeyRowsFor(true, true, true);
     const clear = rows.find((row) => row.actions.includes('clear'))!;
-    expect(clear.accelerator).toBe('Command+Backspace');
+    expect(clear.accelerator).toBe('Command+Alt+Backspace');
     const now: HotkeyStatus[] = [
-      { action: 'clear', accelerator: 'Command+Backspace', registered: true },
+      { action: 'clear', accelerator: 'Command+Alt+Backspace', registered: true },
     ];
-    expect(hotkeyLabel(rowKeys(clear, now, true), true)).toBe('⌘ ⌫');
+    expect(hotkeyLabel(rowKeys(clear, now, true), true)).toBe('⌘ ⌥ ⌫');
     // ADR-0139: a Mac 1.8.1 or 1.8.2 app holds ⌃ until it updates: the row shows ⌃.
     const mac182: HotkeyStatus[] = [
       { action: 'clear', accelerator: 'Control+Backspace', registered: true },
@@ -192,34 +200,20 @@ describe('Settings on a Mac (ADR-0139, Mac 1.8.3)', () => {
       { action: 'overlay-toggle', accelerator: 'CommandOrControl+Alt+H', registered: true },
     ];
     expect(rowKeys(toggle, windows174, false)).toBe('CommandOrControl+Alt+H');
-    expect(rowKeys(toggle, null, false)).toBe('CommandOrControl+Alt+Y');
-  });
-
-  it('notes what other apps lose during a call: line keys and Back, zoom, Trash, Teams', () => {
-    const rows = hotkeyRowsFor(true, true, true);
-    const notes = (action: string) =>
-      macSystemNotes(rows.find((row) => (row.actions as readonly string[]).includes(action))!);
-    expect(notes('prev').join(' ')).toMatch(/Back or Forward/);
-    expect(notes('zoom-in').join(' ')).toMatch(/Google Meet.*Teams.*Zoom/);
-    expect(notes('clear').join(' ')).toMatch(/Move to Trash/);
-    expect(notes('clear-transcript').join(' ')).toMatch(/Empty Trash/);
-    expect(notes('overlay-row-top').join(' ')).toMatch(/select/);
-    expect(notes('answer').join(' ')).toMatch(/Teams/);
-    expect(notes('chat').join(' ')).toMatch(/sharing toolbar/);
-    expect(notes('overlay-toggle')).toEqual([]);
-    expect(notes('click-through')).toEqual([]);
-    expect(notes('ask-kite')).toEqual([]);
+    expect(rowKeys(toggle, null, false)).toBe('CommandOrControl+Alt+/');
   });
 
   it('says the keys work only during a call, Ask AI too on a Mac, and what an older Mac app holds', () => {
     expect(callOnlyNote(true, true)).toMatch(/^Hotkeys work only during a call\./);
-    expect(callOnlyNote(true, true)).toContain('⌘ ← / →');
+    expect(callOnlyNote(true, true)).toContain('⌘ ⌥ G');
     expect(callOnlyNote(true, true)).not.toContain('Ask AI');
-    expect(callOnlyNote(false, true)).toContain('Ctrl+← / →');
+    expect(callOnlyNote(false, true)).toContain('Ctrl+Alt+G');
     expect(callOnlyNote(false, true)).toContain('Open Ask AI is the one exception');
     expect(callOnlyNote(false, false)).toContain('In a browser');
     expect(callOnlyNote(true, true)).not.toContain('In a browser');
-    expect(OLD_MAC_APP_NOTE).toContain('1.8.2 or earlier uses ⌃ (Control) in place of ⌘');
+    // ADR-0161: an app that has not updated keeps its earlier keys.
+    expect(OLD_MAC_APP_NOTE).toContain('1.8.4 or earlier keeps its earlier keys');
+    expect(OLD_WINDOWS_APP_NOTE).toContain('1.7.8 or earlier keeps its earlier keys');
   });
 });
 
@@ -301,13 +295,13 @@ describe('where each shortcut works (ADR-0110, amended 25 Nov 2026)', () => {
       hotkeyLabel(rowKeys(rowOf('click-through'), taken), false),
     );
     expect(windows).toContain(
-      'Another app uses Ctrl+Alt+X, the shortcut that turns Click-through off',
+      'Another app uses Ctrl+Alt+Shift+X, the shortcut that turns Click-through off',
     );
     expect(windows).toContain('W on bar 1');
     expect(windows).toContain('Turn click-through off');
     expect(
       clickThroughClashWarning(hotkeyLabel(rowKeys(rowOf('click-through'), taken, true), true)),
-    ).toContain('⌘ ⌥ X');
+    ).toContain('⌘ ⌥ ⇧ X');
   });
 
   it('on a Mac, says macOS may not report a clash, naming window tools', () => {

@@ -81,7 +81,7 @@ describe('browserPlatform', () => {
     const key = (fields: object) =>
       target.dispatchEvent(
         Object.assign(new Event('keydown'), {
-          key: 'Enter',
+          key: "'",
           ctrlKey: false,
           metaKey: false,
           shiftKey: false,

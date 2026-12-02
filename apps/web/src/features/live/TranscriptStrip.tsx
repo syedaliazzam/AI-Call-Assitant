@@ -56,6 +56,8 @@ export interface TranscriptStripProps {
   onRenameVoice?: (voice: number, name: string) => void;
   /** True for the browser call view: no card around the lines, they sit on the page. */
   flush?: boolean;
+  /** ADR-0160: whether the call's audio is being captured now (what the empty strip says; default true). */
+  listening?: boolean;
 }
 
 /** No terms: one shared empty list, so the memoised grouping is not redone on every render. */
@@ -78,6 +80,7 @@ export const TranscriptStrip = memo(function TranscriptStrip({
   youName,
   startedAt,
   flush = false,
+  listening = true,
   voiceNames,
   onRenameVoice,
 }: TranscriptStripProps) {
@@ -111,7 +114,8 @@ export const TranscriptStrip = memo(function TranscriptStrip({
               themName={themName}
               youName={youName}
               startedAt={startedAt}
-              emptyText="Listening… Lines appear here as you and the other person speak."
+              // ADR-0160: "Listening" only while audio is really captured.
+              emptyText={`${listening ? 'Listening…' : 'Connecting…'} Lines appear here as you and the other person speak.`}
               {...(onAnswerThis ? { onAnswerThis } : {})}
               {...(answeredIds ? { answeredIds } : {})}
               {...(voiceNames ? { voiceNames } : {})}

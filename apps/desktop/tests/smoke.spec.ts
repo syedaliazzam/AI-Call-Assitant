@@ -313,6 +313,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'openPagesWindow',
     'os',
     'placeOverlay',
+    // ADR-0160: the call window opened ahead of Connect.
+    'prepareCallWindow',
     'recordingClose',
     'recordingDelete',
     'recordingList',
@@ -322,6 +324,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'recordingShowInFolder',
     'recordingWrite',
     'relaunchApp',
+    'releaseCallWindow',
     // v1.3.2 (ADR-0061): the keyboard back to the app behind the overlay.
     'releaseOverlayFocus',
     'renameDevice',
@@ -371,10 +374,11 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
   // previous / next are held during a call too (until 1.6.3 they never were); Escape never is.
   expect(statuses.map((status) => status.accelerator)).toEqual(
     expect.arrayContaining([
-      'CommandOrControl+Backspace',
-      'CommandOrControl+Shift+Backspace',
-      'CommandOrControl+Left',
-      'CommandOrControl+Right',
+      // ADR-0161: the keys clear of Teams, Meet and Zoom.
+      'CommandOrControl+Alt+Backspace',
+      'CommandOrControl+Alt+Shift+W',
+      'CommandOrControl+Alt+,',
+      'CommandOrControl+Alt+.',
     ]),
   );
   expect(statuses.map((status) => status.accelerator)).not.toContain('Escape');
@@ -388,7 +392,7 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
     app.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), accelerator);
   // A shortcut another app on this machine already holds is reported as not registered.
   const answer = statuses.find((status) => status.action === 'answer')!;
-  expect(await isRegistered('CommandOrControl+Enter')).toBe(answer.registered);
+  expect(await isRegistered("CommandOrControl+'")).toBe(answer.registered);
 
   // What the shell does when a global shortcut is pressed (simulated from the main process).
   await app.evaluate(({ BrowserWindow }) => {
@@ -402,7 +406,7 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
     .toEqual(['answer', 'next']);
 
   await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(false));
-  expect(await isRegistered('CommandOrControl+Enter')).toBe(false);
+  expect(await isRegistered("CommandOrControl+'")).toBe(false);
 });
 
 test('screenshot: the Kite page gets a scaled PNG; another origin has no bridge to ask', async () => {
@@ -936,15 +940,14 @@ test('the six positions: 16 from the work area, the bottom row grows upward, the
   await expect(
     page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('middle' as never)),
   ).rejects.toThrow();
-  // The jump and nudge keys are registered during a call. ADR-0095 (desktop 1.7.0) moved the jumps to
-  // Ctrl+Shift+Arrows; Ctrl+Alt+Arrows (the jumps until then) is no longer held. This line still expected the
-  // old keys until 25 Nov 2026 (CI did not run from 17 Nov), and its failure broke the tests after it.
+  // The jump and nudge keys are registered during a call (ADR-0161: Ctrl+Alt+Home and the like; Ctrl+Shift+Arrows,
+  // the jumps from 1.7.0 to 1.7.8, is no longer held).
   const statuses = await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(true));
   const keys = statuses.map((status) => status.accelerator);
   expect(keys).toEqual(
-    expect.arrayContaining(['CommandOrControl+Shift+Left', 'CommandOrControl+Alt+Shift+Left']),
+    expect.arrayContaining(['CommandOrControl+Alt+Home', 'CommandOrControl+Alt+Shift+Home']),
   );
-  expect(keys).not.toContain('CommandOrControl+Alt+Left');
+  expect(keys).not.toContain('CommandOrControl+Shift+Left');
   await page.evaluate(() => window.kiteDesktop!.setHotkeysEnabled!(false));
   // Back to the top centre for the tests after this one, then closed.
   await page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('top-center'));

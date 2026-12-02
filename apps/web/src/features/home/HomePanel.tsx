@@ -18,6 +18,8 @@ export interface HomePanelProps {
   email: string;
   /** The session a paramountai:// link named: its Connect card shows first. */
   startSessionId?: string;
+  /** ADR-0160: calls use cloud transcription (decided on the server; default false). */
+  cloudStt?: boolean;
 }
 
 /**
@@ -27,6 +29,12 @@ export interface HomePanelProps {
  * @returns The panel.
  * Rendered by: app/home/page.tsx
  */
-export function HomePanel({ email, startSessionId }: HomePanelProps) {
-  return <Launcher email={email} {...(startSessionId ? { fromBrowserId: startSessionId } : {})} />;
+export function HomePanel({ email, startSessionId, cloudStt = false }: HomePanelProps) {
+  return (
+    <Launcher
+      email={email}
+      cloudStt={cloudStt}
+      {...(startSessionId ? { fromBrowserId: startSessionId } : {})}
+    />
+  );
 }
