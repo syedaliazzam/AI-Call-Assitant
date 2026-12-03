@@ -12,6 +12,7 @@ import {
   carryOverAsNice,
   checkedKeyTerms,
   habitsText,
+  kindForTitle,
   NO_HABITS,
   NO_MEMORY,
   openItemGoal,
@@ -380,6 +381,45 @@ describe('the plan', () => {
       doneWhen: 'You say this clearly: Harbour Lane goes first.',
     });
     expect(plan.fixed).toBe(3);
+  });
+
+  it('makes an "agree" goal that only they tell something to learn, and merges it with the playbook goal’s specific title', () => {
+    const plan = assemblePlan(
+      reply({
+        goals: [
+          planned({
+            fromId: 'budget',
+            title: 'Confirm March pilot budget',
+            kind: 'learn',
+            doneWhen: 'They give an amount they can spend on a pilot in March.',
+            source: 'playbook',
+          }),
+          planned({
+            title: 'March pilot budget window',
+            kind: 'agree',
+            doneWhen: 'They confirm whether pilot budget can be used in March.',
+            source: 'aim',
+            file: '',
+            quote: '',
+          }),
+          planned({
+            title: 'Paid pilot in March',
+            kind: 'agree',
+            doneWhen: 'They confirm they agree to a paid pilot in March.',
+            source: 'aim',
+            file: '',
+            quote: '',
+          }),
+        ],
+      }),
+      INPUT,
+    );
+    expect(kindForTitle('agree', 'Buying window', 'They confirm whether budget is free.')).toBe(
+      'learn',
+    );
+    expect(plan.goals.some((one) => one.title === 'March pilot budget window')).toBe(false);
+    expect(plan.goals.find((one) => one.title === 'Paid pilot in March')!.kind).toBe('agree');
+    expect(plan.merged).toBe(1);
   });
 
   it('never writes a currency or a unit the documents and the user did not give (no invented "£")', () => {

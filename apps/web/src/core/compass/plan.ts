@@ -288,18 +288,28 @@ const AGREE_TITLE = /^(agree|decide|settle|approve|sign off|book)\b/i;
 const TELL_TITLE =
   /^(state|explain|mention|present|propose|offer|reassure|tell|pitch|share|highlight)\b/i;
 
+/** A "done when" in which only they tell something ("They confirm whether…"): information to learn. */
+const THEY_TELL =
+  /^(they|the (customer|client|candidate|vendor|team|group))\s+(confirm|state|say|give|name|describe|explain|tell|share)\b/i;
+
+/** Words of something both sides settle. */
+const SETTLED = /\b(agree|approv|decid|book|accept|refus|sign|commit)/i;
+
 /**
  * The kind a new goal must have (ADR-0176): what its title says it is ("Agree the move weekend" is never a point to
- * make, "State the price" is never something to learn); otherwise the model's.
+ * make, "State the price" is never something to learn); something "to agree" that only they tell ("They confirm whether
+ * budget can be used this quarter") is information to learn. Otherwise the model's.
  *
- * @param kind  The model's kind.
- * @param title The title.
+ * @param kind     The model's kind.
+ * @param title    The title.
+ * @param doneWhen Its "done when" ('' when not known).
  * @returns The kind.
- * Called from: assemblePlan(), checkedEdit(); tests
+ * Called from: checkedNewGoal(); tests
  */
-export function kindForTitle(kind: CompassGoalKind, title: string): CompassGoalKind {
+export function kindForTitle(kind: CompassGoalKind, title: string, doneWhen = ''): CompassGoalKind {
   if (AGREE_TITLE.test(title)) return 'agree';
   if (kind === 'learn' && TELL_TITLE.test(title)) return 'say';
+  if (kind === 'agree' && THEY_TELL.test(doneWhen) && !SETTLED.test(doneWhen)) return 'learn';
   return kind;
 }
 
@@ -484,8 +494,8 @@ export function checkedNewGoal(
   const title = oneLine(item.title).slice(0, COMPASS_LIMITS.title).trim();
   if (title === '') return null;
   const asked = goalKindOf(item.kind);
-  const kind = kindForTitle(asked, title);
   let doneWhen = oneLine(item.doneWhen);
+  const kind = kindForTitle(asked, title, doneWhen);
   let fixed = kind !== asked;
   if (
     doneWhen.length < COMPASS_LIMITS.doneWhenMin ||
@@ -650,11 +660,12 @@ export function assemblePlan(reply: CompassPlanReply | null, input: PlanInput): 
       // A reply from before ADR-0176 has no sameAs.
       (one) => sameGoalId(item.sameAs ?? '', one.id) && one.kind === goal.kind,
     );
+    // Compared with the playbook's own titles and with the planner's specific ones ("Confirm this-quarter budget").
     const twin =
       named ??
       sameMeaningAs(
         goal,
-        template.goals.filter((one) => one.kind === goal.kind),
+        [...template.goals, ...playbook.values()].filter((one) => one.kind === goal.kind),
       );
     if (twin) {
       // The playbook goal wins; when the planner left it in general words, it takes these specific ones.
