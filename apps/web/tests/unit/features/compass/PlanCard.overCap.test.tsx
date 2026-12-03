@@ -73,7 +73,12 @@ const render = (draft: CompassDraft) => {
   return { onMoveToNice, onConfirm };
 };
 
-/** The buttons with a label. */
+/**
+ * The card's buttons with a label.
+ *
+ * @param label The button's text.
+ * @returns The buttons.
+ */
 const buttons = (label: string) =>
   [...host.querySelectorAll('button')].filter((button) => button.textContent === label);
 
