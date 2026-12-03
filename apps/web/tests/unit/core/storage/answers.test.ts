@@ -3,7 +3,8 @@
  * saveAnswer() stores an answer (and replaces one with the same id); listAnswers() returns one
  * session's answers oldest first; rateAnswer() sets and removes a rating; setAnswerNote()
  * trims and caps the note; both throw ANSWER_NOT_FOUND for an unknown id; deleting the session
- * deletes its answers. All text is invented.
+ * deletes its answers. ADR-0178: setEditedText() keeps the edit beside the generated text and removes it again.
+ * All text is invented.
  */
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import {
   reportAnswer,
   saveAnswer,
   setAnswerNote,
+  setEditedText,
 } from '@/core/storage/answers';
 import { createSession, deleteSession } from '@/core/storage/sessions';
 import type { StoredAnswer } from '@/core/storage/types';
@@ -109,6 +111,21 @@ describe('answers', () => {
     await saveAnswer(answer('a2', session.id, 2_000));
     await deleteSession(session.id);
     expect(await listAnswers(session.id)).toEqual([]);
+  });
+});
+
+describe('setEditedText (ADR-0178)', () => {
+  it('keeps the edit beside the generated text, removes it on restore, and throws for an unknown id', async () => {
+    await saveAnswer(answer('e1', 's1', 1_000));
+    await setEditedText('e1', 'My own words.');
+    let [row] = await listAnswers('s1');
+    expect(row?.editedText).toBe('My own words.');
+    expect(row?.text).toBe('Invented answer.');
+    await setEditedText('e1', null);
+    [row] = await listAnswers('s1');
+    expect(row && 'editedText' in row).toBe(false);
+    expect(row?.text).toBe('Invented answer.');
+    await expect(setEditedText('none', 'x')).rejects.toThrow('ANSWER_NOT_FOUND');
   });
 });
 

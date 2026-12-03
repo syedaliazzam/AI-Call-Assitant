@@ -198,6 +198,17 @@ const SessionSchema = z.object({
   compassDigest: z
     .object({ fingerprint: z.string(), text: z.string(), createdAt: z.number() })
     .optional(),
+  // ADR-0178: the answers saved for presenting; absent in older files and on sessions without any.
+  savedAnswers: z
+    .array(
+      z.object({
+        answerId: z.string().min(1),
+        name: z.string(),
+        text: z.string(),
+        savedAt: z.number(),
+      }),
+    )
+    .optional(),
 });
 const DocumentSchema = z.object({
   id: z.string().min(1),
@@ -262,6 +273,8 @@ const AnswerSchema = z.object({
     })
     .optional(),
   claims: z.array(z.string()).optional(),
+  // ADR-0178: the user's edited text; absent in older files and on answers never edited.
+  editedText: z.string().optional(),
 });
 const ChatSchema = z.object({
   id: z.string().min(1),

@@ -10,6 +10,8 @@
  *          the answer line; clicking one selects it (v1.0.4, ADR-0040). A screenshot answer shows a
  *          small thumbnail, from memory only (Day 5); Mac 1.8.1 / Windows 1.7.5: with its screen ("Screen 2") and
  *          "Wrong screen?" (ScreenshotSource.tsx).
+ *          ADR-0178: every finished card has Edit (AnswerEditor: Save adds it to Saved answers; Restore original);
+ *          an edited card shows its edited text with "Edited", and a saved one its name in Saved answers.
  * Used by: src/features/live/LiveAnswers.tsx
  * Depends on: src/core/answer/format.ts, src/features/answers (AnswerBody, AnswerTags),
  *             src/features/live/useLiveAnswers.ts (AnswerEntry), src/ui (Button, icons)
@@ -29,9 +31,10 @@ import { answerText, cardQuestion, splitAnswer } from '@/core/answer/format';
 import { stoppedEmpty } from '@/core/answer/history';
 import { sentenceCase, type DisplayTerm } from '@/core/transcript/display';
 import { AnswerBody } from '@/features/answers/AnswerBody';
+import { AnswerEditor } from '@/features/answers/AnswerEditor';
 import { AnswerTags } from '@/features/answers/AnswerTags';
 import { Button } from '@/ui/Button';
-import { CopyIcon, FlagIcon, ThumbDownIcon, ThumbUpIcon } from '@/ui/icons';
+import { CopyIcon, FlagIcon, PenIcon, ThumbDownIcon, ThumbUpIcon } from '@/ui/icons';
 import { ScreenshotSource } from './ScreenshotSource';
 import type { AnswerEntry } from './useLiveAnswers';
 
@@ -74,6 +77,15 @@ export interface AnswerPanelProps {
   capturing?: boolean;
   /** Selects an answer (clicking a collapsed card). */
   onShow?: (id: string) => void;
+  /**
+   * ADR-0178: the editor's Save (text) and Restore original (null). Absent: no Edit button.
+   *
+   * @param id   The answer's id.
+   * @param text The text to save, or null to restore the generated text.
+   */
+  onEdit?: (id: string, text: string | null) => void;
+  /** ADR-0178: answer id → its name in Saved answers ("Slide 2"), for the cards' "Saved" mark. */
+  savedNames?: ReadonlyMap<string, string>;
 }
 
 /** Status line under a failed, cancelled or streaming answer. */
@@ -124,8 +136,17 @@ function AnswerCard(props: AnswerCardProps) {
   const [copied, setCopied] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reportNote, setReportNote] = useState('');
+  // ADR-0178: the editor is open (only on a finished card; a re-answer starts streaming, which closes it).
+  const [editing, setEditing] = useState(false);
+  // A re-answer on this card closes the editor (set while rendering, as React advises for state from props).
+  if (editing && entry.status === 'streaming') setEditing(false);
   const card = useRef<HTMLElement>(null);
   const copy = props.copy ?? ((text: string) => navigator.clipboard.writeText(text));
+  // ADR-0178: the user's edited text, when there is one, is what the card shows and copies.
+  const shown = entry.editedText ?? entry.text;
+  const edited = entry.editedText !== undefined;
+  const savedName = props.savedNames?.get(entry.id);
+  const canEdit = Boolean(props.onEdit) && entry.status !== 'streaming' && shown.trim() !== '';
 
   // The selected answer comes into view (←/→, or chosen in the overlay); never steals focus.
   useEffect(() => {
@@ -133,8 +154,7 @@ function AnswerCard(props: AnswerCardProps) {
   }, [props.selected]);
 
   // A private answer is read as written; for the call, Copy leaves out the private note.
-  const copyText =
-    entry.meta?.target === 'kite' ? entry.text : answerText(entry.text, entry.format);
+  const copyText = entry.meta?.target === 'kite' ? shown : answerText(shown, entry.format);
   const fallback = entry.mode === 'screenshot' ? 'What is on screen' : 'The latest from Them';
   const rawQuestion = entry.question ? sentenceCase(entry.question, props.terms) : '';
   // Claude's cleaned question once it arrives; the raw words stay on hover (ADR-0037).
@@ -149,7 +169,7 @@ function AnswerCard(props: AnswerCardProps) {
 
   if (!props.selected) {
     // Collapsed (v1.0.4): the question and the answer line; a click selects it, which expands it.
-    const line = splitAnswer(entry.text).headline;
+    const line = splitAnswer(shown).headline;
     return (
       <article ref={card} aria-label="Answer" className="shrink-0">
         <button
@@ -214,20 +234,40 @@ function AnswerCard(props: AnswerCardProps) {
           />
         )}
         {/* No placeholder answer line when Claude was unavailable, the answer has a problem box,
-            or it was stopped before any words arrived: the message says it all. */}
-        <AnswerBody
-          text={entry.text}
-          finished={entry.status !== 'streaming'}
-          size="panel"
-          answerLabel
-          headlineLabel="Answer line"
-          claims={entry.claims ?? []}
-          cutOff={entry.cutOff === true}
-          {...(entry.format ? { format: entry.format } : {})}
-          hideEmptyHeadline={Boolean(entry.unavailable || entry.problem || stoppedEmpty(entry))}
-          {...(entry.meta?.target ? { target: entry.meta.target } : {})}
-          {...(props.copy ? { copy: props.copy } : {})}
-        />
+            or it was stopped before any words arrived: the message says it all. ADR-0178: the editor
+            takes the answer's place while it is open. */}
+        {editing && canEdit && props.onEdit ? (
+          <AnswerEditor
+            text={shown}
+            edited={edited}
+            areaClass="w-full resize-y rounded-control border border-ui-border bg-ui-input px-3 py-2 text-[15px] leading-relaxed text-ui-text focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)]"
+            primaryClass="inline-flex h-8 items-center rounded-control bg-ui-primary px-3 text-[13px] font-medium text-ui-on-primary hover:bg-ui-primary-hover disabled:opacity-50 focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] pointer-coarse:min-h-11"
+            buttonClass="inline-flex h-8 items-center rounded-control bg-ui-subtle px-3 text-[13px] font-medium text-ui-text hover:bg-ui-control-strong focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] pointer-coarse:min-h-11"
+            onSave={(text) => {
+              props.onEdit?.(entry.id, text);
+              setEditing(false);
+            }}
+            onRestore={() => {
+              props.onEdit?.(entry.id, null);
+              setEditing(false);
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
+          <AnswerBody
+            text={shown}
+            finished={entry.status !== 'streaming'}
+            size="panel"
+            answerLabel
+            headlineLabel="Answer line"
+            claims={entry.claims ?? []}
+            cutOff={entry.cutOff === true}
+            {...(entry.format ? { format: entry.format } : {})}
+            hideEmptyHeadline={Boolean(entry.unavailable || entry.problem || stoppedEmpty(entry))}
+            {...(entry.meta?.target ? { target: entry.meta.target } : {})}
+            {...(props.copy ? { copy: props.copy } : {})}
+          />
+        )}
         {stoppedEmpty(entry) && (
           // Fail safe (v1.0.0): a stopped answer must never look like one still on its way.
           <p className="text-[15px] text-ui-muted">
@@ -279,6 +319,17 @@ function AnswerCard(props: AnswerCardProps) {
             · {(entry.timeline.toFirstWord / 1000).toFixed(1)} s
           </span>
         )}
+        {/* ADR-0178: the card shows the user's edited text; and its name once it is in Saved answers. */}
+        {edited && (
+          <span>
+            <span aria-hidden="true">· </span>Edited
+          </span>
+        )}
+        {savedName && (
+          <span>
+            <span aria-hidden="true">· </span>Saved as {savedName}
+          </span>
+        )}
         {entry.status !== 'done' && !entry.unavailable && !entry.problem && (
           <span role={entry.status === 'error' ? 'alert' : 'status'}>
             · {entry.status === 'error' && entry.error ? entry.error : STATUS_TEXT[entry.status]}
@@ -317,7 +368,21 @@ function AnswerCard(props: AnswerCardProps) {
             >
               <ThumbDownIcon />
             </button>
-            {entry.text && (
+            {canEdit && (
+              <button
+                type="button"
+                className={`${FOOTER_BUTTON} ${editing ? 'text-ui-link' : ''}`}
+                aria-label="Edit the answer"
+                aria-pressed={editing}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setEditing((open) => !open);
+                }}
+              >
+                <PenIcon />
+              </button>
+            )}
+            {shown && (
               <button
                 type="button"
                 className={FOOTER_BUTTON}
@@ -452,6 +517,8 @@ export function AnswerPanel(props: AnswerPanelProps) {
                 {...(props.onWrongScreen ? { onWrongScreen: props.onWrongScreen } : {})}
                 {...(props.capturing ? { capturing: props.capturing } : {})}
                 {...(props.onShow ? { onShow: props.onShow } : {})}
+                {...(props.onEdit ? { onEdit: props.onEdit } : {})}
+                {...(props.savedNames ? { savedNames: props.savedNames } : {})}
               />
             ))
         )}

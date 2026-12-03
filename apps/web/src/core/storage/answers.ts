@@ -1,6 +1,6 @@
 /**
  * File: apps/web/src/core/storage/answers.ts
- * Purpose: Save, list, rate and annotate a session's answers on this device.
+ * Purpose: Save, list, rate, annotate and (ADR-0178) edit a session's answers on this device.
  * Used by: src/features/live/LivePage.tsx (saves each finished answer; rating and note from the
  *          answer panel); the session review page and the learning loop (Day 5)
  * Depends on: src/core/storage/db.ts, src/core/storage/types.ts
@@ -12,6 +12,7 @@
  * logged.
  */
 import { getDb } from './db';
+import { MAX_SAVED_TEXT } from './savedAnswers';
 import type { AnswerRating, StoredAnswer } from './types';
 
 /** Longest note kept, in characters (a note is a sentence or two). */
@@ -82,6 +83,26 @@ export async function setAnswerNote(id: string, note: string): Promise<void> {
   const clean = note.trim().slice(0, MAX_NOTE_CHARS);
   const changed = await getDb().answers.update(id, { note: clean });
   if (changed === 0 && !(await getDb().answers.get(id))) throw new Error('ANSWER_NOT_FOUND');
+}
+
+/**
+ * ADR-0178: sets or removes the user's edited text of an answer (the card's Edit → Save, "Restore original"). The
+ * generated text (`text`) is never changed.
+ *
+ * @param id   The answer's id.
+ * @param text The edited text (cut to MAX_SAVED_TEXT), or null to remove the edit.
+ * @throws Error('ANSWER_NOT_FOUND') when no answer has this id.
+ * Called from: useLiveAnswers.ts (edit); tests
+ */
+export async function setEditedText(id: string, text: string | null): Promise<void> {
+  const changed = await getDb()
+    .answers.where('id')
+    .equals(id)
+    .modify((row: StoredAnswer) => {
+      if (text === null) delete row.editedText;
+      else row.editedText = text.slice(0, MAX_SAVED_TEXT);
+    });
+  if (changed === 0) throw new Error('ANSWER_NOT_FOUND');
 }
 
 /**

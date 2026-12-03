@@ -3,7 +3,8 @@
  * channel per session (kite-live-<id>); a state published by the live page reaches the compact
  * view; a command sent by the compact view reaches the live page; malformed states and commands
  * are dropped (an empty or over-long chat question, an unknown type); close() stops delivery.
- * Desktop 1.5.0 (ADR-0068): the recording commands in their shapes.
+ * Desktop 1.5.0 (ADR-0068): the recording commands in their shapes. ADR-0178: the edit, present and saved-answer
+ * commands in their shapes.
  * All text is invented.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -244,6 +245,37 @@ describe('the channel in v1.1.0 (ADR-0041)', () => {
       { type: 'language' },
       { type: 'auto-answer', on: 'yes' },
       { type: 'mic', deviceId: 3 },
+    ]) {
+      expect(isCommand(command), JSON.stringify(command)).toBe(false);
+    }
+  });
+});
+
+describe('the edit and Saved answers commands (ADR-0178)', () => {
+  it('accepts them in their shapes, and refuses others', () => {
+    for (const command of [
+      { type: 'edit-answer', id: 'a1', text: 'My edited answer.' },
+      { type: 'edit-answer', id: 'a1', text: null },
+      { type: 'present', on: true },
+      { type: 'present', on: false },
+      { type: 'saved-answer', action: 'rename', answerId: 'a1', name: 'Pricing' },
+      { type: 'saved-answer', action: 'earlier', answerId: 'a1' },
+      { type: 'saved-answer', action: 'later', answerId: 'a1' },
+      { type: 'saved-answer', action: 'delete', answerId: 'a1' },
+    ]) {
+      expect(isCommand(command), JSON.stringify(command)).toBe(true);
+    }
+    for (const command of [
+      { type: 'edit-answer', id: 'a1' },
+      { type: 'edit-answer', id: 'a1', text: '   ' },
+      { type: 'edit-answer', id: 'a1', text: 'x'.repeat(8_001) },
+      { type: 'edit-answer', id: 5, text: 'Text.' },
+      { type: 'present' },
+      { type: 'present', on: 'yes' },
+      { type: 'saved-answer', action: 'rename', answerId: 'a1' },
+      { type: 'saved-answer', action: 'rename', answerId: 'a1', name: '  ' },
+      { type: 'saved-answer', action: 'shuffle', answerId: 'a1' },
+      { type: 'saved-answer', action: 'delete' },
     ]) {
       expect(isCommand(command), JSON.stringify(command)).toBe(false);
     }

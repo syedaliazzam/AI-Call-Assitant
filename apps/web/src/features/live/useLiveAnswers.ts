@@ -20,6 +20,7 @@
  *          Mac 1.8.1 / Windows 1.7.5: a screenshot card keeps a small preview and, from those desktop apps, which
  *          screen it came from (in memory only); "Wrong screen?" (retakeScreen()) takes the next screen and asks
  *          again on the same card.
+ *          ADR-0178: edit() keeps the user's edited text beside the generated one (Restore original removes it).
  * Used by: src/features/live/LiveAnswers.tsx
  * Depends on: src/core/answer (context.ts, answerClient.ts, history.ts, warm.ts, keepWarm.ts,
  *             unavailable.ts),
@@ -90,7 +91,13 @@ import { heardOnlyUser } from '@/core/transcript/practice';
 import { type PickedQuestion } from '@/core/transcript/questionKind';
 import { isOnline } from '@/core/net/online';
 import { makePreview, prepareScreenshot } from '@/core/screenshot/prepare';
-import { rateAnswer, reportAnswer, saveAnswer, setAnswerNote } from '@/core/storage/answers';
+import {
+  rateAnswer,
+  reportAnswer,
+  saveAnswer,
+  setAnswerNote,
+  setEditedText,
+} from '@/core/storage/answers';
 import type { AnswerRating, Session, StoredAnswer, StoredDocument } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform, isMacComputer } from '@/platform';
@@ -108,6 +115,11 @@ export interface AnswerStore {
   report: (id: string, note: string) => Promise<void>;
   /** Sets an answer's note. */
   note: (id: string, note: string) => Promise<void>;
+  /**
+   * ADR-0178: sets (or, with null, removes) an answer's edited text. Optional, so test stores without it still fit;
+   * without it the edit stays in memory only.
+   */
+  edit?: (id: string, text: string | null) => Promise<void>;
 }
 
 /** The real store (IndexedDB through core/storage). */
@@ -116,6 +128,7 @@ const DEFAULT_STORE: AnswerStore = {
   rate: rateAnswer,
   report: reportAnswer,
   note: setAnswerNote,
+  edit: setEditedText,
 };
 
 /** What to say when the latest words look like noise (v1.1.0, ADR-0043). */
@@ -310,6 +323,12 @@ export interface AnswerEntry {
    * says so in a small line. In memory only.
    */
   audioLost?: boolean;
+  /**
+   * ADR-0178: the user's edited text (Edit → Save on the card), shown in place of `text`, which stays the generated
+   * answer (the next answers are built from it, as before). Saved with the answer. Absent when never edited; a
+   * re-answer on the card makes a new entry without it.
+   */
+  editedText?: string;
 }
 
 /**
@@ -349,6 +368,7 @@ function toStored(
     ...(entry.cutOff ? { cutOff: true as const } : {}),
     ...(entry.sourceLineId ? { sourceLineId: entry.sourceLineId } : {}),
     ...(entry.rerunOf ? { rerunOf: entry.rerunOf } : {}),
+    ...(entry.editedText !== undefined ? { editedText: entry.editedText } : {}),
   };
 }
 
@@ -588,6 +608,11 @@ export interface LiveAnswers {
   saveNote: (id: string, note: string) => void;
   /** Reports an answer, with what was wrong (ADR-0029; stays on this device). */
   report: (id: string, note: string) => void;
+  /**
+   * ADR-0178: sets an answer's edited text (shown on its card with "Edited"), or with null brings back the
+   * generated text. Saved at once; never changes what later answers are built from.
+   */
+  edit: (id: string, text: string | null) => void;
   /** True when a rating or note could not be saved on this device. */
   saveFailed: boolean;
   /**
@@ -2274,6 +2299,18 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     [update],
   );
 
+  // ADR-0178: the card's Edit → Save and "Restore original". The field is removed (not set to undefined) on restore.
+  const edit = useCallback((id: string, text: string | null) => {
+    setEntries((current) =>
+      current.map((entry) => {
+        if (entry.id !== id) return entry;
+        const { editedText: _previous, ...rest } = entry;
+        return text === null ? rest : { ...rest, editedText: text };
+      }),
+    );
+    storeRef.current.edit?.(id, text).catch(() => setSaveFailed(true));
+  }, []);
+
   // One entry per question (v1.0.4, ADR-0040); the state keeps every answer, this is what shows.
   // Every entry here is of this call, so none carries a call to tell apart.
   // Batch C (P1-1): a held speculative answer is in no list until its hold ends.
@@ -2874,6 +2911,7 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
     rate,
     saveNote,
     report,
+    edit,
     saveFailed,
     screenshot,
     capturing,
