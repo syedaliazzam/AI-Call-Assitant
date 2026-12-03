@@ -39,7 +39,7 @@ import {
   withTemplate,
 } from '@/features/compass/setup/draft';
 import { editedSetup } from '@/features/compass/setup/LivePlanEditor';
-import { sourceLabel } from '@/features/compass/setup/PlanCard';
+import { sourceLabel } from '@/features/compass/setup/GoalsEditor';
 import { stagesOf, stagesText } from '@/features/compass/templates/TemplateEditor';
 import { goal, setup } from '../../core/compass/helpers';
 

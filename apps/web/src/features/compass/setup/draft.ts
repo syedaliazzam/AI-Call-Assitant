@@ -16,6 +16,7 @@ import {
   cleanGoals,
   COMPASS_LIMITS,
   defaultCompletedBy,
+  defaultDoneWhen,
   normaliseSetup,
   planStateOf,
   type CompassGoal,
@@ -405,7 +406,11 @@ export function editGoal(
     if (goal.id !== id) return goal;
     const next: CompassGoal = { ...goal, ...changes };
     if (changes.kind && changes.kind !== goal.kind) {
-      next.completedBy = changes.completedBy ?? defaultCompletedBy(changes.kind);
+      // ADR-0176: the side always follows the kind, and a "done when" that was the old kind's plain one follows too.
+      next.completedBy = defaultCompletedBy(changes.kind);
+      if (goal.doneWhen === '' || goal.doneWhen === defaultDoneWhen(goal.kind, goal.title)) {
+        next.doneWhen = defaultDoneWhen(changes.kind, next.title);
+      }
       if (changes.kind === 'say') delete next.questions;
     }
     if (next.nice === false) delete next.nice;

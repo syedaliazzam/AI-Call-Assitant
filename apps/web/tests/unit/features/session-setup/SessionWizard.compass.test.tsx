@@ -208,19 +208,25 @@ describe('the Call plan step', () => {
     const toggle = document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
     await act(async () => toggle.click());
     await until(() => expect(document.body.textContent).toContain('Looks good'));
-    await press('Edit');
+    // ADR-0176: one screen: everything is edited on the card itself.
     const label = (name: string) =>
       document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
     await act(async () => label('Delete Why this role').click());
     await act(async () => label('Move Next steps up').click());
-    const title = document.querySelector<HTMLInputElement>('input[aria-label="Goal 1"]')!;
+    await act(async () => label('Edit Title of My most relevant project').click());
+    const title = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Title of My most relevant project"]',
+    )!;
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {
       set.call(title, 'My payments project');
       title.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await press('Back to the plan');
+    await act(async () => {
+      title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     expect(document.body.textContent).toContain('My payments project');
+    expect(document.querySelector('[aria-label="Plan state: Edited"]')).not.toBeNull();
     // The changed line is the user's own now.
     expect([...document.querySelectorAll('[data-source]')].map((one) => one.textContent)).toContain(
       'You',

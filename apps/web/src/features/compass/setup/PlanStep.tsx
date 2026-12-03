@@ -2,12 +2,14 @@
  * File: apps/web/src/features/compass/setup/PlanStep.tsx
  * Purpose: The optional "Call plan" step of the Create / Edit session wizard (ADR-0170): Compass on or off, the kind of
  *          meeting, one optional line, and the plan card made by itself from the playbook, the session's documents and
- *          details and earlier calls. "Edit" changes the plan, "Looks good" confirms it; more documents are optional.
+ *          details and earlier calls. ADR-0176: the card is the editor (everything edited in place, "Fix it for me"),
+ *          "Looks good" locks the plan, and nothing replaces an edited or locked plan without "Replace my plan?".
+ *          More documents are optional.
  * Used by: src/features/session-setup/SessionWizard.tsx (only for accounts that may use Compass)
  * Depends on: src/core/compass/planSession.ts (makePlan), src/core/documents/extract.ts,
  *             src/core/storage/compassPrefs.ts, src/features/compass/templates/useCompassTemplates.ts, ./draft.ts,
- *             ./PlanCard.tsx, ./PlanEditor.tsx, src/ui (Button, Input, Select, Toggle)
- * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
+ *             ./PlanCard.tsx, src/ui (Button, Input, Select, Toggle)
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0176
  *
  * Compass documents are kept apart from the session's documents and never reach the answers. Text is never logged.
  */
@@ -36,7 +38,6 @@ import { useCompassTemplates } from '../templates/useCompassTemplates';
 import {
   draftPlanState,
   editedDraft,
-  editGoal,
   lockedDraft,
   needsReplaceConfirm,
   plannedMinutesOf,
@@ -47,7 +48,6 @@ import {
   type CompassDraft,
 } from './draft';
 import { PlanCard } from './PlanCard';
-import { PlanEditor } from './PlanEditor';
 
 /** The line under the switch. */
 export const COMPASS_NOTE =
@@ -113,7 +113,6 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
   const { templates, ready } = useCompassTemplates();
   const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [editor, setEditor] = useState(false);
   const [reading, setReading] = useState(0);
   const [problems, setProblems] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -275,24 +274,13 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
             <p role="status" className="text-[14px] text-ui-muted">
               Making your plan…
             </p>
-          ) : editor ? (
-            <>
-              <PlanEditor value={draft} onChange={(value) => onChange(editedDraft(draft, value))} />
-              <div>
-                <Button variant="secondary" onClick={() => setEditor(false)}>
-                  Back to the plan
-                </Button>
-              </div>
-            </>
           ) : (
             draft.plan && (
+              // ADR-0176: one screen: the card is the editor.
               <PlanCard
                 draft={draft}
-                onEdit={() => setEditor(true)}
-                onConfirm={() => onChange(lockedDraft(draft))}
-                onMoveToNice={(id) =>
-                  onChange(editedDraft(draft, { goals: editGoal(draft.goals, id, { nice: true }) }))
-                }
+                onEdit={(changes) => onChange(editedDraft(latest.current.draft, changes))}
+                onConfirm={() => onChange(lockedDraft(latest.current.draft))}
               />
             )
           )}
