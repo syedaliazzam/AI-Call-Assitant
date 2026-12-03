@@ -90,8 +90,12 @@ export interface CompassProvider {
 
 /** Output limits, tokens. */
 export const COMPASS_MAX_TOKENS = {
-  /** A live run (a full reply is about 800). */
-  live: 2_000,
+  /**
+   * A live run. ADR-0175: 300 (was 2,000): the developer's practice test had replies of up to 640 tokens taking up to
+   * 10 s; the contract now asks for changes only, short notes, two alternatives and a short summary, so a reply
+   * usually needs 100 to 250. A reply cut here keeps every part that arrived whole (core/compass/loop.ts).
+   */
+  live: 300,
   /** A plan. */
   plan: 4_500,
   /** A digest (1,500 tokens, with room for the JSON around it). */

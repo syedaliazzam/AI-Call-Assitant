@@ -20,7 +20,7 @@ import {
   quoteIn,
   type PlanInput,
 } from '@/core/compass/plan';
-import { planForCall } from '@/core/compass/planSession';
+import { hasOwnPlan, planForCall } from '@/core/compass/planSession';
 import { callSignals, removedGoal, signalsRequest } from '@/core/compass/signals';
 import { emptyCompassState } from '@/core/compass/state';
 import { getCompassHabits, noteCompassHabits } from '@/core/storage/compassHabits';
@@ -389,6 +389,43 @@ describe('the plan a call starts with', () => {
     personal: () => Promise.resolve([]),
     now: () => 5,
   };
+
+  it('is the user’s saved plan as it is, confirmed or not, with no request; earlier open items only as "Nice to have" (ADR-0175)', async () => {
+    const request = vi.fn();
+    const ten = Array.from({ length: 10 }, (_, index) =>
+      goal(`g${index}`, `Goal ${index}`, { priority: index }),
+    );
+    for (const confirmed of [true, false]) {
+      const plan = await planForCall(
+        session(
+          setup(ten, {
+            plan: {
+              talkingPoints: [],
+              keyTerms: [],
+              confirmed,
+              edits: { added: 0, removed: [], changed: [] },
+              draftedAt: 3,
+            },
+          }),
+        ),
+        { ...deps, request },
+      );
+      expect(plan.drafting).toBeUndefined();
+      // The user's ten stay active, in their order; the open item comes after them, as "Nice to have".
+      expect(plan.setup.goals.filter((one) => !one.nice).map((one) => one.id)).toEqual(
+        ten.map((one) => one.id),
+      );
+      expect(plan.setup.goals.filter((one) => one.nice).map((one) => one.title)).toEqual([
+        'Legal check',
+      ]);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('is drafted only when the session has no plan at all', async () => {
+    expect(hasOwnPlan(setup([], {}))).toBe(false);
+    expect(hasOwnPlan(setup([goal('budget', 'Budget')], {}))).toBe(true);
+  });
 
   it('is the confirmed one, with the open items of earlier calls, and no request', async () => {
     const request = vi.fn();

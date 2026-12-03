@@ -8,12 +8,17 @@
  * Used by: src/features/live/useCompass.ts
  * Depends on: ./{lines,trigger,calm,validate,state,ask,stages,similar,panel,brief,snapshot,signals,client}.ts,
  *             src/core/transcript/transcript.ts
- * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md, ADR-0171
+ * Architecture: docs/decisions/ADR-0165-compass-live-loop-and-checks.md, ADR-0171, ADR-0175
  *
- * The call log gets triggers, times, token counts and outcomes, never text.
+ * ADR-0175: every run stays small and a failure never makes the next one bigger: the newest few lines only, older
+ * ones folded into the summary, a failed run's lines folded too; a run is given up after RUN_LIMIT_MS and the next one
+ * is smaller.
+ *
+ * The call log gets triggers, times, token counts, tokens per second and outcomes, never text.
  */
 import {
   activeGoals,
+  CHARS_PER_TOKEN,
   type CompassAskNextReply,
   type CompassAskOption,
   type CompassBrief,
@@ -31,12 +36,17 @@ import { stateBrief } from './brief';
 import { calmState, isUserSpeaking, type CalmState } from './calm';
 import type { streamCompassLive } from './client';
 import {
+  foldLines,
   isPractice,
   lastTurns,
+  LIVE_SEND_LINES,
   newLines,
+  RECENT_SEND_LINES,
   recheckWindow,
   SETTLE_ON_DEVICE_MS,
   settledLines,
+  SMALL_SEND_LINES,
+  summaryWithFold,
   wireLine,
   type AssistantAnswer,
   type SettledLine,
@@ -111,6 +121,9 @@ export const PLAN_NOTICE_MS = 2 * 60_000;
 
 /** Wrap-up cues do not count in the first minutes ("thanks for your time today" opens calls too). */
 const CUES_FROM_MINUTE = 3;
+
+/** ADR-0175: a run that took longer than this (or failed) makes the next one smaller, ms. */
+export const SHRINK_AFTER_MS = 5_000;
 
 /** What the loop needs. */
 export interface CompassLoopDeps {
@@ -264,6 +277,15 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
   let mustShow = true;
   let wasSpeaking = false;
   const counts: SignalCounts = new Map();
+  /** ADR-0175: lines not sent one by one (older new lines, a failed run's lines), as a short note for the summary. */
+  let fold = '';
+  /** ADR-0175: the last run was slow or failed: the next one sends fewer lines. */
+  let shrink = false;
+  /**
+   * ADR-0175: the question on screen (its shownAt) already looked at once it had been shown long enough to move on
+   * from. Before, that look only happened while some lines were unsent, which a failed run no longer leaves.
+   */
+  let dueLooked = -1;
 
   const minutesUsed = () => Math.max(0, Math.floor((now() - deps.startedAt) / 60_000));
   const goals = (): CompassGoal[] => callGoals(setup.goals, state);
@@ -528,17 +550,25 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     const startedAt = now();
     trigger = started(trigger, { now: startedAt, endedTurn: endedTurn(lines) });
     lookCalm();
-    const fresh = newLines(lines, sent).lines;
-    const recent = lastTurns(lines, fresh);
+    // ADR-0175: the newest few new lines only; older ones go into the summary's note and are never sent whole.
+    const small = shrink;
+    const picked = newLines(lines, sent, small ? SMALL_SEND_LINES : LIVE_SEND_LINES);
+    const fresh = picked.lines;
+    const recent = lastTurns(lines, fresh, small ? 2 : RECENT_SEND_LINES);
+    // The last turns go whole (for continuity); only the older lines before them become the note.
+    const folded = picked.older.filter((line) => !recent.some((one) => one.id === line.id));
+    fold = foldLines(fold, folded);
+    for (const line of picked.older) sent.set(line.id, line.text);
     const recheck = name.startsWith('checkpoint') ? recheckWindow(lines, startedAt) : null;
     const holdAtStart = holdAsk();
     const askAtStart = state.askNext;
+    const sentState = stateBrief(state);
     const body: CompassLiveRequest = {
       callId: deps.callId,
       run: trigger.runs,
       trigger: name,
       brief: sessionBrief,
-      state: stateBrief(state),
+      state: { ...sentState, summary: summaryWithFold(sentState.summary, fold) },
       recent: recent.map(wireLine),
       lines: fresh.map(wireLine),
       ...(recheck ? { recheck: recheck.map(wireLine) } : {}),
@@ -552,7 +582,12 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     const known = sentLines(body.recent, body.lines, body.recheck ?? []);
     const controller = new AbortController();
     abort = controller;
-    const limit = setTimeout(() => controller.abort(), RUN_LIMIT_MS);
+    // ADR-0175: a run that passes RUN_LIMIT_MS is given up; what it applied stays, and the next one is smaller.
+    let timedOut = false;
+    const limit = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, RUN_LIMIT_MS);
     deps.onChange();
 
     let firstAt: number | null = null;
@@ -670,6 +705,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     apply(text);
     const { rest, whole } = readLiveReply(text, goals(), known);
     const usable = end.ok && whole;
+    const newSummary = usable && typeof rest.summary === 'string' && rest.summary.trim() !== '';
     if (usable && on) {
       state = {
         ...state,
@@ -680,17 +716,27 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
           ? { pointsNotMade: checkPoints(rest.pointsNotMade, setup.goals, state) }
           : {}),
         warning: checkWarning(rest.warning),
-        ...(typeof rest.summary === 'string' && rest.summary.trim() !== ''
-          ? { summary: rest.summary.trim().slice(0, 1_400) }
-          : {}),
+        ...(newSummary ? { summary: (rest.summary as string).trim().slice(0, 1_400) } : {}),
       };
-      for (const line of fresh) sent.set(line.id, line.text);
     }
+    // ADR-0175: the run's lines count as read either way. Before, a failed run's lines were sent again with the next
+    // run's, so each failure made the next run bigger (1, 10, 14, 27, 29 lines in the developer's test, all timing
+    // out). A run without a usable reply keeps only a short note of them, for the summary.
+    for (const line of fresh) sent.set(line.id, line.text);
+    if (!usable) fold = foldLines(fold, fresh);
+    else if (newSummary) fold = '';
+    const ms = now() - startedAt;
+    shrink = !end.ok || timedOut || ms >= SHRINK_AFTER_MS;
     if (!end.ok && (end.code === 'disabled' || end.code === 'limit')) disabled = true;
-    // Parts that passed their checks stay, also when the reply broke off.
-    trigger = ended(trigger, usable || disabled, now());
+    // Parts that passed their checks stay, also when the reply broke off. ADR-0175: a reply that arrived but broke off
+    // (cut at its output limit) is no failure of the provider: it does not count towards a pause.
+    trigger = ended(trigger, end.ok || disabled, now());
     if (usable || changed > 0) save();
     const assistant = body.lines.filter((line) => line.id.startsWith('a:')).length;
+    // ADR-0175: output tokens per second while the reply streamed (from its first piece to its end). A run that did not
+    // finish has no usage: its tokens are estimated from the characters received.
+    const output = end.ok ? end.usage.output_tokens : Math.round(text.length / CHARS_PER_TOKEN);
+    const streamMs = firstAt === null ? 0 : now() - firstAt;
     deps.note({
       trigger: name,
       run: body.run,
@@ -698,15 +744,20 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       // How many of them were the other side's, and how many the assistant's answers standing in for it (practice).
       them: body.lines.filter((line) => line.speaker === 'them').length - assistant,
       assistant,
-      ms: now() - startedAt,
+      // ADR-0175: the lines of the last turns sent again, the older new lines folded, and whether the run was small.
+      recent: body.recent.length,
+      folded: folded.length,
+      small,
+      ms,
       firstMs: firstAt === null ? null : firstAt - startedAt,
+      tps: streamMs > 0 && output > 0 ? Math.round((output * 10_000) / streamMs) / 10 : null,
       ...(end.ok
         ? {
             input: end.usage.input_tokens,
             cached: end.usage.cache_read_input_tokens,
-            output: end.usage.output_tokens,
+            output,
           }
-        : { code: end.code }),
+        : { code: timedOut ? 'too_slow' : end.code, estOutput: output }),
       outcome: !end.ok
         ? 'failed'
         : !whole
@@ -772,7 +823,12 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       answersSeen = answers;
       dirty = true;
     }
-    const busy = dirty || trigger.action !== null || trigger.followUp;
+    const due =
+      state.askNext !== null &&
+      now() - state.askNext.shownAt >= ASK_MIN_SHOWN_MS &&
+      dueLooked !== state.askNext.shownAt;
+    if (due) dueLooked = state.askNext!.shownAt;
+    const busy = dirty || due || trigger.action !== null || trigger.followUp;
     const lines = busy || setup.plannedMinutes ? settled() : null;
     if (lines && on && !disabled) follow(lines);
     ensureAsk();

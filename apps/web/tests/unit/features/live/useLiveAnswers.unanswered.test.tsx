@@ -3,7 +3,8 @@
  * other person's question as answered. A press after an answer that failed (an error), came back with no answer
  * text (after its silent retry), or was labelled "nothing to answer" asks the same question again; a press after a
  * real answer re-shows that card (ADR-0147, no double answers: unchanged). ADR-0173: on one's own with the assistant,
- * the second try of a question that came back empty says a reply is waited for, and a second "none" hides no text. The hook runs for real in happy-dom with a
+ * the second try of a question that came back empty says a reply is waited for, and a second "none" hides no text.
+ * ADR-0175: the first try says it too, and a few stray words on the other side's channel do not end "on one's own". The hook runs for real in happy-dom with a
  * real transcript; the answer requests go to a fake runner the test answers by hand. All content is invented.
  *
  * @vitest-environment happy-dom
@@ -236,11 +237,12 @@ describe('useLiveAnswers: only a shown answer marks the question answered (ADR-0
     expect(runs).toHaveLength(3);
   });
 
-  it('on one’s own, an empty reply is asked again with "a reply is waited for", and its text is shown whatever its label', async () => {
+  it('on one’s own, the first try already says a reply is waited for; an empty one is asked again the same way, and its text is shown whatever its label', async () => {
     await act(async () => api.chat('Our platform cuts the reporting time by half.'));
     await settle();
     expect(requests).toHaveLength(1);
-    expect(requests[0]).not.toHaveProperty('mustReply');
+    // ADR-0175: on the first try too.
+    expect(requests[0]).toMatchObject({ mode: 'chat', mustReply: true });
     // A role-play: the user's line asks nothing, so the model writes its two hidden lines alone.
     const none = (handlers: RunHandlers) => {
       handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
@@ -259,10 +261,18 @@ describe('useLiveAnswers: only a shown answer marks the question answered (ADR-0
     ]);
   });
 
-  it('in a call with another person the second try is as it was', async () => {
+  it('a stray word on the other side’s channel does not end "on one’s own" (ADR-0175)', async () => {
+    them('you', 5);
+    await act(async () => api.chat('Hello, I am calling about the analyst role.'));
+    await settle();
+    expect(requests[0]).toMatchObject({ mode: 'chat', mustReply: true });
+  });
+
+  it('in a call with another person the first and second tries are as they were', async () => {
     them('We are ready when you are.', 5);
     await act(async () => api.chat('Let me pull up my notes.'));
     await settle();
+    expect(requests[0]).not.toHaveProperty('mustReply');
     await reply(runs[0]!, (handlers) => {
       handlers.onMeta?.({ type: 'none' } as unknown as AnswerMeta);
       handlers.onDone('', DONE as never, {} as never);

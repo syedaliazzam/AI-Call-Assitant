@@ -1,11 +1,12 @@
 /**
  * File: apps/web/src/core/compass/planSession.ts
  * Purpose: Makes a session's plan (ADR-0170): reads its documents, earlier calls and the user's habits on this device,
- *          asks the planner, and returns a checked setup. Also what a call starts with: the confirmed plan with the
- *          open items of earlier calls, or the playbook at once while a plan is drafted.
+ *          asks the planner, and returns a checked setup. Also what a call starts with: the session's own plan as it is
+ *          (ADR-0175: confirmed, edited or only drafted; open items of earlier calls only as "Nice to have"), or, when
+ *          the session has no plan at all, the playbook at once while a plan is drafted.
  * Used by: src/features/live/useCompass.ts, src/features/compass/setup/PlanStep.tsx
  * Depends on: ./plan.ts, ./memory.ts, ./client.ts, src/core/storage (compass, compassHabits, documents), @kite/shared
- * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0175
  *
  * Logs counts and outcomes only; never text.
  */
@@ -24,7 +25,7 @@ import { listDocuments } from '../storage/documents';
 import type { Session } from '../storage/types';
 import { fetchCompanyTemplates, requestPlan } from './client';
 import { knownText, loadCompassMemory } from './memory';
-import { assemblePlan, carryOverGoals, planRequest, setupWithPlan, type PlanInput } from './plan';
+import { assemblePlan, carryOverAsNice, planRequest, setupWithPlan, type PlanInput } from './plan';
 
 /** What a plan is made for: a stored session, or one still in the wizard. */
 export interface PlanSubject {
@@ -196,14 +197,28 @@ async function subjectOf(session: Session, setup: CompassSetup): Promise<PlanSub
 export interface CallPlan {
   /** The setup at once. */
   setup: CompassSetup;
-  /** The drafted one, a few seconds later; absent when the plan is confirmed. */
+  /** The drafted one, a few seconds later; absent when the session has a plan of its own. */
   drafting?: Promise<MadePlan>;
   /** What is known from earlier calls, for the brief ('' for nothing). */
   known: string;
 }
 
 /**
- * The plan a call starts with: a confirmed plan with the open items of earlier calls added, or the playbook at once
+ * Whether a stored setup holds a plan of the user's: any plan with goals (confirmed, edited or drafted and saved), or a
+ * setup from before version 2 with goals (they are the user's own).
+ *
+ * @param setup The normalised setup.
+ * @returns True when Connect must use it as it is.
+ * Called from: planForCall(); tests
+ */
+export function hasOwnPlan(setup: Pick<CompassSetup, 'plan' | 'goals'>): boolean {
+  return setup.goals.length > 0;
+}
+
+/**
+ * The plan a call starts with. ADR-0175: a session with a plan of its own uses it as it is, never a new draft (in the
+ * developer's test a confirmed plan was replaced by a 16-goal draft at Connect); the open items of earlier calls come
+ * only as "Nice to have". A plan is drafted at Connect only when the session has none at all: then the playbook at once
  * and the drafted plan when it is ready.
  *
  * @param session The session (its Compass setup is on).
@@ -216,12 +231,11 @@ export async function planForCall(
   deps: Partial<PlanDeps> = {},
 ): Promise<CallPlan> {
   const setup = normaliseSetup(session.compass!);
-  // A setup from before version 2 holds the user's own goals: they are the plan, as they are.
-  const own = setup.plan?.confirmed === true || (!setup.plan && setup.goals.length > 0);
-  if (own) {
+  // ADR-0175: the user's plan, as it is (a setup from before version 2 holds the user's own goals too).
+  if (hasOwnPlan(setup)) {
     const memory = await (deps.memory ?? DEPS.memory)(session);
     return {
-      setup: { ...setup, goals: carryOverGoals(setup.goals, memory) },
+      setup: { ...setup, goals: carryOverAsNice(setup.goals, memory) },
       known: knownText(memory),
     };
   }

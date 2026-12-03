@@ -26,7 +26,7 @@ import { Button } from '@/ui/Button';
 import { Input } from '@/ui/Input';
 import { Select } from '@/ui/Select';
 import { Textarea } from '@/ui/Textarea';
-import { goalsToSave, plannedMinutesOf, type TemplateContents } from '../setup/draft';
+import { goalsOverCap, goalsToSave, plannedMinutesOf, type TemplateContents } from '../setup/draft';
 import { GoalsEditor } from '../setup/GoalsEditor';
 
 /** How Compass may behave, for the list. */
@@ -246,7 +246,15 @@ export function TemplateEditor({ template, onSave, onCancel }: TemplateEditorPro
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          disabled={saving || name.trim() === '' || badMinutes || !readStages || bad !== undefined}
+          disabled={
+            saving ||
+            name.trim() === '' ||
+            badMinutes ||
+            !readStages ||
+            bad !== undefined ||
+            // ADR-0175: more than ten active goals: the user chooses which go to "Nice to have" first.
+            goalsOverCap(goals) > 0
+          }
           onClick={() => void save()}
         >
           {saving ? 'Saving…' : template?.forType ? 'Save playbook' : 'Save template'}

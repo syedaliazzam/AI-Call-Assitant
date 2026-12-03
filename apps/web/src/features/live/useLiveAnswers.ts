@@ -86,6 +86,7 @@ import {
   type MemoryState,
 } from '@/core/answer/callMemory';
 import { createSpeculativeHold, themWentOn, type AskedSpeech } from '@/core/answer/speculative';
+import { heardOnlyUser } from '@/core/transcript/practice';
 import { type PickedQuestion } from '@/core/transcript/questionKind';
 import { isOnline } from '@/core/net/online';
 import { makePreview, prepareScreenshot } from '@/core/screenshot/prepare';
@@ -1661,8 +1662,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       ]);
       const shownText = (raw: string, finished: boolean) =>
         cleanLiveAnswer(raw, { finished, keepPromises });
-      // ADR-0173: nobody but the user and the assistant has been heard in this call.
-      const onOwn = !lines.some((line) => line.speaker === 'them' && line.final);
+      // ADR-0173: nobody but the user and the assistant has been heard in this call. ADR-0175: a few stray words on the
+      // other side's channel (a system sound, words invented from silence) no longer count as being heard.
+      const onOwn = heardOnlyUser(lines);
       let saidNone = false;
       // ADR-0099: the call's id goes with the request (nothing reads it since ADR-0163).
       // ADR-0101: a voice question is marked spoken (the prompt says speech recognition wrote it).
@@ -1672,8 +1674,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         ...(options.voice ? { spoken: true } : {}),
         // ADR-0173: on one's own with the assistant (nobody else was heard), the second try of a question that came
         // back empty says that a reply is waited for: in a role-play the user's line asks nothing, so the model wrote
-        // its hidden lines alone, twice.
-        ...(options.emptyRetry === true && mode === 'chat' && onOwn ? { mustReply: true } : {}),
+        // its hidden lines alone, twice. ADR-0175: the first try says it too (5 of 18 first tries came back empty in
+        // the developer's next practice test), so a role-play line gets its reply at once.
+        ...(mode === 'chat' && onOwn ? { mustReply: true } : {}),
       };
       runner.run(sent, keyPressAt, {
         // ADR-0076 (timing trace): the request's phases.

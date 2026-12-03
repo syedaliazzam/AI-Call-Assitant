@@ -188,7 +188,12 @@ describe('settled lines', () => {
   it('in practice the assistant’s answers stand in for the other side', () => {
     const you = [line('u1', 'you', 'Act as the client', 2_000)];
     expect(isPractice(you)).toBe(true);
-    expect(isPractice([...you, line('u2', 'them', 'Hi', 3_000)])).toBe(false);
+    // ADR-0175: a few stray words on their channel do not end practice; a real other side does.
+    expect(isPractice([...you, line('u2', 'them', 'Hi', 3_000)])).toBe(true);
+    expect(
+      isPractice([...you, line('u2', 'them', 'you', 3_000), line('u3', 'them', 'the', 3_500)]),
+    ).toBe(true);
+    expect(isPractice([...you, line('u2', 'them', 'Hi, how are you', 3_000)])).toBe(false);
     const settled = settledLines(you, {
       ...options,
       answers: [{ id: 'x', text: 'We have\n40 thousand.', at: START + 4_000 }],
@@ -196,7 +201,7 @@ describe('settled lines', () => {
     expect(settled.at(-1)).toMatchObject({
       id: 'a:x',
       speaker: 'them',
-      who: 'Assistant',
+      who: 'Them (assistant)',
       text: 'We have 40 thousand.',
     });
   });

@@ -20,7 +20,7 @@ import {
 } from '@kite/shared';
 import { Button } from '@/ui/Button';
 import { Select } from '@/ui/Select';
-import { addGoal, editGoal, moveGoal, removeGoal } from './draft';
+import { addGoal, editGoal, goalsOverCap, moveGoal, removeGoal } from './draft';
 
 /** Small icons. */
 const ICON = { size: 16, 'aria-hidden': true } as const;
@@ -244,6 +244,17 @@ function GoalRow({
 }
 
 /**
+ * ADR-0175: what the plan card and the editors say while more than ten goals are active.
+ *
+ * @param over How many are over the cap.
+ * @returns The sentence.
+ * Called from: GoalsEditor, PlanCard.tsx; tests
+ */
+export function overCapText(over: number): string {
+  return `Compass follows at most ${COMPASS_LIMITS.activeGoals} goals. Choose ${over === 1 ? 'one' : over} to move to Nice to have (${over === 1 ? 'its' : 'their'} "Nice to have" button), or delete ${over === 1 ? 'it' : 'them'}.`;
+}
+
+/**
  * The goals: the active ones, then "Nice to have" (collapsed).
  *
  * @param props See GoalsEditorProps.
@@ -257,6 +268,8 @@ export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorPr
   const full = goals.length >= COMPASS_LIMITS.goals;
   const active = goals.filter((goal) => !goal.nice);
   const nice = goals.filter((goal) => goal.nice);
+  // ADR-0175: past ten active goals nothing is moved by itself: the user picks which go to "Nice to have".
+  const over = goalsOverCap(goals);
   const rows = (list: readonly CompassGoal[]) =>
     list.map((goal, index) => (
       <GoalRow
@@ -278,6 +291,11 @@ export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorPr
           Goals ({active.length} of {COMPASS_LIMITS.activeGoals})
         </h3>
         {active.length === 0 && <p className="text-helper text-ui-muted">No goals yet.</p>}
+        {over > 0 && (
+          <p role="alert" className="text-helper text-ui-warning">
+            {overCapText(over)}
+          </p>
+        )}
         <ol className="flex flex-col gap-2">{rows(active)}</ol>
         {!disabled && (
           <div className="flex flex-wrap gap-2">

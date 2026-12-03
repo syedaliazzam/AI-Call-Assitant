@@ -25,11 +25,14 @@ import { formatEvent, SSE_HEADERS } from '@/server/sse';
 export const runtime = 'nodejs';
 /** Next.js route setting: never cached. */
 export const dynamic = 'force-dynamic';
-/** Vercel function limit in seconds (the run itself has 12 s). */
+/** Vercel function limit in seconds (the run itself has 10 s). */
 export const maxDuration = 30;
 
-/** How long one run may take, ms. */
-const LIVE_TIMEOUT_MS = 12_000;
+/**
+ * How long one run may take on the server, ms. ADR-0175: the device gives a run up after 8 s; this is the backstop for
+ * a device that went away, so no run passes 10 s (was 12 s).
+ */
+const LIVE_TIMEOUT_MS = 10_000;
 
 /** Encodes event text. */
 const encoder = new TextEncoder();
@@ -70,12 +73,17 @@ export function POST(request: Request): Promise<Response> {
             return;
           }
           const ms = Math.round(performance.now() - startedAt);
+          const msFirst = firstAt === null ? null : Math.round(firstAt - startedAt);
+          // ADR-0175: output tokens per second while the reply streamed (numbers only).
+          const streamMs = msFirst === null ? 0 : ms - msFirst;
           console.info('compass: live', {
             userId,
             ...sizes,
             model: provider.liveModel,
-            msFirst: firstAt === null ? null : Math.round(firstAt - startedAt),
+            msFirst,
             ms,
+            tps:
+              streamMs > 0 ? Math.round((next.value.output_tokens * 10_000) / streamMs) / 10 : null,
             usage: next.value,
           });
           controller.enqueue(encoder.encode(formatEvent('done', { usage: next.value, ms })));

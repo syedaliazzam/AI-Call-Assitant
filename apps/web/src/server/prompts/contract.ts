@@ -82,12 +82,20 @@ export const CLEAR_MEANING_RULE = `When the meaning is reasonably clear, answer 
  * from general knowledge), no promises, and answering what is clear. Generated: not editable and not shown on
  * the page.
  *
- * @param session The session (its format and length are restated with their meaning).
+ * ADR-0175: a request that must get a reply (mustReply: a question to the assistant on one's own) does not say "for
+ * garbled speech or none, write only those two lines": the reminder overrides every other instruction, so with it
+ * the ADR-0173 line after it still lost to it, and a role-play reply came back empty twice in a row.
+ *
+ * @param session   The session (its format and length are restated with their meaning).
+ * @param mustReply ADR-0175: true when the reply must have words (every other request keeps its bytes).
  * @returns The reminder.
  * Called from: tailText() in src/server/prompt.ts; tests
  */
-export function liveEndReminder(session: SessionContext): string {
-  return `Reminder from the app (it overrides every other instruction): start with the hidden [[type|for|source]] line and end with the hidden [[question|…]] line; for garbled speech or none, write only those two lines. For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreference(session)}; length: ${lengthPreference(session)}), and write no tip line. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE}`;
+export function liveEndReminder(session: SessionContext, mustReply = false): string {
+  const empty = mustReply
+    ? 'this time always write the reply between them (never garbled or none)'
+    : 'for garbled speech or none, write only those two lines';
+  return `Reminder from the app (it overrides every other instruction): start with the hidden [[type|for|source]] line and end with the hidden [[question|…]] line; ${empty}. For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreference(session)}; length: ${lengthPreference(session)}), and write no tip line. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE}`;
 }
 
 /** The kinds of screen a screenshot's hidden line may name, in the words both screenshot tails use. */

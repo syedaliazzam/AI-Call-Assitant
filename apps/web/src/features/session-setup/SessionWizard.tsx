@@ -40,6 +40,7 @@ import {
   compassToSave,
   defaultMeetingType,
   emptyCompassDraft,
+  goalsOverCap,
   type CompassDraft,
 } from '@/features/compass/setup/draft';
 import { PlanStep } from '@/features/compass/setup/PlanStep';
@@ -358,6 +359,9 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
   // ADR-0117: over the 500,000-character limit the server would refuse every answer for this
   // session, so the wizard does not go on until documents are removed (step 1 says so).
   const overLimit = overSessionLimit(draftChars(draft));
+  // ADR-0175: more than ten active Compass goals: the plan card asks which go to "Nice to have" before saving (stored
+  // goals are capped when read, which would move the user's own goals without asking).
+  const compassOver = compass !== null && compass.enabled && goalsOverCap(compass.goals) > 0;
   return (
     <>
       <Modal
@@ -427,7 +431,11 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
                     Next
                   </Button>
                 ) : (
-                  <Button size="lg" onClick={() => void save()} disabled={saving || overLimit}>
+                  <Button
+                    size="lg"
+                    onClick={() => void save()}
+                    disabled={saving || overLimit || (step === 3 && compassOver)}
+                  >
                     {saving
                       ? 'Saving…'
                       : mode === 'create'

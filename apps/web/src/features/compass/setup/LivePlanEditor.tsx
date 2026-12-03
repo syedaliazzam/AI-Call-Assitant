@@ -11,7 +11,7 @@
 import { useState } from 'react';
 import { COMPASS_LIMITS, type CompassSetup } from '@kite/shared';
 import { Button } from '@/ui/Button';
-import { goalsToSave, planEdits, plannedMinutesOf } from './draft';
+import { goalsOverCap, goalsToSave, planEdits, plannedMinutesOf } from './draft';
 import { PlanEditor, type EditablePlan } from './PlanEditor';
 
 /** Props for LivePlanEditor. */
@@ -72,7 +72,13 @@ export function LivePlanEditor({ setup, onDone }: LivePlanEditorProps) {
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
       <PlanEditor value={value} onChange={setValue} />
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => onDone(editedSetup(setup, value))}>Looks good</Button>
+        {/* ADR-0175: kept back while more than ten goals are active (the editor says which to choose). */}
+        <Button
+          onClick={() => onDone(editedSetup(setup, value))}
+          disabled={goalsOverCap(value.goals) > 0}
+        >
+          Looks good
+        </Button>
         <Button variant="ghost" onClick={() => onDone(null)}>
           Cancel
         </Button>

@@ -74,9 +74,13 @@ export interface AnswerMetaOptions<R> {
   keepOnlyText?: boolean;
 }
 
-/** ADR-0173: talk about the hidden lines or the contract, which is never an answer. */
+/**
+ * ADR-0173: talk about the hidden lines or the contract, which is never an answer. ADR-0175: "the contract" counts only
+ * with words about the reply's format on the same line: a role-play about a deal says "the contract says…" (it was
+ * never kept, so such a reply came back empty twice), and so may a real answer.
+ */
 const CONTRACT_TALK =
-  /hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract|let me (?:produce|write|redo|fix|start over)|mapping:|(?:type|for|source)\s*=|final output:|\[\[/i;
+  /hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract\b[^\n]*\b(?:hidden|format|garbled|none|reminder|tag)\b|let me (?:produce|write|redo|fix|start over)|mapping:|(?:type|for|source)\s*=|final output:|\[\[/i;
 
 /** ADR-0173: a visible label before an answer's own words. */
 const VISIBLE_LABEL = /^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:\s*/i;
@@ -99,7 +103,7 @@ const LEADING_QUESTION_TAG = /^\[\[\s*question\s*\|([^[\]\n]*)\]\][ \t]*\n?/i;
  * ("I", "we"), so these never open one.
  */
 const FORMAT_TALK =
-  /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\||^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:|<\/?since_last_answer>|\bsince (?:my|your|the) last answer\b|^\s*answer for the call\b|\b(?:the other person|they)(?:'re|’re| are| is)? (?:really |mainly |actually )?asking\b|\bseveral (?:things|questions)\b[^\n]*\b(?:cover|answer|address)/i;
+  /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)\b[^\n]*\b(?:hidden|format|garbled|none|reminder|tag)\b|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\||^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:|<\/?since_last_answer>|\bsince (?:my|your|the) last answer\b|^\s*answer for the call\b|\b(?:the other person|they)(?:'re|’re| are| is)? (?:really |mainly |actually )?asking\b|\bseveral (?:things|questions)\b[^\n]*\b(?:cover|answer|address)/i;
 
 /**
  * ADR-0143: how a line of reasoning about the format opens (measured: "— mapping: …", "line: type sales…",

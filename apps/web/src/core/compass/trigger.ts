@@ -20,8 +20,11 @@ export const MIN_GAP_MS = 8_000;
 /** During continuous talk: at most one run in this long, ms. */
 export const CONTINUOUS_MS = 30_000;
 
-/** How long one run may take, ms. */
-export const RUN_LIMIT_MS = 12_000;
+/**
+ * How long one run may take, ms. ADR-0175: 8 s (was 12 s): a run that is still writing then is given up, what it
+ * applied stays, and the next run is smaller (core/compass/loop.ts).
+ */
+export const RUN_LIMIT_MS = 8_000;
 
 /** After this many failures in a row, Compass pauses. */
 export const FAILURES_TO_PAUSE = 2;

@@ -13,7 +13,8 @@
 import { useState } from 'react';
 import type { CompassGoal, CompassSource } from '@kite/shared';
 import { Button } from '@/ui/Button';
-import type { CompassDraft } from './draft';
+import { goalsOverCap, type CompassDraft } from './draft';
+import { overCapText } from './GoalsEditor';
 
 /**
  * Where something comes from, in words.
@@ -72,19 +73,23 @@ function SourceChip({
 /**
  * The goals of one list.
  *
- * @param props.title The heading.
- * @param props.goals The goals.
+ * @param props.title       The heading.
+ * @param props.goals       The goals.
+ * @param props.onMoveToNice ADR-0175: when given (more than ten are active), each line has a "Nice to have" button.
  * @returns The list, or nothing when there are none.
  * Rendered by: PlanCard
  */
 function Lines({
   title,
   goals,
+  onMoveToNice,
 }: {
   /** The heading. */
   title: string;
   /** The goals. */
   goals: readonly CompassGoal[];
+  /** Moves a goal to "Nice to have" (only while over the cap). */
+  onMoveToNice?: ((id: string) => void) | undefined;
 }) {
   if (goals.length === 0) return null;
   return (
@@ -94,6 +99,16 @@ function Lines({
         {goals.map((goal) => (
           <li key={goal.id} className="text-[14px] leading-snug text-ui-text">
             <span className="font-medium">{goal.title}</span> <SourceChip source={goal.source} />
+            {onMoveToNice && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Move ${goal.title || 'this goal'} to Nice to have`}
+                onClick={() => onMoveToNice(goal.id)}
+              >
+                Nice to have
+              </Button>
+            )}
             <span className="block text-helper text-ui-muted">Done when: {goal.doneWhen}</span>
           </li>
         ))}
@@ -110,6 +125,8 @@ export interface PlanCardProps {
   onEdit: () => void;
   /** "Looks good". */
   onConfirm: () => void;
+  /** ADR-0175: moves a goal to "Nice to have" (the card asks while more than ten are active). */
+  onMoveToNice: (id: string) => void;
 }
 
 /**
@@ -119,9 +136,12 @@ export interface PlanCardProps {
  * @returns The card.
  * Rendered by: PlanStep.tsx
  */
-export function PlanCard({ draft, onEdit, onConfirm }: PlanCardProps) {
+export function PlanCard({ draft, onEdit, onConfirm, onMoveToNice }: PlanCardProps) {
   const [niceOpen, setNiceOpen] = useState(false);
   const active = draft.goals.filter((goal) => !goal.nice);
+  // ADR-0175: never moved by themselves: past ten, the card asks which to keep, and the plan waits for the answer.
+  const over = goalsOverCap(draft.goals);
+  const move = over > 0 ? onMoveToNice : undefined;
   const nice = draft.goals.filter((goal) => goal.nice);
   const points = draft.plan?.talkingPoints ?? [];
   const terms = draft.plan?.keyTerms ?? [];
@@ -137,8 +157,17 @@ export function PlanCard({ draft, onEdit, onConfirm }: PlanCardProps) {
           {draft.playbook.stages.map((stage) => stage.title).join(' → ')}
         </p>
       </div>
-      <Lines title="Find out" goals={active.filter((goal) => goal.kind === 'learn')} />
-      <Lines title="Say" goals={active.filter((goal) => goal.kind === 'say')} />
+      {over > 0 && (
+        <p role="alert" className="text-helper text-ui-warning">
+          {overCapText(over)}
+        </p>
+      )}
+      <Lines
+        title="Find out"
+        goals={active.filter((goal) => goal.kind === 'learn')}
+        onMoveToNice={move}
+      />
+      <Lines title="Say" goals={active.filter((goal) => goal.kind === 'say')} onMoveToNice={move} />
       {points.length > 0 && (
         <section aria-label="Talking points">
           <h4 className="text-label text-ui-heading">Ready if it comes up</h4>
@@ -176,7 +205,7 @@ export function PlanCard({ draft, onEdit, onConfirm }: PlanCardProps) {
         <Button variant="secondary" onClick={onEdit}>
           Edit
         </Button>
-        {draft.plan?.confirmed ? (
+        {over > 0 ? null : draft.plan?.confirmed ? (
           <p role="status" className="text-helper text-ui-success">
             ✓ Plan confirmed
           </p>

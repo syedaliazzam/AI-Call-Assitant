@@ -45,6 +45,23 @@ describe('the second try of an empty reply on one’s own (ADR-0173)', () => {
     expect(mustReplyLines({ ...REQUEST, mode: 'answer', mustReply: true })).toEqual([]);
   });
 
+  it('ADR-0175: its reminder no longer asks for the two hidden lines alone; every other reminder keeps its bytes', () => {
+    const plain = tail(REQUEST);
+    const must = tail({ ...REQUEST, mustReply: true });
+    expect(plain).toContain('for garbled speech or none, write only those two lines');
+    expect(must).not.toContain('write only those two lines');
+    expect(must).toContain('this time always write the reply between them (never garbled or none)');
+    // Only that clause changes.
+    expect(
+      must
+        .replace('this time always write the reply between them (never garbled or none)', '')
+        .replace(JSON.stringify(`\n${MUST_REPLY_LINE}`).slice(1, -1), ''),
+    ).toBe(plain.replace('for garbled speech or none, write only those two lines', ''));
+    // A key press (mode answer) never gets it, even if the field is sent.
+    const press = tail({ ...REQUEST, mode: 'answer', mustReply: true });
+    expect(press).toContain('for garbled speech or none, write only those two lines');
+  });
+
   it('is a checked field of the request', () => {
     expect(parseAnswerRequest({ ...REQUEST, mustReply: true }).ok).toBe(true);
     expect(parseAnswerRequest({ ...REQUEST, mustReply: 'yes' }).ok).toBe(false);

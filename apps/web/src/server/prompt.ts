@@ -699,12 +699,15 @@ export function extraContextLines(request: AnswerRequest): string[] {
  * assistant on one's own. In the developer's practice test (2 Dec 2026), with instructions that make the assistant play
  * the other side, 2 of 11 voice answers came back empty twice: the user's line asks nothing, and the contract's "none"
  * asks for the two hidden lines alone; the second try sent the same words, so it gave the same reply.
+ * ADR-0175: sent on the first try too (5 of 18 first tries came back empty in the next test), and the end reminder no
+ * longer contradicts it (liveEndReminder(session, true)).
  */
 export const MUST_REPLY_LINE =
   "The user said this to you and waits for your reply; nobody else is on the call. Reply now in one or more full sentences: as the person the user's instructions ask you to play when they do, otherwise as their assistant. Words that ask nothing still get a reply here: never write garbled or none, and write the reply's words, not a label.";
 
 /**
- * ADR-0173: the second-try line of the tail ([] on every other request).
+ * ADR-0173, ADR-0175: the must-reply line of the tail (a question to the assistant on one's own; [] on every other
+ * request).
  *
  * @param request The request.
  * @returns The lines.
@@ -795,9 +798,11 @@ function tailText(
   }
   parts.push(
     ...choiceLines(request),
-    previous || !request.session ? CALL_REMINDER_PREVIOUS : liveEndReminder(request.session),
+    previous || !request.session
+      ? CALL_REMINDER_PREVIOUS
+      : liveEndReminder(request.session, mustReplyLines(request).length > 0),
     ...experienceReminder(request),
-    // ADR-0173: after the reminder, so it is the last word about "none" (absent on every first try).
+    // ADR-0173: after the reminder, so it is the last word about "none". ADR-0175: the reminder agrees with it.
     ...mustReplyLines(request),
     // ADR-0108: the CV match signal, last in the tail (uncached, so the cached parts are unchanged).
     ...(options.cvMatchSignal !== false && request.session

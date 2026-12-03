@@ -14,19 +14,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CompassSetup } from '@kite/shared';
+import { normaliseSetup, type CompassSetup } from '@kite/shared';
 import { compassBrief } from '@/core/compass/brief';
 import { fetchCompassAccess, sendSignals, streamCompassLive } from '@/core/compass/client';
 import { ensureCompassDigest } from '@/core/compass/digest';
 import type { AssistantAnswer } from '@/core/compass/lines';
 import { BRIEF_WAIT_MS, createCompassLoop, type CompassLoop } from '@/core/compass/loop';
 import type { CompassCommand, CompassPanel } from '@/core/compass/panel';
-import { planForCall } from '@/core/compass/planSession';
+import { hasOwnPlan, planForCall } from '@/core/compass/planSession';
 import { signalsRequest } from '@/core/compass/signals';
 import { callTimings } from '@/core/live/callTimings';
 import { listCalls, updateCall } from '@/core/storage/calls';
 import { latestCompassState, saveCompassState } from '@/core/storage/compass';
 import { getSession, updateSession } from '@/core/storage/sessions';
+import { pullAccountSync } from '@/core/sync/client';
 import type { Session } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform } from '@/platform';
@@ -81,6 +82,41 @@ export interface CompassControl {
 }
 
 /**
+ * ADR-0175: how long Connect waits for the account's newest copy of the session before reading its plan, ms. The call
+ * never waits for it (Compass starts on its own).
+ */
+export const FRESH_SESSION_WAIT_MS = 2_500;
+
+/**
+ * ADR-0175: the session as it is now. The call page may have been opened ahead (ADR-0160) and the plan edited or
+ * confirmed after that, in this window or in the browser (account sync brings it here), so the copy the page loaded
+ * is not trusted for the plan: in the developer's test it had no plan, and Connect drafted a new one over the
+ * confirmed plan.
+ *
+ * @param sessionId The session.
+ * @param loaded    The copy the page loaded (used when nothing newer can be read).
+ * @param wait      How long to wait for account sync, ms.
+ * @returns The newest copy on this device after a pull from the account.
+ * Called from: useCompass(); tests
+ */
+export async function freshSession(
+  sessionId: string,
+  loaded: Session,
+  wait: number = FRESH_SESSION_WAIT_MS,
+): Promise<Session> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    pullAccountSync().catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, wait);
+    }),
+  ]);
+  clearTimeout(timer);
+  const stored = await getSession(sessionId).catch(() => undefined);
+  return stored ?? loaded;
+}
+
+/**
  * Keeps a plan on its session, unless the session's own changed meanwhile (edited in the browser).
  *
  * @param sessionId The session.
@@ -92,6 +128,8 @@ async function keepPlan(sessionId: string, setup: CompassSetup): Promise<void> {
   const stored = await getSession(sessionId);
   if (!stored?.compass?.enabled) return;
   if (stored.compass.plan?.confirmed && !setup.plan?.confirmed) return;
+  // ADR-0175: a plan the user saved meanwhile is never replaced by a draft.
+  if (!setup.plan?.confirmed && hasOwnPlan(normaliseSetup(stored.compass))) return;
   await updateSession(sessionId, { compass: { ...setup, docIds: stored.compass.docIds } });
 }
 
@@ -127,8 +165,15 @@ export function useCompass(input: CompassInput): CompassControl {
     const start = async () => {
       const access = await fetchCompassAccess();
       if (!active || !access.allowed) return;
-      const opened = latest.current.session;
+      // ADR-0175: the plan as saved now, not as it was when the page opened.
+      const opened = await freshSession(sessionId, latest.current.session);
+      if (!active || !opened.compass?.enabled) return;
       const plan = await planForCall(opened);
+      callTimings.noteTrace('compass', {
+        plan: plan.drafting ? 'drafting' : 'own',
+        goals: plan.setup.goals.length,
+        active: plan.setup.goals.filter((goal) => !goal.nice).length,
+      });
       const before = await latestCompassState(sessionId).catch(() => null);
       counted = editsOf(before?.setup);
       if (!active) return;
