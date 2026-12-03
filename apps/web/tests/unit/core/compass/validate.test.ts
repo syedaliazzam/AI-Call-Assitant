@@ -134,6 +134,16 @@ describe('goals, facts, points and warning', () => {
     expect(drops).toEqual({ 'unknown-goal': 2, shape: 1, quote: 1 });
   });
 
+  it('ADR-0176: reads goal ids written with brackets or quotes', () => {
+    const changes = checkGoalChanges(
+      [{ id: '[budget]', status: 'achieved', correction: false, evidence: [real], note: '' }],
+      GOALS,
+      LINES,
+    );
+    expect(changes.map((change) => change.id)).toEqual(['budget']);
+    expect(checkPoints(['"support"'], GOALS, state())).toEqual(['support']);
+  });
+
   it('keeps facts with a real quote only, cut to their limits', () => {
     const facts = checkFacts(
       [

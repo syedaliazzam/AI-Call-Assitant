@@ -212,7 +212,7 @@ describe('the Call plan step', () => {
     const label = (name: string) =>
       document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
     await act(async () => label('Delete Why this role').click());
-    await act(async () => label('Move The team up').click());
+    await act(async () => label('Move Next steps up').click());
     const title = document.querySelector<HTMLInputElement>('input[aria-label="Goal 1"]')!;
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {
@@ -237,7 +237,7 @@ describe('the Call plan step', () => {
     });
     expect(compass!.goals.map((one) => one.id)).not.toContain('why-role');
     const order = compass!.goals.map((one) => one.id);
-    expect(order.indexOf('team')).toBeLessThan(order.indexOf('top-requirement'));
+    expect(order.indexOf('next-steps')).toBeLessThan(order.indexOf('top-requirement'));
   });
 
   it('turns a stored setup off from Edit, keeping it', async () => {

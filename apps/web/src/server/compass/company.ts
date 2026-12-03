@@ -252,7 +252,7 @@ const goalSchema = z
   .object({
     id: z.string().min(1).max(80),
     title: z.string().trim().min(1).max(COMPASS_LIMITS.title),
-    kind: z.enum(['learn', 'say']),
+    kind: z.enum(['learn', 'say', 'agree']),
     doneWhen: z.string().trim().min(COMPASS_LIMITS.doneWhenMin).max(COMPASS_LIMITS.doneWhen),
     completedBy: z.enum(['them', 'you', 'either']),
     notCount: z
@@ -266,7 +266,7 @@ const goalSchema = z
     priority: z.number().int().min(0).max(100),
     nice: z.boolean().optional(),
   })
-  .refine((goal) => goal.kind === 'learn' || (goal.questions ?? []).length === 0);
+  .refine((goal) => goal.kind !== 'say' || (goal.questions ?? []).length === 0);
 
 /** A stage as received. */
 const stageSchema = z.object({

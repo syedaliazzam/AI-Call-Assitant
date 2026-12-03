@@ -153,6 +153,8 @@ export async function makePlan(
       points: plan.talkingPoints.length,
       terms: plan.keyTerms.length,
       dropped: plan.dropped,
+      merged: plan.merged,
+      fixed: plan.fixed,
     });
   }
   return {

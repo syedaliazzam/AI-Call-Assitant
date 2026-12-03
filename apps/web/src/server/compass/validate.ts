@@ -37,7 +37,7 @@ const goalSchema = z
   .object({
     id: idSchema,
     title: z.string().min(1).max(COMPASS_LIMITS.title),
-    kind: z.enum(['learn', 'say']),
+    kind: z.enum(['learn', 'say', 'agree']),
     doneWhen: z.string().min(COMPASS_LIMITS.doneWhenMin).max(COMPASS_LIMITS.doneWhen),
     completedBy: z.enum(['them', 'you', 'either']),
     notCount: z
@@ -50,7 +50,7 @@ const goalSchema = z
       .optional(),
     source: z
       .object({
-        kind: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+        kind: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user', 'aim']),
         file: z.string().max(300).optional(),
         quote: z.string().max(COMPASS_LIMITS.quote).optional(),
       })
@@ -241,7 +241,7 @@ const planSchema = z
                 kind: z.enum(['goal', 'action']),
                 text: z.string().max(400),
                 detail: z.string().max(400),
-                goalKind: z.enum(['learn', 'say']),
+                goalKind: z.enum(['learn', 'say', 'agree']),
               })
               .strict(),
           )
@@ -453,14 +453,16 @@ const planReply = z.object({
     z.object({
       fromId: z.string(),
       title: z.string(),
-      kind: z.enum(['learn', 'say']),
+      kind: z.enum(['learn', 'say', 'agree']),
       doneWhen: z.string(),
       completedBy: z.enum(['them', 'you', 'either']),
       notCount: z.array(z.string()),
       questions: z.array(z.string()),
-      source: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+      source: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user', 'aim']),
       file: z.string(),
       quote: z.string(),
+      // ADR-0176: always written under the strict schema; '' when a reply from before it has none.
+      sameAs: z.string().default(''),
     }),
   ),
   talkingPoints: z.array(

@@ -464,7 +464,7 @@ describe('the context layers', () => {
         'P',
       ).user,
     ).toMatch(
-      /A paid pilot[\s\S]*\[budget\] Budget[\s\S]*\[last:1\] \(action\) Send it: Sam[\s\S]*Budget: 20k[\s\S]*removes: Timeline[\s\S]*Six weeks ‹\/document> now/,
+      /A paid pilot[\s\S]*id=budget · learn, by them · must-have · Budget[\s\S]*\[last:1\] \(action\) Send it: Sam[\s\S]*Budget: 20k[\s\S]*removes: Timeline[\s\S]*Six weeks ‹\/document> now/,
     );
     const results = resultsPrompt(
       {

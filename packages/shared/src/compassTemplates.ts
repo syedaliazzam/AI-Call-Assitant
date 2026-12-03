@@ -3,34 +3,28 @@
  * Purpose: The seven built-in Compass playbooks (ADR-0169), one per kind of meeting: how Compass behaves, the default
  *          length, the stages, the standard goals with their ready questions, the question style, when a talking
  *          point helps, and what people say when the meeting is ending. They work before the company's own playbooks
- *          exist (the compass_templates table, migration 0012).
+ *          exist (the compass_templates table, migration 0012). ADR-0176: the approved goal model: must-haves active,
+ *          nice-to-haves in "Nice to have", and the kind "agree" for what both sides settle.
  * Used by: ./compassGoals.ts, apps/web/src/features/compass/*, apps/web/src/server/compass/*,
  *          apps/web/src/features/admin/compass/*, apps/web/src/core/compass/*
  * Depends on: ./compass.ts (types and limits)
- * Architecture: docs/decisions/ADR-0169-compass-v2-goals-and-playbooks.md
+ * Architecture: docs/decisions/ADR-0169-compass-v2-goals-and-playbooks.md, ADR-0176
  *
  * Generic, invented content only: the repository is public.
  */
-import type {
-  CompassCompletedBy,
-  CompassGoal,
-  CompassStage,
-  CompassTemplate,
-  MeetingType,
-} from './compass';
+import type { CompassGoal, CompassStage, CompassTemplate, MeetingType } from './compass';
 
 /** A playbook goal before it has its place. */
 type Row = Omit<CompassGoal, 'priority' | 'source'>;
 
 /**
- * Something to learn.
+ * Something to learn (the other side says it).
  *
- * @param id          Its id.
- * @param title       Its title.
- * @param doneWhen    What must be heard.
- * @param questions   Its ready questions.
- * @param notCount    Examples that do not count.
- * @param completedBy Who must say it (default: the other side).
+ * @param id        Its id.
+ * @param title     Its title.
+ * @param doneWhen  What must be heard.
+ * @param questions Its ready questions.
+ * @param notCount  Examples that do not count.
  * @returns The goal.
  * Called from: BUILT_IN_COMPASS_TEMPLATES
  */
@@ -40,17 +34,56 @@ function learn(
   doneWhen: string,
   questions: string[],
   notCount: string[] = [],
-  completedBy: CompassCompletedBy = 'them',
 ): Row {
   return {
     id,
     title,
     kind: 'learn',
     doneWhen,
-    completedBy,
+    completedBy: 'them',
     ...(notCount.length > 0 ? { notCount } : {}),
     questions,
   };
+}
+
+/**
+ * Something to agree (ADR-0176: either side may settle it, such as a dated next step).
+ *
+ * @param id        Its id.
+ * @param title     Its title.
+ * @param doneWhen  What must be agreed.
+ * @param questions Its ready questions.
+ * @param notCount  Examples that do not count.
+ * @returns The goal.
+ * Called from: BUILT_IN_COMPASS_TEMPLATES
+ */
+function agree(
+  id: string,
+  title: string,
+  doneWhen: string,
+  questions: string[],
+  notCount: string[] = [],
+): Row {
+  return {
+    id,
+    title,
+    kind: 'agree',
+    doneWhen,
+    completedBy: 'either',
+    ...(notCount.length > 0 ? { notCount } : {}),
+    questions,
+  };
+}
+
+/**
+ * A goal that starts in "Nice to have" (ADR-0176: tracked, asked only when the must-haves are covered).
+ *
+ * @param row The goal.
+ * @returns The same goal, marked.
+ * Called from: BUILT_IN_COMPASS_TEMPLATES
+ */
+function nice(row: Row): Row {
+  return { ...row, nice: true };
 }
 
 /**
@@ -120,7 +153,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:sales',
     scope: 'built-in',
-    version: 2,
+    version: 3,
     name: 'Sales',
     meetingType: 'sales',
     mode: 'lead',
@@ -164,19 +197,13 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
         ['When would you like this to be running?', 'What happens if it is not in place by then?'],
         ['soon', 'at some point'],
       ),
-      learn(
-        'current-tools',
-        'Current tools and competitors',
-        'They name what they use today or who else they are looking at.',
-        ['What are you using for this today?', 'Who else are you looking at?'],
-      ),
       say(
         'value',
         'Value for their need',
         'The user links the offer to the problem in their own words.',
       ),
       say('pricing', 'Pricing', 'The user states the price or the range from the documents.'),
-      learn(
+      agree(
         'next-step',
         'Next step',
         'A next step with a date or a named action is agreed.',
@@ -185,7 +212,22 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
           'Could we put a date in the calendar for that?',
         ],
         ["let's talk again some time"],
-        'either',
+      ),
+      nice(
+        learn(
+          'current-tools',
+          'Current tools and competitors',
+          'They name what they use today or who else they are looking at.',
+          ['What are you using for this today?', 'Who else are you looking at?'],
+        ),
+      ),
+      nice(
+        learn(
+          'success',
+          'Success measure',
+          'They name how they would judge success: a metric or a target.',
+          ['How would you know it worked?'],
+        ),
       ),
     ]),
     closingGoalIds: ['next-step'],
@@ -203,7 +245,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:interview-candidate',
     scope: 'built-in',
-    version: 2,
+    version: 3,
     name: 'Interview (candidate)',
     meetingType: 'interview-candidate',
     mode: 'calm',
@@ -231,24 +273,30 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
         'The user gives a real example for the most important requirement of the role.',
       ),
       say('why-role', 'Why this role', 'The user gives a reason tied to this role or company.'),
-      learn('team', 'The team', 'They say how big the team is or how it works.', [
-        'How is the team set up, and who would I work with most?',
-      ]),
-      learn(
-        'challenge',
-        'Their biggest challenge',
-        'They describe the hardest thing the team faces now.',
-        ['What is the biggest challenge for the team right now?'],
-      ),
-      learn(
-        'success',
-        'What success looks like',
-        'They say what the person hired should achieve early on.',
-        ['What would a great first three months look like in this role?'],
-      ),
       learn('next-steps', 'Next steps', 'They name the next step of the process or its date.', [
         'What are the next steps, and when can I expect to hear from you?',
       ]),
+      nice(
+        learn('team', 'The team', 'They say how big the team is or how it works.', [
+          'How is the team set up, and who would I work with most?',
+        ]),
+      ),
+      nice(
+        learn(
+          'challenge',
+          'Their biggest challenge',
+          'They describe the hardest thing the team faces now.',
+          ['What is the biggest challenge for the team right now?'],
+        ),
+      ),
+      nice(
+        learn(
+          'success',
+          'What success looks like',
+          'They say what the person hired should achieve early on.',
+          ['What would a great first three months look like in this role?'],
+        ),
+      ),
     ]),
     closingGoalIds: ['next-steps', 'team', 'challenge', 'success'],
     wrapUpCues: [
@@ -271,7 +319,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:interview-interviewer',
     scope: 'built-in',
-    version: 2,
+    version: 3,
     name: 'Interview (interviewer)',
     meetingType: 'interview-interviewer',
     mode: 'lead',
@@ -296,18 +344,12 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
         ['What was the hardest problem in that, and what options did you look at?'],
       ),
       learn(
-        'teamwork',
-        'How they work with others',
-        'They describe a real situation with another person and their own part in it.',
-        ['Tell me about a disagreement at work and how it ended.'],
-      ),
-      learn(
         'motivation',
         'Why they want the role',
         'They give a reason that is specific to this role or company.',
         ['What interests you about this role in particular?'],
       ),
-      learn('notice', 'Notice period', 'They say when they could start or their notice period.', [
+      learn('notice', 'Availability', 'They say when they could start or their notice period.', [
         'When could you start?',
       ]),
       learn(
@@ -316,14 +358,24 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
         'They give a figure, a range or say that the posted range fits.',
         ['What salary range are you looking for?'],
       ),
-      learn(
-        'red-flags',
-        'Open doubts cleared up',
-        'They explain a gap, a short stay or an unclear answer, or there was none to explain.',
-        ['Could you tell me more about that change of job?'],
-      ),
-      say('role', 'The role and the team', 'The user describes the job and the team.'),
       say('process', 'What happens next', 'The user says the next step and when they will hear.'),
+      nice(
+        learn(
+          'teamwork',
+          'How they work with others',
+          'They describe a real situation with another person and their own part in it.',
+          ['Tell me about a disagreement at work and how it ended.'],
+        ),
+      ),
+      nice(
+        learn(
+          'red-flags',
+          'Open doubts cleared up',
+          'They explain a gap, a short stay or an unclear answer, or there was none to explain.',
+          ['Could you tell me more about that change of job?'],
+        ),
+      ),
+      nice(say('role', 'The role and the team', 'The user describes the job and the team.')),
     ]),
     closingGoalIds: ['process', 'notice', 'salary'],
     wrapUpCues: [...COMMON_CUES, 'any questions for us', 'do you have any questions'],
@@ -337,7 +389,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:daily-sync',
     scope: 'built-in',
-    version: 1,
+    version: 2,
     name: 'Daily tech sync',
     meetingType: 'daily-sync',
     mode: 'tracker',
@@ -345,37 +397,33 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
     plannedMinutes: 15,
     stages: stages(['Opening', 'Updates', 'Blockers', 'Actions'], [0.1, 0.6, 0.85]),
     goals: goals([
-      learn(
+      agree(
         'updates',
         "Everyone's update",
         'Each person who speaks says what they did or what they do next.',
         ['Who has not given an update yet?', 'What are you working on today?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'blockers',
         'Blockers',
         'Someone names what blocks them, or the group says there are none.',
         ['Is anything blocking you?', 'What do you need to unblock that?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'actions',
         'Actions with owner and date',
         'Each agreed action has a person and a date.',
         ['Who takes that, and by when?'],
         ['someone should look at it'],
-        'either',
       ),
-      learn(
+      agree(
         'decisions',
         'Decisions',
         'A decision is stated, or the group says none is needed.',
         ['What did we decide on that?'],
         [],
-        'either',
       ),
     ]),
     closingGoalIds: ['actions', 'decisions'],
@@ -390,7 +438,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:project',
     scope: 'built-in',
-    version: 1,
+    version: 2,
     name: 'Project / steering',
     meetingType: 'project',
     mode: 'tracker',
@@ -398,53 +446,47 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
     plannedMinutes: 45,
     stages: stages(['Opening', 'Status', 'Risks and decisions', 'Actions'], [0.1, 0.5, 0.85]),
     goals: goals([
-      learn(
+      agree(
         'status',
         'Status per workstream',
         'For each workstream someone says on track, late or done, with a fact.',
         ['Where does each workstream stand against the plan?', 'What changed since last time?'],
         ['all good'],
-        'either',
       ),
-      learn(
+      agree(
         'risks',
         'Risks',
         'A risk is named with its effect, or the group says there is none.',
         ['What could still go wrong, and what would it cost us?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'decisions',
         'Decisions needed',
         'A decision that is needed is named, made or given to someone.',
         ['What do we need to decide today?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'approvals',
         'Approvals',
         'Someone approves, refuses or says who approves.',
         ['Who approves this, and by when?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'dates',
         'Dates',
         'A date for the next milestone or delivery is said.',
         ['Which date are we holding ourselves to?'],
         ['as soon as possible'],
-        'either',
       ),
-      learn(
+      agree(
         'actions',
         'Actions with owner and date',
         'Each agreed action has a person and a date.',
         ['Who takes that, and by when?'],
         ['someone should look at it'],
-        'either',
       ),
     ]),
     closingGoalIds: ['actions', 'decisions'],
@@ -460,7 +502,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:finance',
     scope: 'built-in',
-    version: 2,
+    version: 3,
     name: 'Finance review',
     meetingType: 'finance',
     mode: 'lead',
@@ -468,47 +510,50 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
     plannedMinutes: 45,
     stages: stages(['Opening', 'Figures', 'Position', 'Approvals'], [0.1, 0.6, 0.85]),
     goals: goals([
-      learn(
+      agree(
         'figures',
         'Figures against plan',
         'An actual figure, its plan or comparison and the period are said.',
         ['Is that against plan or against last year?', 'Is that the month or the quarter?'],
         ['a lot', 'about what we expected'],
-        'either',
       ),
-      learn(
+      agree(
         'variance',
         'Reason for the largest variance',
         'A cause is named for the largest gap, with its size.',
         ['What drives most of that difference?', 'Which part of that is one-off?'],
         ['costs went up'],
-        'either',
       ),
-      learn(
+      agree(
         'forecast',
         'Forecast and assumptions',
         'A future figure and at least one assumption are said.',
         ['What do you expect for the next period, and what does it rest on?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'approvals',
         'Approvals',
         'Someone approves, refuses or says who approves.',
         ['Who has to approve this, and by when?'],
         [],
-        'either',
       ),
-      learn(
+      agree(
         'owners',
         'Owners and dates',
         'Each correction or action has a person and a date.',
         ['Who takes that, and by when?'],
         [],
-        'either',
       ),
       say('position', 'Our position', 'The user states the proposal with a figure and a reason.'),
+      nice(
+        agree(
+          'one-off',
+          'One-off items',
+          'Which part of a gap is one-off, and its size, is said.',
+          ['Which part of that is one-off?'],
+        ),
+      ),
     ]),
     closingGoalIds: ['approvals', 'owners'],
     wrapUpCues: COMMON_CUES,
@@ -522,7 +567,7 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
   {
     id: 'built-in:general',
     scope: 'built-in',
-    version: 2,
+    version: 3,
     name: 'General',
     meetingType: 'general',
     mode: 'lead',
@@ -549,21 +594,21 @@ export const BUILT_IN_COMPASS_TEMPLATES: readonly CompassTemplate[] = [
         'They name a worry or an obstacle, or say there is none.',
         ['What could get in the way?'],
       ),
-      learn(
-        'decisions',
-        'Decisions',
-        'A decision is stated, or it is said who decides.',
-        ['What do we want to decide today?'],
-        [],
-        'either',
-      ),
-      learn(
+      agree(
         'next-steps',
         'Next steps with owners',
         'An action has a person and a time.',
         ['Who does what next, and by when?'],
         [],
-        'either',
+      ),
+      nice(
+        agree(
+          'decisions',
+          'Decisions',
+          'A decision is stated, or it is said who decides.',
+          ['What do we want to decide today?'],
+          [],
+        ),
       ),
     ]),
     closingGoalIds: ['next-steps', 'decisions'],

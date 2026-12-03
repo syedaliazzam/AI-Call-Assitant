@@ -20,6 +20,7 @@ import {
   namesIn,
   numbersFrom,
   numbersIn,
+  unitsFrom,
 } from '@/core/compass/similar';
 import { headsUp, isWrapUp, nearEnd, stageNow } from '@/core/compass/stages';
 import { emptyCompassState } from '@/core/compass/state';
@@ -215,6 +216,19 @@ describe('numbers and names', () => {
     expect(numbersFrom('~$25k max', 'around twenty thousand dollars')).toBe(false);
     // A number written as a word is no figure to check.
     expect(numbersFrom('one of them', 'nothing')).toBe(true);
+  });
+
+  it('ADR-0176: never takes a currency or a unit its source does not have', () => {
+    const report =
+      'Budget: 240,000 planned, forecast 265,000 (overrun 25,000). Pilot: 8 weeks, 6% fewer errors.';
+    expect(unitsFrom('Approve the £25,000 overrun', report)).toBe(false);
+    expect(unitsFrom('Approve the 25,000 overrun', report)).toBe(true);
+    expect(unitsFrom('$30,000 to paid search', 'Q3 marketing spend (USD)')).toBe(true);
+    expect(unitsFrom('€30,000 to paid search', 'Q3 marketing spend (USD)')).toBe(false);
+    expect(unitsFrom('An 8-week pilot', report)).toBe(true);
+    expect(unitsFrom('An 8-month pilot', report)).toBe(false);
+    expect(unitsFrom('6 percent fewer errors', report)).toBe(true);
+    expect(unitsFrom('7% fewer errors', report)).toBe(false);
   });
 
   it('finds names in the middle of a sentence, in capitals, and with digits or inner capitals', () => {

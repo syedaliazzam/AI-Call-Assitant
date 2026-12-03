@@ -49,6 +49,9 @@ export function compassSnapshot(
     ...goals.filter((goal) => goal.kind === 'learn').map(line),
     'Points to make:',
     ...goals.filter((goal) => goal.kind === 'say').map(line),
+    // ADR-0176: before it these were goals to learn that either side could complete.
+    'To agree:',
+    ...goals.filter((goal) => goal.kind === 'agree').map(line),
     ...(state.askNext ? [`Suggested next question: ${state.askNext.text}`] : []),
   ].join('\n');
   // People's actions and the newest facts, while there is room.

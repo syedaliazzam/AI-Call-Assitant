@@ -11,7 +11,9 @@
  * Pure. Text is never logged: dropped parts are counted by reason only.
  */
 import {
+  cleanGoalId,
   COMPASS_LIMITS,
+  sameGoalId,
   type CompassAction,
   type CompassAskNextReply,
   type CompassAskOption,
@@ -201,7 +203,12 @@ export function checkGoalChanges(
   if (!Array.isArray(value)) return [];
   const changes: CompassGoalChange[] = [];
   for (const item of value as Partial<CompassGoalChange>[]) {
-    if (!item || !goals.some((goal) => goal.id === item.id)) {
+    // ADR-0176: an id is read with or without the brackets the goal list shows around it.
+    const goal =
+      item && typeof item.id === 'string'
+        ? goals.find((one) => sameGoalId(item.id!, one.id))
+        : undefined;
+    if (!item || !goal) {
       drop(drops, 'unknown-goal');
       continue;
     }
@@ -209,7 +216,6 @@ export function checkGoalChanges(
       drop(drops, 'shape');
       continue;
     }
-    const goal = goals.find((one) => one.id === item.id)!;
     // A goal going back quotes whoever corrected it: only the quote must be real.
     const evidence = goalEvidence(
       item.evidence,
@@ -483,7 +489,8 @@ function askOption(value: unknown): CompassAskOption | null {
   if (text === '' || text.length > COMPASS_LIMITS.question || typeof item?.goalId !== 'string') {
     return null;
   }
-  return { text, goalId: item.goalId, why: short(item.why, COMPASS_LIMITS.note) };
+  // ADR-0176: "[budget]" names the goal budget.
+  return { text, goalId: cleanGoalId(item.goalId), why: short(item.why, COMPASS_LIMITS.note) };
 }
 
 /**
@@ -549,7 +556,14 @@ export function checkPoints(
       )
       .map((goal) => goal.id),
   );
-  return [...new Set(value.filter((id): id is string => typeof id === 'string' && open.has(id)))];
+  return [
+    ...new Set(
+      value
+        .filter((id): id is string => typeof id === 'string')
+        .map(cleanGoalId)
+        .filter((id) => open.has(id)),
+    ),
+  ];
 }
 
 /**
