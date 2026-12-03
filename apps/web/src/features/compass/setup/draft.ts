@@ -17,10 +17,12 @@ import {
   COMPASS_LIMITS,
   defaultCompletedBy,
   normaliseSetup,
+  planStateOf,
   type CompassGoal,
   type CompassGoalKind,
   type CompassPlan,
   type CompassPlanEdits,
+  type CompassPlanState,
   type CompassPlaybookPart,
   type CompassSetup,
   type CompassTemplate,
@@ -166,6 +168,7 @@ export function compassDraftFromSetup(
             talkingPoints: [],
             keyTerms: [],
             confirmed: true,
+            state: 'locked' as const,
             edits: { added: 0, removed: [], changed: [] },
           }
         : undefined),
@@ -282,6 +285,56 @@ export function withMadePlan(draft: CompassDraft, setup: CompassSetup): CompassD
     playbook: setup.playbook ?? draft.playbook,
     plannedMinutes: draft.plannedMinutes || String(setup.plannedMinutes ?? ''),
   };
+}
+
+/**
+ * ADR-0176: where the draft's plan stands.
+ *
+ * @param draft The draft.
+ * @returns 'draft', 'edited', 'locked', or null without a plan.
+ * Called from: PlanStep.tsx, PlanCard.tsx, needsReplaceConfirm(); tests
+ */
+export function draftPlanState(draft: Pick<CompassDraft, 'plan'>): CompassPlanState | null {
+  return planStateOf(draft.plan);
+}
+
+/**
+ * ADR-0176: whether replacing the plan (another meeting type or playbook, "Make the plan again", a draft that arrives
+ * late) must first ask "Replace my plan?": an edited or locked plan is never replaced without it.
+ *
+ * @param draft The draft.
+ * @returns True when the user must confirm.
+ * Called from: PlanStep.tsx; tests
+ */
+export function needsReplaceConfirm(draft: Pick<CompassDraft, 'plan'>): boolean {
+  const state = draftPlanState(draft);
+  return state === 'edited' || state === 'locked';
+}
+
+/**
+ * ADR-0176: a change of the user's to the plan (goals, its goal line, its length): the plan is "edited" from then on.
+ *
+ * @param draft   The draft.
+ * @param changes What changed.
+ * @returns The new draft.
+ * Called from: PlanStep.tsx; tests
+ */
+export function editedDraft(draft: CompassDraft, changes: Partial<CompassDraft>): CompassDraft {
+  const next = { ...draft, ...changes };
+  return next.plan ? { ...next, plan: { ...next.plan, state: 'edited', confirmed: false } } : next;
+}
+
+/**
+ * ADR-0176: "Looks good": the plan is locked; Compass uses it exactly as it is.
+ *
+ * @param draft The draft.
+ * @returns The new draft.
+ * Called from: PlanStep.tsx; tests
+ */
+export function lockedDraft(draft: CompassDraft): CompassDraft {
+  return draft.plan
+    ? { ...draft, plan: { ...draft.plan, state: 'locked', confirmed: true } }
+    : draft;
 }
 
 /**
@@ -461,7 +514,8 @@ export interface CompassSave {
 
 /**
  * What to save, or null to leave the session without a Compass setup (Compass off on a session that never had
- * one: the session then stays exactly as it was before Compass existed). A plan the user changed counts as confirmed.
+ * one: the session then stays exactly as it was before Compass existed). ADR-0176: the plan keeps its state; a plan the
+ * user changed is at least "edited", and only "Looks good" locks it.
  *
  * @param draft The draft.
  * @returns See CompassSave.
@@ -475,12 +529,16 @@ export function compassToSave(draft: CompassDraft): CompassSave | null {
   const changed = edits.added + edits.removed.length + edits.changed.length > 0;
   const instructions = draft.instructions.trim().slice(0, COMPASS_LIMITS.instructions);
   const ask = draft.ask.trim().slice(0, COMPASS_LIMITS.ask);
+  const before = planStateOf(draft.plan);
+  const state: CompassPlanState =
+    before === 'locked' ? 'locked' : before === 'edited' || changed ? 'edited' : 'draft';
   const plan: CompassPlan | undefined =
     draft.plan || changed
       ? {
           talkingPoints: draft.plan?.talkingPoints ?? [],
           keyTerms: draft.plan?.keyTerms ?? [],
-          confirmed: draft.plan?.confirmed === true || changed,
+          confirmed: state === 'locked',
+          state,
           edits,
           ...(draft.plan?.draftedAt === undefined ? {} : { draftedAt: draft.plan.draftedAt }),
         }

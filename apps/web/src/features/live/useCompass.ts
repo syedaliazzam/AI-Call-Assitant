@@ -14,7 +14,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { normaliseSetup, type CompassSetup } from '@kite/shared';
+import { normaliseSetup, planStateOf, type CompassSetup } from '@kite/shared';
 import { compassBrief } from '@/core/compass/brief';
 import { fetchCompassAccess, sendSignals, streamCompassLive } from '@/core/compass/client';
 import { ensureCompassDigest } from '@/core/compass/digest';
@@ -127,9 +127,11 @@ export async function freshSession(
 async function keepPlan(sessionId: string, setup: CompassSetup): Promise<void> {
   const stored = await getSession(sessionId);
   if (!stored?.compass?.enabled) return;
-  if (stored.compass.plan?.confirmed && !setup.plan?.confirmed) return;
-  // ADR-0175: a plan the user saved meanwhile is never replaced by a draft.
-  if (!setup.plan?.confirmed && hasOwnPlan(normaliseSetup(stored.compass))) return;
+  // ADR-0175, ADR-0176: a draft never replaces a plan the session has (draft, edited or locked); a locked plan is
+  // replaced only by the user's own edit in the call window.
+  const incoming = planStateOf(setup.plan);
+  if (incoming === 'draft' && hasOwnPlan(normaliseSetup(stored.compass))) return;
+  if (planStateOf(stored.compass.plan) === 'locked' && incoming === null) return;
   await updateSession(sessionId, { compass: { ...setup, docIds: stored.compass.docIds } });
 }
 

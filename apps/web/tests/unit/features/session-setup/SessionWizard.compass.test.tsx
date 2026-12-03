@@ -200,7 +200,7 @@ describe('the Call plan step', () => {
     expect(session.compass!.goals.length).toBeGreaterThan(3);
   });
 
-  it('Edit adds, removes, changes and reorders goals, and the plan then counts as confirmed', async () => {
+  it('Edit adds, removes, changes and reorders goals, and the plan is then edited (ADR-0176)', async () => {
     await open({ mode: 'create' });
     await until(() => expect(document.body.textContent).toContain('Call plan'));
     await toPreferences();
@@ -232,12 +232,55 @@ describe('the Call plan step', () => {
     await until(() => expect(fake.pushed).toEqual(['/']));
     const { compass } = (await listSessions())[0]!;
     expect(compass!.plan).toMatchObject({
-      confirmed: true,
+      confirmed: false,
+      state: 'edited',
       edits: { added: 0, removed: ['why-role'], changed: ['relevant-work'] },
     });
     expect(compass!.goals.map((one) => one.id)).not.toContain('why-role');
     const order = compass!.goals.map((one) => one.id);
     expect(order.indexOf('next-steps')).toBeLessThan(order.indexOf('top-requirement'));
+  });
+
+  it('asks "Replace my plan?" before another meeting type replaces a locked plan (ADR-0176)', async () => {
+    await open({ mode: 'create' });
+    await until(() => expect(document.body.textContent).toContain('Call plan'));
+    await toPreferences();
+    await press('Next');
+    const toggle = document.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    await act(async () => toggle.click());
+    await until(() => expect(document.body.textContent).toContain('Looks good'));
+    await press('Looks good');
+    expect(fake.plans).toHaveLength(1);
+    // happy-dom has no Popover API, which the list's window uses.
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    proto.showPopover ??= () => undefined;
+    proto.hidePopover ??= () => undefined;
+    /**
+     * Chooses a meeting type in the step's first list.
+     *
+     * @param label The type's name.
+     */
+    const choose = async (label: string) => {
+      const list = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+      await act(async () => list.click());
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (one) => one.textContent?.trim() === label,
+      )!;
+      await act(async () => option.click());
+    };
+    await choose('Sales');
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'Replace my plan?',
+    );
+    await press('Keep my plan');
+    // Nothing changed: the same plan, still locked, and no new draft.
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.body.textContent).toContain('My most relevant project');
+    expect(fake.plans).toHaveLength(1);
+    await choose('Sales');
+    await press('Replace my plan');
+    await until(() => expect(fake.plans).toHaveLength(2));
+    expect(fake.plans[1]).toMatchObject({ meetingType: 'sales' });
   });
 
   it('turns a stored setup off from Edit, keeping it', async () => {

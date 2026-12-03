@@ -823,6 +823,8 @@ export function setupWithPlan(
     talkingPoints: plan.talkingPoints,
     keyTerms: plan.keyTerms,
     confirmed: false,
+    // ADR-0176: a new plan is a draft until the user edits it or presses "Looks good".
+    state: 'draft',
     edits: { added: 0, removed: [], changed: [] },
     ...(draftedAt === undefined ? {} : { draftedAt }),
   };

@@ -34,7 +34,11 @@ import { Select } from '@/ui/Select';
 import { Toggle } from '@/ui/Toggle';
 import { useCompassTemplates } from '../templates/useCompassTemplates';
 import {
+  draftPlanState,
+  editedDraft,
   editGoal,
+  lockedDraft,
+  needsReplaceConfirm,
   plannedMinutesOf,
   withCompassDocument,
   withMadePlan,
@@ -121,7 +125,21 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
   // The newest request: an older one that answers late is dropped.
   const asked = useRef(0);
 
-  const makeNow = useCallback(async () => {
+  // ADR-0176: what waits for "Replace my plan?" (an edited or locked plan is never replaced without it).
+  const [replace, setReplace] = useState<{ what: string; run: () => void } | null>(null);
+
+  /**
+   * Runs a change that replaces the plan, after "Replace my plan?" when the plan is edited or locked.
+   *
+   * @param what What the user did, in words ("Changing the meeting type").
+   * @param run  The change.
+   */
+  const guarded = (what: string, run: () => void) => {
+    if (needsReplaceConfirm(latest.current.draft)) setReplace({ what, run });
+    else run();
+  };
+
+  const makeNow = useCallback(async (replacing = false) => {
     const now = latest.current;
     const number = (asked.current += 1);
     setMaking(true);
@@ -151,6 +169,8 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
     if (number !== asked.current) return;
     setMaking(false);
     setProblem(made.failed ? planFailure(made.failed) : null);
+    // ADR-0176: a draft that arrives after the user edited or locked a plan never replaces it, unless they asked for it.
+    if (!replacing && needsReplaceConfirm(latest.current.draft)) return;
     latest.current.onChange(withMadePlan(latest.current.draft, made.setup));
   }, []);
 
@@ -208,8 +228,14 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
           options={TYPE_OPTIONS}
           value={draft.meetingType}
           onChange={(type) =>
-            onChange(
-              withMeetingType(draft, playbookFor(type, templates), getCompassAuto().includes(type)),
+            guarded('Changing the meeting type', () =>
+              latest.current.onChange(
+                withMeetingType(
+                  latest.current.draft,
+                  playbookFor(type, templates),
+                  getCompassAuto().includes(type),
+                ),
+              ),
             )
           }
         />
@@ -229,7 +255,11 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
               placeholder="Choose a playbook"
               onChange={(id) => {
                 const chosen = templates.find((candidate) => candidate.id === id);
-                if (chosen) onChange(withTemplate(draft, chosen));
+                if (chosen) {
+                  guarded('Starting from another playbook', () =>
+                    latest.current.onChange(withTemplate(latest.current.draft, chosen)),
+                  );
+                }
               }}
             />
           )}
@@ -247,7 +277,7 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
             </p>
           ) : editor ? (
             <>
-              <PlanEditor value={draft} onChange={(value) => onChange({ ...draft, ...value })} />
+              <PlanEditor value={draft} onChange={(value) => onChange(editedDraft(draft, value))} />
               <div>
                 <Button variant="secondary" onClick={() => setEditor(false)}>
                   Back to the plan
@@ -259,9 +289,9 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
               <PlanCard
                 draft={draft}
                 onEdit={() => setEditor(true)}
-                onConfirm={() => onChange({ ...draft, plan: { ...draft.plan!, confirmed: true } })}
+                onConfirm={() => onChange(lockedDraft(draft))}
                 onMoveToNice={(id) =>
-                  onChange({ ...draft, goals: editGoal(draft.goals, id, { nice: true }) })
+                  onChange(editedDraft(draft, { goals: editGoal(draft.goals, id, { nice: true }) }))
                 }
               />
             )
@@ -270,6 +300,34 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
             <p role="alert" className="text-helper text-ui-warning">
               {problem}
             </p>
+          )}
+          {replace && (
+            <section
+              role="alertdialog"
+              aria-label="Replace my plan?"
+              className="flex flex-col gap-2 rounded-card border border-ui-warning bg-ui-surface p-4"
+            >
+              <p className="text-[15px] font-semibold text-ui-heading">Replace my plan?</p>
+              <p className="text-helper text-ui-muted">
+                {replace.what} makes a new plan. Your{' '}
+                {draftPlanState(draft) === 'locked' ? 'locked' : 'edited'} plan and its changes will
+                be replaced.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    const run = replace.run;
+                    setReplace(null);
+                    run();
+                  }}
+                >
+                  Replace my plan
+                </Button>
+                <Button variant="secondary" onClick={() => setReplace(null)}>
+                  Keep my plan
+                </Button>
+              </div>
+            </section>
           )}
 
           <section aria-label="Add more" className="flex flex-col gap-2">
@@ -333,7 +391,7 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
                 variant="secondary"
                 size="sm"
                 disabled={making}
-                onClick={() => void makeNow()}
+                onClick={() => guarded('Making the plan again', () => void makeNow(true))}
               >
                 <Sparkles size={16} aria-hidden="true" />
                 Make the plan again
