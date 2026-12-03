@@ -3,6 +3,8 @@
  * nothing runs while an answer waits, a next question is always there, asked questions and a changed topic are noticed,
  * the card stays still while the user speaks, discoveries, talking points, people, a changed plan, the assistant's
  * answers in practice, user actions, failures, saving, the digest and brief, and that off means off.
+ * ADR-0175: a run sends at most the newest lines, folds older ones into the summary's note, is given up after 8 s, and a
+ * failed run never makes the next request bigger; the next run after a slow one is smaller.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompassGoal, CompassLiveRequest, CompassSetup } from '@kite/shared';
@@ -211,11 +213,12 @@ describe('a run', () => {
     // A question is on screen from the first second; the model's own comes once that one could be read.
     expect(loop.panel().askNext?.text).toBe('What range have you set aside for this?');
     test.runs[0]!.text(text);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(loop.panel().askNext).toMatchObject({ text: 'Who signs it off?', why: 'next' });
+    // ADR-0175: within the run's 8 s.
+    await vi.advanceTimersByTimeAsync(6_000);
     expect(loop.panel().goals[0]).toMatchObject({ status: 'achieved', answer: '~40k' });
     test.runs[0]!.end(DONE);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(loop.panel().askNext).toMatchObject({ text: 'Who signs it off?', why: 'next' });
     expect(loop.panel().status).toBe('listening');
     expect(loop.state()).toMatchObject({ run: 1, summary: 'They have forty thousand.' });
     expect(test.saved).toHaveBeenCalled();
@@ -251,15 +254,79 @@ describe('a run', () => {
     loop.stop();
   });
 
-  it('is given up after 12 s and the lines are sent again', async () => {
+  it('is given up after 8 s; its lines are folded into the summary, not sent again, and the next run is smaller', async () => {
     const test = rig();
     const loop = await startedLoop(test);
-    await vi.advanceTimersByTimeAsync(12_000);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(test.runs[0]!.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(test.runs[0]!.signal.aborted).toBe(true);
+    expect(test.notes.at(-1)).toMatchObject({ outcome: 'failed', code: 'too_slow', small: false });
     test.lines.push(line('u2', 'and we would also like to see a small pilot first before we sign'));
     test.changed();
     await vi.advanceTimersByTimeAsync(TICK_MS * 4);
-    expect(test.runs[1]!.body.lines.map((one) => one.id)).toEqual(['u1', 'u2']);
+    // ADR-0175: a failure never makes the next request bigger: only the new line goes, the failed one as a note.
+    expect(test.runs[1]!.body.lines.map((one) => one.id)).toEqual(['u2']);
+    expect(test.runs[1]!.body.state.summary).toContain('Not read line by line');
+    expect(test.runs[1]!.body.state.summary).toContain('about forty thousand');
+    test.runs[1]!.text(reply());
+    test.runs[1]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.notes.at(-1)).toMatchObject({ small: true, outcome: 'applied' });
+    loop.stop();
+  });
+
+  it('sends at most the newest 8 new lines and folds the older ones into the summary', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    for (let index = 1; index <= 20; index += 1) {
+      test.lines.push(
+        line(`u${index}`, `line number ${index} says a few words about the project plan`),
+      );
+    }
+    loop.start();
+    await vi.advanceTimersByTimeAsync(TICK_MS * 2);
+    const body = test.runs[0]!.body;
+    expect(body.lines.map((one) => one.id)).toEqual([
+      'u13',
+      'u14',
+      'u15',
+      'u16',
+      'u17',
+      'u18',
+      'u19',
+      'u20',
+    ]);
+    // The last turn before them goes whole (at most 4 lines); the older lines are only a note in the summary.
+    expect(body.recent.map((one) => one.id)).toEqual(['u9', 'u10', 'u11', 'u12']);
+    expect(body.state.summary).toContain('line number 1 says');
+    expect(body.state.summary).toContain('line number 8 says');
+    expect(body.state.summary).not.toContain('line number 9 says');
+    expect(test.notes.at(-1)).toBeUndefined();
+    test.runs[0]!.text(reply({ goals: [], facts: [], summary: 'A project plan was discussed.' }));
+    test.runs[0]!.end(DONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.notes.at(-1)).toMatchObject({ lines: 8, recent: 4, folded: 8 });
+    // The summary took the note in: the next run sends no note.
+    test.lines.push(line('u21', 'and one more line that brings enough new words for another run'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const next = test.runs[1]!.body;
+    expect(next.lines.map((one) => one.id)).toEqual(['u21']);
+    expect(next.recent.length).toBeLessThanOrEqual(4);
+    expect(next.state.summary).toBe('A project plan was discussed.');
+    loop.stop();
+  });
+
+  it('logs the output tokens per second of a run', async () => {
+    const test = rig();
+    const loop = await startedLoop(test);
+    test.runs[0]!.text(reply().slice(0, 20));
+    await vi.advanceTimersByTimeAsync(2_000);
+    test.runs[0]!.text(reply());
+    test.runs[0]!.end({ ...DONE, usage: { ...DONE.usage, output_tokens: 200 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.notes.at(-1)).toMatchObject({ output: 200, tps: 100 });
     loop.stop();
   });
 
@@ -333,7 +400,7 @@ describe('user actions', () => {
       { text: 'Who signs it off?', goalId: 'timeline' },
     ]);
     // The same question, again: it stays away, and what is on screen stays.
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     test.runs[1]!.text(reply({ goals: [], facts: [] }));
     test.runs[1]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
@@ -701,7 +768,7 @@ describe('practice (nobody but the user is heard)', () => {
     expect(run.body.practice).toBe(true);
     expect(run.body.lines.find((one) => one.id === 'a:a1')).toMatchObject({
       speaker: 'them',
-      who: 'Assistant',
+      who: 'Them (assistant)',
       text: 'We have about forty thousand set aside for this project in the new year, I think.',
     });
     run.text(

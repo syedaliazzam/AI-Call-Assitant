@@ -183,7 +183,38 @@ export function compassDraftFromSetup(
 }
 
 /**
- * Starts from another playbook or template. Goals the user wrote stay.
+ * ADR-0175: the goals in order, active ones first, numbered, at most COMPASS_LIMITS.goals in all. Unlike capGoals() it
+ * never moves an active goal to "Nice to have": when more than ten are active, the plan card and the editors ask which
+ * to keep (goalsOverCap()).
+ *
+ * @param goals The goals.
+ * @returns The goals.
+ * Called from: withTemplate(), withMadePlan(), editGoal(); tests
+ */
+export function orderedGoals(goals: readonly CompassGoal[]): CompassGoal[] {
+  const sorted = [...goals].sort((a, b) => a.priority - b.priority);
+  const active = sorted.filter((goal) => !goal.nice);
+  const nice = sorted.filter((goal) => goal.nice);
+  return [...active, ...nice].slice(0, COMPASS_LIMITS.goals).map((goal, priority) => ({
+    ...goal,
+    priority,
+  }));
+}
+
+/**
+ * ADR-0175: how many active goals are over the cap of ten (0 when within it). The plan cannot be confirmed or saved
+ * while any are: the user chooses which go to "Nice to have".
+ *
+ * @param goals The goals.
+ * @returns The number to move.
+ * Called from: PlanCard.tsx, GoalsEditor.tsx, LivePlanEditor.tsx, SessionWizard.tsx; tests
+ */
+export function goalsOverCap(goals: readonly CompassGoal[]): number {
+  return Math.max(0, goals.filter((goal) => !goal.nice).length - COMPASS_LIMITS.activeGoals);
+}
+
+/**
+ * Starts from another playbook or template. Goals the user wrote stay (ADR-0175: active, never moved by themselves).
  *
  * @param draft    The draft.
  * @param template The template.
@@ -198,7 +229,7 @@ export function withTemplate(draft: CompassDraft, template: CompassTemplate): Co
   return {
     ...draft,
     ...parts,
-    goals: capGoals([...parts.goals, ...own].map((goal, priority) => ({ ...goal, priority }))),
+    goals: orderedGoals([...parts.goals, ...own].map((goal, priority) => ({ ...goal, priority }))),
   };
 }
 
@@ -221,7 +252,8 @@ export function withMeetingType(
 }
 
 /**
- * Takes over a plan that was made. Goals the user wrote stay, after the plan's.
+ * Takes over a plan that was made. Goals the user wrote stay, after the plan's active ones (ADR-0175: active, never moved
+ * to "Nice to have" by themselves).
  *
  * @param draft The draft.
  * @param setup The made plan.
@@ -238,10 +270,13 @@ export function withMadePlan(draft: CompassDraft, setup: CompassSetup): CompassD
     templateId: setup.templateId ?? draft.templateId,
     templateVersion: setup.templateVersion ?? draft.templateVersion,
     goal: setup.goal,
-    goals: capGoals([
-      ...setup.goals,
-      ...own.map((goal, index) => ({ ...goal, priority: setup.goals.length + index })),
-    ]),
+    goals: orderedGoals(
+      [
+        ...setup.goals.filter((goal) => !goal.nice),
+        ...own.map((goal) => ({ ...goal, nice: false })),
+        ...setup.goals.filter((goal) => goal.nice),
+      ].map((goal, priority) => ({ ...goal, priority })),
+    ),
     base: setup.goals,
     plan: setup.plan,
     playbook: setup.playbook ?? draft.playbook,
@@ -261,8 +296,8 @@ function numbered(goals: readonly CompassGoal[]): CompassGoal[] {
 }
 
 /**
- * Adds an empty goal of the user's at the end of the active list (in "Nice to have" once ten are active; nothing once
- * the plan is full).
+ * Adds an empty goal of the user's at the end of the active list (nothing once the plan is full). ADR-0175: also past ten
+ * active goals; the editor then asks which go to "Nice to have" (before, the new one went there by itself).
  *
  * @param goals All goals.
  * @param kind  Its kind.
@@ -278,7 +313,6 @@ export function addGoal(
   if (goals.length >= COMPASS_LIMITS.goals) return [...goals];
   const active = goals.filter((goal) => !goal.nice);
   const nice = goals.filter((goal) => goal.nice);
-  const full = active.length >= COMPASS_LIMITS.activeGoals;
   const goal: CompassGoal = {
     id,
     title: '',
@@ -287,9 +321,8 @@ export function addGoal(
     completedBy: defaultCompletedBy(kind),
     source: { kind: 'user' },
     priority: 0,
-    ...(full ? { nice: true } : {}),
   };
-  return numbered(full ? [...active, ...nice, goal] : [...active, goal, ...nice]);
+  return numbered([...active, goal, ...nice]);
 }
 
 /** What an edit may change. */
@@ -327,7 +360,8 @@ export function editGoal(
     // Moving it to another list is not a change of its words.
     return moved ? next : { ...next, source: { kind: 'user' as const } };
   });
-  return 'nice' in changes ? capGoals(list) : list;
+  // ADR-0175: making one active never moves another to "Nice to have" (capGoals() did); the editor asks instead.
+  return 'nice' in changes ? orderedGoals(list) : list;
 }
 
 /**

@@ -316,11 +316,10 @@ describe('checkAskNext', () => {
     ...over,
   });
 
-  it('keeps a good question with at most three others', () => {
+  it('keeps a good question with at most two others (ADR-0175)', () => {
     expect(checkAskNext(ask, context())?.alternatives.map((one) => one.text)).toEqual([
       'Who signs it off?',
       'How does a decision get made?',
-      'Who else is involved?',
     ]);
   });
 

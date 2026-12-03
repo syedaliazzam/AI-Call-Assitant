@@ -238,6 +238,36 @@ export function carryOverGoals(
   return capGoals(list.map((goal, priority) => ({ ...goal, priority })));
 }
 
+/**
+ * ADR-0175: adds the open items of earlier calls to a plan the user saved, as "Nice to have" only (tracked, never
+ * asked about), after the plan's own goals and within the plan's limit. The user's goals stay exactly as they are:
+ * before, the items went in after the first three goals and pushed the user's own past ten into "Nice to have".
+ *
+ * @param goals  The saved plan's goals.
+ * @param memory The memory.
+ * @returns The goals.
+ * Called from: planSession.ts planForCall(); tests
+ */
+export function carryOverAsNice(
+  goals: readonly CompassGoal[],
+  memory: CompassMemory,
+): CompassGoal[] {
+  const room = COMPASS_LIMITS.goals - goals.length;
+  const fresh = memory.open
+    .slice(0, COMPASS_LIMITS.carryOver)
+    .map(openItemGoal)
+    .filter(
+      (goal) => !goals.some((one) => one.id === goal.id || similarQuestions(one.title, goal.title)),
+    )
+    .slice(0, Math.max(0, room));
+  if (fresh.length === 0) return [...goals];
+  const last = goals.reduce((most, goal) => Math.max(most, goal.priority), -1);
+  return [
+    ...goals,
+    ...fresh.map((goal, index) => ({ ...goal, nice: true, priority: last + 1 + index })),
+  ];
+}
+
 /** A plan, ready to be shown on the card. */
 export interface AssembledPlan {
   /** The meeting's goal in one sentence. */

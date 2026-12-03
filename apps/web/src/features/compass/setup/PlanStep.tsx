@@ -34,6 +34,7 @@ import { Select } from '@/ui/Select';
 import { Toggle } from '@/ui/Toggle';
 import { useCompassTemplates } from '../templates/useCompassTemplates';
 import {
+  editGoal,
   plannedMinutesOf,
   withCompassDocument,
   withMadePlan,
@@ -259,6 +260,9 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
                 draft={draft}
                 onEdit={() => setEditor(true)}
                 onConfirm={() => onChange({ ...draft, plan: { ...draft.plan!, confirmed: true } })}
+                onMoveToNice={(id) =>
+                  onChange({ ...draft, goals: editGoal(draft.goals, id, { nice: true }) })
+                }
               />
             )
           )}

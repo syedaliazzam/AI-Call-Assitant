@@ -42,6 +42,9 @@ export const MIN_CONFIDENCE_ON_DEVICE = 0.7;
 /** A question like one shown this recently is a repeat, ms. */
 export const REPEAT_WINDOW_MS = 10 * 60_000;
 
+/** ADR-0175: the most alternatives a question keeps (one suggestion and two others on the card). */
+export const MAX_ALTERNATIVES = 2;
+
 /** Why a question was not shown. */
 export type AskDropReason =
   'shape' | 'unknown-goal' | 'confidence' | 'achieved' | 'repeat' | 'skipped' | 'calm';
@@ -519,7 +522,7 @@ export function checkAskNext(
   });
   const [first, ...rest] = passing;
   if (!first) return null;
-  return { ...first, confidence: item.confidence, alternatives: rest.slice(0, 3) };
+  return { ...first, confidence: item.confidence, alternatives: rest.slice(0, MAX_ALTERNATIVES) };
 }
 
 /**

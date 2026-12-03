@@ -3,7 +3,8 @@
  * (templates/TemplateEditor.tsx) and apps/web/src/core/storage/compassPrefs.ts (ADR-0170): the Call plan draft (playbook,
  * meeting type, a made plan, add / edit / remove / move / nice to have, what counts as an edit, documents, what is
  * saved), the source chips, a plan edited during the call, a plan as a template, and "Turn Compass on automatically for"
- * (all off by default). Invented content only.
+ * (all off by default). ADR-0175: past ten active goals nothing is moved to "Nice to have" by itself; the plan card,
+ * the editors and the wizard ask which to keep. Invented content only.
  */
 import {
   activeGoals,
@@ -21,7 +22,9 @@ import {
   defaultMeetingType,
   editGoal,
   emptyCompassDraft,
+  goalsOverCap,
   moveGoal,
+  orderedGoals,
   planEdits,
   plannedMinutesOf,
   removeGoal,
@@ -126,18 +129,51 @@ describe('the draft', () => {
     ]);
   });
 
-  it('keeps ten active goals: the next one is "Nice to have", and can change places', () => {
+  it('never moves the user’s goals to "Nice to have" by itself: past ten it asks (ADR-0175)', () => {
     let goals: CompassGoal[] = [];
     for (let i = 0; i < 12; i += 1) goals = addGoal(goals, 'learn', `g-${i}`);
-    expect(activeGoals(goals)).toHaveLength(COMPASS_LIMITS.activeGoals);
-    expect(goals.filter((one) => one.nice).map((one) => one.id)).toEqual(['g-10', 'g-11']);
+    expect(activeGoals(goals)).toHaveLength(12);
+    expect(goalsOverCap(goals)).toBe(2);
     goals = editGoal(goals, 'g-0', { nice: true });
+    goals = editGoal(goals, 'g-11', { nice: true });
+    expect(goalsOverCap(goals)).toBe(0);
+    expect(
+      goals
+        .filter((one) => one.nice)
+        .map((one) => one.id)
+        .sort(),
+    ).toEqual(['g-0', 'g-11']);
+    // Making one active again moves no other one: the plan is over the cap until the user chooses.
     goals = editGoal(goals, 'g-11', { nice: false });
     expect(activeGoals(goals).map((one) => one.id)).toContain('g-11');
+    expect(goals.find((one) => one.id === 'g-10')!.nice).toBeUndefined();
+    expect(goalsOverCap(goals)).toBe(1);
+    expect(orderedGoals(goals).filter((one) => !one.nice)).toHaveLength(11);
     // Moving between the lists is no change of words.
     expect(planEdits(TWO, editGoal(TWO, 'when', { nice: true })).changed).toEqual([]);
     for (let i = 12; i < 30; i += 1) goals = addGoal(goals, 'learn', `g-${i}`);
     expect(goals).toHaveLength(COMPASS_LIMITS.goals);
+  });
+
+  it('keeps the user’s own goals active when a plan is made, and asks when that passes ten (ADR-0175)', () => {
+    const plan = Array.from({ length: 10 }, (_, index) =>
+      goal(`p${index}`, `Plan goal ${index}`, { priority: index }),
+    );
+    const own = [
+      goal('mine-1', 'My first', { priority: 0, source: { kind: 'user' } }),
+      goal('mine-2', 'My second', { priority: 1, source: { kind: 'user' } }),
+    ];
+    const draft = withMadePlan(
+      { ...emptyCompassDraft('sales'), enabled: true, goals: own },
+      setup([...plan, goal('n1', 'Nice one', { priority: 10, nice: true })], { plan: PLAN }),
+    );
+    expect(activeGoals(draft.goals).map((one) => one.id)).toEqual([
+      ...plan.map((one) => one.id),
+      'mine-1',
+      'mine-2',
+    ]);
+    expect(draft.goals.filter((one) => one.nice).map((one) => one.id)).toEqual(['n1']);
+    expect(goalsOverCap(draft.goals)).toBe(2);
   });
 
   it('counts what was added, removed and changed; a new order is no edit', () => {
