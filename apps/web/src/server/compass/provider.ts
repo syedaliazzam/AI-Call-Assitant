@@ -94,8 +94,11 @@ export const COMPASS_MAX_TOKENS = {
    * A live run. ADR-0175: 300 (was 2,000): the developer's practice test had replies of up to 640 tokens taking up to
    * 10 s; the contract now asks for changes only, short notes, two alternatives and a short summary, so a reply
    * usually needs 100 to 250. A reply cut here keeps every part that arrived whole (core/compass/loop.ts).
+   * 3 Dec 2026: 600. In the developer's call log 11 of 18 runs stopped at exactly 300 tokens and ended as bad JSON,
+   * so 300 cut real replies short. 600 leaves room for them; the fast settings (reasoning off, 8 new lines, 8 s
+   * device limit) are unchanged, and a reply only uses what it needs.
    */
-  live: 300,
+  live: 600,
   /** A plan. */
   plan: 4_500,
   /** A digest (1,500 tokens, with room for the JSON around it). */
