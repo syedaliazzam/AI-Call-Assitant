@@ -144,10 +144,20 @@ describe('the question', () => {
   it('stays 10 s before another replaces it', () => {
     const first = showAsk(emptyCompassState('c', GOALS), ASK, NOW);
     expect(first.outcome).toBe('shown');
-    const other = { ...ASK, text: 'Who decides?' };
+    const other = { ...ASK, text: 'Who decides?', goalId: 'decision' };
     expect(showAsk(first.state, other, NOW + ASK_MIN_SHOWN_MS - 1).outcome).toBe('early');
     expect(showAsk(first.state, ASK, NOW + 1).outcome).toBe('same');
     expect(showAsk(first.state, other, NOW + ASK_MIN_SHOWN_MS).outcome).toBe('shown');
+  });
+
+  it('ADR-0176: in other words for the same goal, changes in place without a new line in the log', () => {
+    const first = showAsk(emptyCompassState('c', GOALS), ASK, NOW);
+    const reworded = { ...ASK, text: 'What range would work for the pilot?' };
+    expect(showAsk(first.state, reworded, NOW + 1).outcome).toBe('early');
+    const later = showAsk(first.state, reworded, NOW + ASK_MIN_SHOWN_MS);
+    expect(later.outcome).toBe('reworded');
+    expect(later.state.askNext).toMatchObject({ text: reworded.text, shownAt: NOW });
+    expect(later.state.log).toEqual(first.state.log);
   });
 
   it('leaves once its goal is achieved, not before it could be read', () => {

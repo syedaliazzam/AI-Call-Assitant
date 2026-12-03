@@ -1,7 +1,8 @@
 /**
  * Tests src/core/compass/{ask,similar,stages}.ts (ADR-0171): the next question from the goals' own (what was shown, asked
  * and skipped, the closing goals, actions that lack something), whether a line asks a question, when the talk has left a
- * topic, examples that do not count, numbers and names, the stages, wrap-up cues, and the heads-up line.
+ * topic, examples that do not count, numbers and names, the stages, wrap-up cues, and the heads-up line. ADR-0176: the
+ * goal code chooses to ask about, time pressure, a question about a goal in any words, currencies and units.
  */
 import { builtInTemplate, type CompassLogEntry, type CompassState } from '@kite/shared';
 import { describe, expect, it } from 'vitest';
@@ -9,17 +10,21 @@ import {
   actionQuestions,
   nextQuestion,
   offTopicTurns,
+  pickTargets,
+  shortOfTime,
   whyLine,
   type NextQuestionInput,
 } from '@/core/compass/ask';
 import { isUserSpeaking } from '@/core/compass/calm';
 import {
+  asksAboutGoal,
   asksSame,
   matchesNotCount,
   namesFrom,
   namesIn,
   numbersFrom,
   numbersIn,
+  unitsFrom,
 } from '@/core/compass/similar';
 import { headsUp, isWrapUp, nearEnd, stageNow } from '@/core/compass/stages';
 import { emptyCompassState } from '@/core/compass/state';
@@ -154,6 +159,85 @@ describe('the next question', () => {
   });
 });
 
+describe('ADR-0176: the goal to ask about, chosen by code', () => {
+  const NOW = 10 * 60_000;
+
+  /**
+   * The goals pickTargets() puts first.
+   *
+   * @param over   Other inputs.
+   * @param status Each goal's status (missing when not named).
+   * @returns The goal ids, best first.
+   */
+  const order = (
+    over: Partial<Parameters<typeof pickTargets>[0]> = {},
+    status: Record<string, { status: 'partial' | 'achieved'; note?: string }> = {},
+  ) => {
+    const state = emptyCompassState('c', GOALS);
+    return pickTargets({
+      goals: GOALS,
+      state: {
+        ...state,
+        goals: state.goals.map((one) => ({ ...one, ...status[one.id] })),
+      },
+      closing: false,
+      closingGoalIds: [],
+      lines: [],
+      now: NOW,
+      ...over,
+    });
+  };
+
+  it('asks about the first open must-have, with its ready question; points to make come last', () => {
+    expect(order().map((one) => one.goalId)).toEqual(['budget', 'timeline', 'value']);
+    expect(order()[0]!.text).toBe('What range have you set aside?');
+  });
+
+  it('brings forward the goal the talk is on, and a goal only partly answered asks what is unclear', () => {
+    const lines = [
+      settled('t1', 'them', 'We need it running before the season, timeline is tight', NOW - 1_000),
+    ];
+    expect(order({ lines })[0]!.goalId).toBe('timeline');
+    const partial = order({}, { budget: { status: 'partial', note: 'only for this year' } });
+    expect(partial[0]).toMatchObject({
+      goalId: 'budget',
+      text: 'Could you say a bit more about budget: only for this year?',
+    });
+  });
+
+  it('rests a goal just asked, skipped or left behind, and puts closing goals first near the end', () => {
+    const asked = { ...emptyCompassState('c', GOALS) };
+    const log = [entry('What range have you set aside?', 'budget', 'used', NOW - 60_000)];
+    expect(order({ state: { ...asked, log } })[0]!.goalId).toBe('timeline');
+    // Long ago: it is the first again.
+    const old = [entry('What range have you set aside?', 'budget', 'used', NOW - 9 * 60_000)];
+    expect(order({ state: { ...asked, log: old } })[0]!.goalId).toBe('budget');
+    expect(order({ rest: 'budget' })[0]!.goalId).toBe('timeline');
+    expect(order({ closing: true, closingGoalIds: ['timeline'] })[0]!.goalId).toBe('timeline');
+  });
+
+  it('asks about "Nice to have" only when every must-have is covered', () => {
+    expect(order().some((one) => one.goalId === 'extra')).toBe(false);
+    const done = { status: 'achieved' as const };
+    expect(order({}, { budget: done, timeline: done, value: done })[0]!.goalId).toBe('extra');
+  });
+
+  it('closes when the open must-haves need more time than is left', () => {
+    expect(shortOfTime(3, 25, 30)).toBe(true);
+    expect(shortOfTime(2, 25, 30)).toBe(false);
+    expect(shortOfTime(3, 25, undefined)).toBe(false);
+    expect(shortOfTime(0, 29, 30)).toBe(false);
+  });
+
+  it('knows a question about the goal in other words, and never a point to make', () => {
+    const budget = GOALS[0]!;
+    expect(asksAboutGoal('So what kind of budget range are we talking about?', budget)).toBe(true);
+    expect(asksAboutGoal('We set a budget range already.', budget)).toBe(false);
+    expect(asksAboutGoal('What is the weather like there?', budget)).toBe(false);
+    expect(asksAboutGoal('Can I talk about value?', GOALS[2]!)).toBe(false);
+  });
+});
+
 describe('a line that asks a question', () => {
   const ASK = 'What budget have you set aside for this?';
   it('is recognised by its meaning, not its exact words', () => {
@@ -215,6 +299,19 @@ describe('numbers and names', () => {
     expect(numbersFrom('~$25k max', 'around twenty thousand dollars')).toBe(false);
     // A number written as a word is no figure to check.
     expect(numbersFrom('one of them', 'nothing')).toBe(true);
+  });
+
+  it('ADR-0176: never takes a currency or a unit its source does not have', () => {
+    const report =
+      'Budget: 240,000 planned, forecast 265,000 (overrun 25,000). Pilot: 8 weeks, 6% fewer errors.';
+    expect(unitsFrom('Approve the £25,000 overrun', report)).toBe(false);
+    expect(unitsFrom('Approve the 25,000 overrun', report)).toBe(true);
+    expect(unitsFrom('$30,000 to paid search', 'Q3 marketing spend (USD)')).toBe(true);
+    expect(unitsFrom('€30,000 to paid search', 'Q3 marketing spend (USD)')).toBe(false);
+    expect(unitsFrom('An 8-week pilot', report)).toBe(true);
+    expect(unitsFrom('An 8-month pilot', report)).toBe(false);
+    expect(unitsFrom('6 percent fewer errors', report)).toBe(true);
+    expect(unitsFrom('7% fewer errors', report)).toBe(false);
   });
 
   it('finds names in the middle of a sentence, in capitals, and with digits or inner capitals', () => {

@@ -134,6 +134,16 @@ describe('goals, facts, points and warning', () => {
     expect(drops).toEqual({ 'unknown-goal': 2, shape: 1, quote: 1 });
   });
 
+  it('ADR-0176: reads goal ids written with brackets or quotes', () => {
+    const changes = checkGoalChanges(
+      [{ id: '[budget]', status: 'achieved', correction: false, evidence: [real], note: '' }],
+      GOALS,
+      LINES,
+    );
+    expect(changes.map((change) => change.id)).toEqual(['budget']);
+    expect(checkPoints(['"support"'], GOALS, state())).toEqual(['support']);
+  });
+
   it('keeps facts with a real quote only, cut to their limits', () => {
     const facts = checkFacts(
       [
@@ -354,25 +364,33 @@ describe('checkAskNext', () => {
     expect(checkAskNext(alone, context({ state: achieved }))).toBeNull();
   });
 
-  it('drops one like a question shown in the last 10 minutes, not an older one', () => {
+  it('ADR-0176: drops one like a question of the same goal shown in the last 3 minutes; never the goal on screen', () => {
     const drops: DropCounts = {};
-    const shown = (at: number) =>
+    const shown = (at: number, goalId = 'budget', onScreen = false) =>
       context({
         state: state({
-          log: [
-            {
-              text: 'What budget did you set aside?',
-              goalId: 'budget',
-              status: 'shown',
-              at,
-            },
-          ],
+          log: [{ text: 'What budget did you set aside?', goalId, status: 'shown', at }],
+          ...(onScreen
+            ? {
+                askNext: {
+                  text: 'What budget did you set aside?',
+                  goalId: 'budget',
+                  why: '',
+                  alternatives: [],
+                  shownAt: at,
+                },
+              }
+            : {}),
         }),
       });
     const alone = { ...ask, alternatives: [] };
-    expect(checkAskNext(alone, shown(NOW - 9 * 60_000), drops)).toBeNull();
+    expect(checkAskNext(alone, shown(NOW - 2 * 60_000), drops)).toBeNull();
     expect(drops).toEqual({ 'ask-repeat': 1 });
-    expect(checkAskNext(alone, shown(NOW - 11 * 60_000))).not.toBeNull();
+    expect(checkAskNext(alone, shown(NOW - 4 * 60_000))).not.toBeNull();
+    // Like a question of another goal: not a repeat.
+    expect(checkAskNext(alone, shown(NOW - 60_000, 'decision'))).not.toBeNull();
+    // The goal on screen in other words: reworded in place, never dropped.
+    expect(checkAskNext(alone, shown(NOW - 60_000, 'budget', true))).not.toBeNull();
   });
 
   it('never brings back a skipped one', () => {

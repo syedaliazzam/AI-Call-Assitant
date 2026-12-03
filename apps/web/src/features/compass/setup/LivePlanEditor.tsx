@@ -45,6 +45,8 @@ export function editedSetup(setup: CompassSetup, value: EditablePlan): CompassSe
       talkingPoints: setup.plan?.talkingPoints ?? [],
       keyTerms: setup.plan?.keyTerms ?? [],
       confirmed: true,
+      // ADR-0176: "Looks good" in the call window locks the plan.
+      state: 'locked',
       edits: {
         added: (before?.added ?? 0) + edits.added,
         removed: [...new Set([...(before?.removed ?? []), ...edits.removed])],

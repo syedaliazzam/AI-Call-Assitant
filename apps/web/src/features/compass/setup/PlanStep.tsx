@@ -2,12 +2,14 @@
  * File: apps/web/src/features/compass/setup/PlanStep.tsx
  * Purpose: The optional "Call plan" step of the Create / Edit session wizard (ADR-0170): Compass on or off, the kind of
  *          meeting, one optional line, and the plan card made by itself from the playbook, the session's documents and
- *          details and earlier calls. "Edit" changes the plan, "Looks good" confirms it; more documents are optional.
+ *          details and earlier calls. ADR-0176: the card is the editor (everything edited in place, "Fix it for me"),
+ *          "Looks good" locks the plan, and nothing replaces an edited or locked plan without "Replace my plan?".
+ *          More documents are optional.
  * Used by: src/features/session-setup/SessionWizard.tsx (only for accounts that may use Compass)
  * Depends on: src/core/compass/planSession.ts (makePlan), src/core/documents/extract.ts,
  *             src/core/storage/compassPrefs.ts, src/features/compass/templates/useCompassTemplates.ts, ./draft.ts,
- *             ./PlanCard.tsx, ./PlanEditor.tsx, src/ui (Button, Input, Select, Toggle)
- * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
+ *             ./PlanCard.tsx, ./FixIt.tsx, src/ui (Button, Input, Select, Toggle)
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0176
  *
  * Compass documents are kept apart from the session's documents and never reach the answers. Text is never logged.
  */
@@ -24,7 +26,7 @@ import {
   type CompassErrorCode,
   type MeetingType,
 } from '@kite/shared';
-import { makePlan } from '@/core/compass/planSession';
+import { editPlan, makePlan, type PlanSubject } from '@/core/compass/planSession';
 import { extractText } from '@/core/documents/extract';
 import { getCompassAuto } from '@/core/storage/compassPrefs';
 import { UPLOAD_ACCEPT } from '@/features/library/useLibraryUpload';
@@ -34,7 +36,10 @@ import { Select } from '@/ui/Select';
 import { Toggle } from '@/ui/Toggle';
 import { useCompassTemplates } from '../templates/useCompassTemplates';
 import {
-  editGoal,
+  draftPlanState,
+  editedDraft,
+  lockedDraft,
+  needsReplaceConfirm,
   plannedMinutesOf,
   withCompassDocument,
   withMadePlan,
@@ -42,8 +47,8 @@ import {
   withTemplate,
   type CompassDraft,
 } from './draft';
+import { FixIt } from './FixIt';
 import { PlanCard } from './PlanCard';
-import { PlanEditor } from './PlanEditor';
 
 /** The line under the switch. */
 export const COMPASS_NOTE =
@@ -68,6 +73,36 @@ function planFailure(code: CompassErrorCode): string {
     return 'Compass has reached its limit for today: this is the playbook alone.';
   }
   return 'The planner could not be reached: this is the playbook alone. Make the plan again later.';
+}
+
+/**
+ * What a plan is made for, from the step's draft and the session's details.
+ *
+ * @param draft The step's draft.
+ * @param about The session's details and documents.
+ * @returns The subject for makePlan() and editPlan().
+ * Called from: PlanStep (makeNow, "Fix it for me")
+ */
+function subjectOf(draft: CompassDraft, about: PlanAbout): PlanSubject {
+  const minutes = plannedMinutesOf(draft.plannedMinutes);
+  return {
+    sessionId: about.sessionId,
+    setup: {
+      enabled: true,
+      meetingType: draft.meetingType,
+      templateId: draft.templateId,
+      ask: draft.ask.trim().slice(0, COMPASS_LIMITS.ask),
+      instructions: draft.instructions,
+      docIds: [],
+      goal: draft.goal,
+      ...(minutes === undefined ? {} : { plannedMinutes: minutes }),
+    },
+    company: about.company,
+    role: about.role,
+    description: about.description,
+    instructions: about.instructions,
+    documents: [...about.documents, ...draft.documents.map(({ name, text }) => ({ name, text }))],
+  };
 }
 
 /** What the plan is made from, besides the step's own fields. */
@@ -109,7 +144,6 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
   const { templates, ready } = useCompassTemplates();
   const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [editor, setEditor] = useState(false);
   const [reading, setReading] = useState(0);
   const [problems, setProblems] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -121,36 +155,31 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
   // The newest request: an older one that answers late is dropped.
   const asked = useRef(0);
 
-  const makeNow = useCallback(async () => {
+  // ADR-0176: what waits for "Replace my plan?" (an edited or locked plan is never replaced without it).
+  const [replace, setReplace] = useState<{ what: string; run: () => void } | null>(null);
+
+  /**
+   * Runs a change that replaces the plan, after "Replace my plan?" when the plan is edited or locked.
+   *
+   * @param what What the user did, in words ("Changing the meeting type").
+   * @param run  The change.
+   */
+  const guarded = (what: string, run: () => void) => {
+    if (needsReplaceConfirm(latest.current.draft)) setReplace({ what, run });
+    else run();
+  };
+
+  const makeNow = useCallback(async (replacing = false) => {
     const now = latest.current;
     const number = (asked.current += 1);
     setMaking(true);
     setProblem(null);
-    const minutes = plannedMinutesOf(now.draft.plannedMinutes);
-    const made = await makePlan({
-      sessionId: now.about.sessionId,
-      setup: {
-        enabled: true,
-        meetingType: now.draft.meetingType,
-        templateId: now.draft.templateId,
-        ask: now.draft.ask.trim().slice(0, COMPASS_LIMITS.ask),
-        instructions: now.draft.instructions,
-        docIds: [],
-        goal: now.draft.goal,
-        ...(minutes === undefined ? {} : { plannedMinutes: minutes }),
-      },
-      company: now.about.company,
-      role: now.about.role,
-      description: now.about.description,
-      instructions: now.about.instructions,
-      documents: [
-        ...now.about.documents,
-        ...now.draft.documents.map(({ name, text }) => ({ name, text })),
-      ],
-    });
+    const made = await makePlan(subjectOf(now.draft, now.about));
     if (number !== asked.current) return;
     setMaking(false);
     setProblem(made.failed ? planFailure(made.failed) : null);
+    // ADR-0176: a draft that arrives after the user edited or locked a plan never replaces it, unless they asked for it.
+    if (!replacing && needsReplaceConfirm(latest.current.draft)) return;
     latest.current.onChange(withMadePlan(latest.current.draft, made.setup));
   }, []);
 
@@ -208,8 +237,14 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
           options={TYPE_OPTIONS}
           value={draft.meetingType}
           onChange={(type) =>
-            onChange(
-              withMeetingType(draft, playbookFor(type, templates), getCompassAuto().includes(type)),
+            guarded('Changing the meeting type', () =>
+              latest.current.onChange(
+                withMeetingType(
+                  latest.current.draft,
+                  playbookFor(type, templates),
+                  getCompassAuto().includes(type),
+                ),
+              ),
             )
           }
         />
@@ -229,7 +264,11 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
               placeholder="Choose a playbook"
               onChange={(id) => {
                 const chosen = templates.find((candidate) => candidate.id === id);
-                if (chosen) onChange(withTemplate(draft, chosen));
+                if (chosen) {
+                  guarded('Starting from another playbook', () =>
+                    latest.current.onChange(withTemplate(latest.current.draft, chosen)),
+                  );
+                }
               }}
             />
           )}
@@ -245,31 +284,61 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
             <p role="status" className="text-[14px] text-ui-muted">
               Making your plan…
             </p>
-          ) : editor ? (
-            <>
-              <PlanEditor value={draft} onChange={(value) => onChange({ ...draft, ...value })} />
-              <div>
-                <Button variant="secondary" onClick={() => setEditor(false)}>
-                  Back to the plan
-                </Button>
-              </div>
-            </>
           ) : (
             draft.plan && (
+              // ADR-0176: one screen: the card is the editor.
               <PlanCard
                 draft={draft}
-                onEdit={() => setEditor(true)}
-                onConfirm={() => onChange({ ...draft, plan: { ...draft.plan!, confirmed: true } })}
-                onMoveToNice={(id) =>
-                  onChange({ ...draft, goals: editGoal(draft.goals, id, { nice: true }) })
-                }
-              />
+                onEdit={(changes) => onChange(editedDraft(latest.current.draft, changes))}
+                onConfirm={() => onChange(lockedDraft(latest.current.draft))}
+              >
+                <FixIt
+                  run={(instruction) =>
+                    editPlan(
+                      subjectOf(latest.current.draft, latest.current.about),
+                      latest.current.draft.goals,
+                      instruction,
+                    )
+                  }
+                  onApply={(goals) =>
+                    latest.current.onChange(editedDraft(latest.current.draft, { goals }))
+                  }
+                />
+              </PlanCard>
             )
           )}
           {problem && (
             <p role="alert" className="text-helper text-ui-warning">
               {problem}
             </p>
+          )}
+          {replace && (
+            <section
+              role="alertdialog"
+              aria-label="Replace my plan?"
+              className="flex flex-col gap-2 rounded-card border border-ui-warning bg-ui-surface p-4"
+            >
+              <p className="text-[15px] font-semibold text-ui-heading">Replace my plan?</p>
+              <p className="text-helper text-ui-muted">
+                {replace.what} makes a new plan. Your{' '}
+                {draftPlanState(draft) === 'locked' ? 'locked' : 'edited'} plan and its changes will
+                be replaced.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    const run = replace.run;
+                    setReplace(null);
+                    run();
+                  }}
+                >
+                  Replace my plan
+                </Button>
+                <Button variant="secondary" onClick={() => setReplace(null)}>
+                  Keep my plan
+                </Button>
+              </div>
+            </section>
           )}
 
           <section aria-label="Add more" className="flex flex-col gap-2">
@@ -333,7 +402,7 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
                 variant="secondary"
                 size="sm"
                 disabled={making}
-                onClick={() => void makeNow()}
+                onClick={() => guarded('Making the plan again', () => void makeNow(true))}
               >
                 <Sparkles size={16} aria-hidden="true" />
                 Make the plan again

@@ -1,55 +1,115 @@
 /**
  * File: apps/web/src/features/compass/setup/GoalsEditor.tsx
- * Purpose: The goal list of a Compass plan, template or playbook (ADR-0170): title, what counts as done, learn or say,
- *          who completes it, ready questions and examples that do not count; add, remove, drag (or the arrow buttons)
- *          to reorder, and move to or from "Nice to have". Controlled: the owner holds the goals.
- * Used by: ./PlanEditor.tsx, src/features/compass/templates/TemplateEditor.tsx
- * Depends on: lucide-react, ./draft.ts, src/ui (Button, Select)
- * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md
+ * Purpose: The goal list of a Compass plan, template or playbook, edited in place (ADR-0176, replacing ADR-0170's
+ *          rows of text boxes): every row shows its kind (Learn / Say / Agree), its title and "done when" as text that
+ *          turns into a box when clicked; one click changes the kind, deletes the goal, or moves it between
+ *          "Must-have" and "Nice to have"; drag (or the arrow buttons) reorders it. Ready questions and examples that
+ *          do not count open under "Questions". Controlled: the owner holds the goals.
+ * Used by: ./PlanCard.tsx, ./PlanEditor.tsx, src/features/compass/templates/TemplateEditor.tsx
+ * Depends on: lucide-react, ./draft.ts, ./InlineText.tsx, src/ui/Button.tsx, @kite/shared
+ * Architecture: docs/decisions/ADR-0176-compass-planner-v2-and-plan-states.md
+ *
+ * Goal text is the user's content: never logged.
  */
 'use client';
 
-import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, Plus, X } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
 import {
+  COMPASS_GOAL_KINDS,
   COMPASS_LIMITS,
   goalProblem,
-  type CompassCompletedBy,
   type CompassGoal,
   type CompassGoalKind,
+  type CompassSource,
 } from '@kite/shared';
 import { Button } from '@/ui/Button';
-import { Select } from '@/ui/Select';
 import { addGoal, editGoal, goalsOverCap, moveGoal, removeGoal } from './draft';
+import { InlineText } from './InlineText';
 
 /** Small icons. */
 const ICON = { size: 16, 'aria-hidden': true } as const;
 
-/** The kinds of goal. */
-const KINDS: readonly { value: CompassGoalKind; label: string }[] = [
-  { value: 'learn', label: 'Learn from them' },
-  { value: 'say', label: 'Say to them' },
-];
+/** What each kind is called, and who completes it. */
+export const KIND_LABELS: Readonly<Record<CompassGoalKind, { label: string; who: string }>> = {
+  learn: { label: 'Learn', who: 'they say it' },
+  say: { label: 'Say', who: 'you say it' },
+  agree: { label: 'Agree', who: 'both settle it' },
+};
 
-/** Who completes a goal. */
-const SIDES: readonly { value: CompassCompletedBy; label: string }[] = [
-  { value: 'them', label: 'They say it' },
-  { value: 'you', label: 'You say it' },
-  { value: 'either', label: 'Either side' },
-];
+/** The colours of the kind chips (theme tokens only: the palette has green and amber; Learn stays neutral). */
+const KIND_TONE: Readonly<Record<CompassGoalKind, string>> = {
+  learn: 'border-ui-border text-ui-heading',
+  say: 'border-ui-success text-ui-success',
+  agree: 'border-ui-warning text-ui-warning',
+};
 
-/** The editor's text boxes. */
-const FIELD =
-  'w-full min-w-0 border border-ui-border bg-ui-input px-2 text-input text-ui-text placeholder:text-ui-muted focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)] disabled:opacity-60';
+/**
+ * The kind after a goal's: Learn → Say → Agree → Learn (one click on the chip).
+ *
+ * @param kind The kind now.
+ * @returns The next one.
+ * Called from: GoalRow; tests
+ */
+export function nextKind(kind: CompassGoalKind): CompassGoalKind {
+  const index = COMPASS_GOAL_KINDS.indexOf(kind);
+  return COMPASS_GOAL_KINDS[(index + 1) % COMPASS_GOAL_KINDS.length]!;
+}
 
-/** Props for GoalsEditor. */
-export interface GoalsEditorProps {
-  /** All goals. */
-  goals: CompassGoal[];
-  /** Called with the changed goals. */
-  onChange: (goals: CompassGoal[]) => void;
-  /** True to show them without any control. */
-  disabled?: boolean;
+/**
+ * Where a goal comes from, in words.
+ *
+ * @param source The source.
+ * @returns For example "Playbook" or "offer.pdf".
+ * Called from: GoalRow, PlanCard.tsx; tests
+ */
+export function sourceLabel(source: CompassSource): string {
+  if (source.kind === 'document') return source.file || 'Document';
+  if (source.kind === 'last-call') return 'Last call';
+  if (source.kind === 'suggested') return 'Suggested';
+  if (source.kind === 'aim') return 'Your aim';
+  return source.kind === 'user' ? 'You' : 'Playbook';
+}
+
+/**
+ * The chip that says where a goal comes from; when it holds a document's words, pressing it shows them.
+ *
+ * @param props.source The source.
+ * @returns The chip.
+ * Rendered by: GoalRow, PlanCard.tsx
+ */
+export function SourceChip({
+  source,
+}: {
+  /** The source. */
+  source: CompassSource;
+}) {
+  const [open, setOpen] = useState(false);
+  const chip =
+    'inline-block max-w-40 shrink-0 truncate rounded-full border border-ui-border px-2 py-px align-middle text-[12px] text-ui-muted';
+  const label = source.kind === 'playbook' && source.file ? source.file : sourceLabel(source);
+  if (!source.quote) {
+    return (
+      <span className={chip} data-source={source.kind}>
+        {label}
+      </span>
+    );
+  }
+  return (
+    <span className="contents">
+      <button
+        type="button"
+        className={`${chip} hover:text-ui-text focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]`}
+        data-source={source.kind}
+        aria-expanded={open}
+        aria-label={`From ${label}: show its words`}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+      </button>
+      {open && <span className="block basis-full text-helper text-ui-muted">“{source.quote}”</span>}
+    </span>
+  );
 }
 
 /**
@@ -57,15 +117,19 @@ export interface GoalsEditorProps {
  *
  * @param value The text.
  * @param most  How many lines at most.
- * @returns The lines, or undefined for none.
+ * @returns The lines.
  * Called from: GoalRow
  */
 function asList(value: string, most: number): string[] {
   return value === '' ? [] : value.split('\n').slice(0, most);
 }
 
+/** The editor's text boxes. */
+const FIELD =
+  'w-full min-w-0 border border-ui-border bg-ui-input px-2 py-1 text-input text-ui-text placeholder:text-ui-muted focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)]';
+
 /**
- * One goal.
+ * One goal: kind, title, source, Must-have / Nice to have, delete; "done when" under it; questions on demand.
  *
  * @param props See GoalsEditorProps, and the goal with its place.
  * @returns The row.
@@ -80,6 +144,7 @@ function GoalRow({
   disabled,
   dragging,
   onDrag,
+  showSource,
 }: {
   /** The goal. */
   goal: CompassGoal;
@@ -97,12 +162,16 @@ function GoalRow({
   dragging: string | null;
   /** Notes which goal is dragged. */
   onDrag: (id: string | null) => void;
+  /** True to show where it comes from. */
+  showSource: boolean;
 }) {
   const [more, setMore] = useState(false);
   const name = goal.title || 'this goal';
   const problem = goal.title.trim() === '' ? null : goalProblem(goal);
   const change = (changes: Parameters<typeof editGoal>[2]) =>
     onChange(editGoal(goals, goal.id, changes));
+  const kind = KIND_LABELS[goal.kind];
+  const questions = goal.questions ?? [];
   return (
     <li
       data-goal={goal.id}
@@ -114,103 +183,114 @@ function GoalRow({
         if (dragging) onChange(moveGoal(goals, dragging, index));
         onDrag(null);
       }}
-      className={`flex items-start gap-2 rounded-control border border-ui-border bg-ui-surface p-2 ${dragging === goal.id ? 'opacity-60' : ''}`}
+      className={`flex items-start gap-1.5 rounded-control border border-ui-border bg-ui-surface px-2 py-1.5 ${dragging === goal.id ? 'opacity-60' : ''}`}
     >
       {!disabled && (
         <span
           draggable
           data-drag=""
+          title="Drag to reorder"
           onDragStart={(event: DragEvent<HTMLSpanElement>) => {
             event.dataTransfer.effectAllowed = 'move';
             onDrag(goal.id);
           }}
           onDragEnd={() => onDrag(null)}
-          className="mt-2 cursor-grab text-ui-muted"
+          className="mt-1 cursor-grab text-ui-muted"
         >
           <GripVertical {...ICON} />
         </span>
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <input
-          aria-label={`Goal ${index + 1}`}
-          value={goal.title}
-          disabled={disabled}
-          maxLength={COMPASS_LIMITS.title}
-          placeholder="For example: budget range"
-          onChange={(event) => change({ title: event.target.value })}
-          className={`h-9 ${FIELD}`}
-        />
-        <input
-          aria-label={`Goal ${index + 1}: done when`}
-          value={goal.doneWhen}
-          disabled={disabled}
-          maxLength={COMPASS_LIMITS.doneWhen}
-          placeholder="Done when… (what must be heard, at least 20 characters)"
-          onChange={(event) => change({ doneWhen: event.target.value })}
-          className={`h-8 ${FIELD}`}
-        />
-        {more && (
-          <div className="flex flex-col gap-2">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Select<CompassGoalKind>
-                label="Kind"
-                options={KINDS}
-                value={goal.kind}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={disabled}
+            data-kind={goal.kind}
+            title={`${kind.label}: ${kind.who}. Click to change.`}
+            aria-label={`Kind of ${name}: ${kind.label}, ${kind.who}. Change`}
+            onClick={() => change({ kind: nextKind(goal.kind) })}
+            className={`h-6 shrink-0 rounded-full border px-2 text-[12px] font-semibold focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] ${KIND_TONE[goal.kind]}`}
+          >
+            {kind.label}
+          </button>
+          <InlineText
+            value={goal.title}
+            label={`Title of ${name}`}
+            focusEmpty
+            placeholder="Add a title"
+            maxLength={COMPASS_LIMITS.title}
+            disabled={disabled}
+            onCommit={(title) => change({ title })}
+            className="min-w-0 flex-1 text-[14px] font-medium text-ui-text"
+          />
+          {showSource && <SourceChip source={goal.source} />}
+        </div>
+        <div className="flex items-baseline gap-1 text-[13px] leading-snug text-ui-muted">
+          <span className="shrink-0">Done when:</span>
+          <InlineText
+            value={goal.doneWhen}
+            label={`Done when of ${name}`}
+            placeholder="What must be heard (at least 20 characters)"
+            maxLength={COMPASS_LIMITS.doneWhen}
+            disabled={disabled}
+            onCommit={(doneWhen) => change({ doneWhen })}
+            className="min-w-0 flex-1 text-[13px] text-ui-muted"
+          />
+        </div>
+        {problem && <p className="text-helper text-ui-warning">{problem}</p>}
+        {goal.kind !== 'say' && (
+          <div>
+            <button
+              type="button"
+              aria-expanded={more}
+              onClick={() => setMore(!more)}
+              className="rounded-control px-0.5 text-[12px] text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+            >
+              {more ? '▾' : '▸'} Questions ({questions.length})
+            </button>
+          </div>
+        )}
+        {more && goal.kind !== 'say' && (
+          <div className="flex flex-col gap-2 pt-1">
+            <label className="flex flex-col gap-1 text-helper text-ui-muted">
+              Questions, one per line (at most {COMPASS_LIMITS.questions})
+              <textarea
+                rows={2}
+                aria-label={`Questions of ${name}`}
+                value={questions.join('\n')}
                 disabled={disabled}
-                onChange={(kind) => change({ kind })}
+                onChange={(event) =>
+                  change({ questions: asList(event.target.value, COMPASS_LIMITS.questions) })
+                }
+                className={FIELD}
               />
-              <Select<CompassCompletedBy>
-                label="Counts when"
-                options={SIDES}
-                value={goal.completedBy}
-                disabled={disabled}
-                onChange={(completedBy) => change({ completedBy })}
-              />
-            </div>
-            {goal.kind === 'learn' && (
-              <label className="flex flex-col gap-1 text-helper text-ui-muted">
-                Questions, one per line (at most {COMPASS_LIMITS.questions})
-                <textarea
-                  rows={2}
-                  aria-label={`Goal ${index + 1}: questions`}
-                  value={(goal.questions ?? []).join('\n')}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    change({ questions: asList(event.target.value, COMPASS_LIMITS.questions) })
-                  }
-                  className={`py-1 ${FIELD}`}
-                />
-              </label>
-            )}
+            </label>
             <label className="flex flex-col gap-1 text-helper text-ui-muted">
               Does not count, one example per line (optional)
               <textarea
                 rows={2}
-                aria-label={`Goal ${index + 1}: does not count`}
+                aria-label={`Does not count for ${name}`}
                 value={(goal.notCount ?? []).join('\n')}
                 disabled={disabled}
                 onChange={(event) =>
                   change({ notCount: asList(event.target.value, COMPASS_LIMITS.notCount) })
                 }
-                className={`py-1 ${FIELD}`}
+                className={FIELD}
               />
             </label>
           </div>
         )}
-        {problem && <p className="text-helper text-ui-warning">{problem}</p>}
-        <div className="flex flex-wrap gap-1">
-          <Button variant="ghost" size="sm" aria-expanded={more} onClick={() => setMore(!more)}>
-            {more ? 'Less' : 'Questions and details'}
-          </Button>
-          {!disabled && (
-            <Button variant="ghost" size="sm" onClick={() => change({ nice: goal.nice !== true })}>
-              {goal.nice ? 'Make active' : 'Nice to have'}
-            </Button>
-          )}
-        </div>
       </div>
       {!disabled && (
         <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            aria-label={goal.nice ? `Make ${name} a must-have` : `Move ${name} to Nice to have`}
+            onClick={() => change({ nice: goal.nice !== true })}
+            className="h-7 rounded-control px-1.5 text-[12px] text-ui-muted hover:bg-ui-subtle hover:text-ui-text focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+          >
+            {goal.nice ? 'Must-have' : 'Nice to have'}
+          </button>
           <Button
             variant="ghost"
             size="icon"
@@ -233,9 +313,10 @@ function GoalRow({
             variant="ghost"
             size="icon"
             aria-label={`Delete ${name}`}
+            title="Delete"
             onClick={() => onChange(removeGoal(goals, goal.id))}
           >
-            <Trash2 {...ICON} />
+            <X {...ICON} />
           </Button>
         </div>
       )}
@@ -251,20 +332,36 @@ function GoalRow({
  * Called from: GoalsEditor, PlanCard.tsx; tests
  */
 export function overCapText(over: number): string {
-  return `Compass follows at most ${COMPASS_LIMITS.activeGoals} goals. Choose ${over === 1 ? 'one' : over} to move to Nice to have (${over === 1 ? 'its' : 'their'} "Nice to have" button), or delete ${over === 1 ? 'it' : 'them'}.`;
+  return `Compass follows at most ${COMPASS_LIMITS.activeGoals} must-haves. Move ${over === 1 ? 'one' : over} to Nice to have (${over === 1 ? 'its' : 'their'} "Nice to have" button), or delete ${over === 1 ? 'it' : 'them'}.`;
+}
+
+/** Props for GoalsEditor. */
+export interface GoalsEditorProps {
+  /** All goals. */
+  goals: CompassGoal[];
+  /** Called with the changed goals. */
+  onChange: (goals: CompassGoal[]) => void;
+  /** True to show them without any control. */
+  disabled?: boolean;
+  /** True to show where each goal comes from (a plan; a playbook's are all its own). */
+  showSource?: boolean;
 }
 
 /**
- * The goals: the active ones, then "Nice to have" (collapsed).
+ * The goals: "Must-have" (the active ones Compass asks about) and "Nice to have" (tracked, asked only at the end).
  *
  * @param props See GoalsEditorProps.
  * @returns The lists.
- * Rendered by: PlanEditor.tsx, TemplateEditor.tsx
+ * Rendered by: PlanCard.tsx, PlanEditor.tsx, TemplateEditor.tsx
  */
-export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorProps) {
+export function GoalsEditor({
+  goals,
+  onChange,
+  disabled = false,
+  showSource = false,
+}: GoalsEditorProps) {
   // The goal being dragged (it stays in its own list).
   const [dragging, setDragging] = useState<string | null>(null);
-  const [niceOpen, setNiceOpen] = useState(false);
   const full = goals.length >= COMPASS_LIMITS.goals;
   const active = goals.filter((goal) => !goal.nice);
   const nice = goals.filter((goal) => goal.nice);
@@ -282,13 +379,14 @@ export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorPr
         disabled={disabled}
         dragging={dragging}
         onDrag={setDragging}
+        showSource={showSource}
       />
     ));
   return (
     <div className="flex flex-col gap-4">
-      <section aria-label="Goals" className="flex flex-col gap-2">
+      <section aria-label="Must-have" className="flex flex-col gap-1.5">
         <h3 className="text-label text-ui-heading">
-          Goals ({active.length} of {COMPASS_LIMITS.activeGoals})
+          Must-have ({active.length} of {COMPASS_LIMITS.activeGoals})
         </h3>
         {active.length === 0 && <p className="text-helper text-ui-muted">No goals yet.</p>}
         {over > 0 && (
@@ -296,27 +394,21 @@ export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorPr
             {overCapText(over)}
           </p>
         )}
-        <ol className="flex flex-col gap-2">{rows(active)}</ol>
+        <ol className="flex flex-col gap-1.5">{rows(active)}</ol>
         {!disabled && (
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={full}
-              onClick={() => onChange(addGoal(goals, 'learn'))}
-            >
-              <Plus {...ICON} />
-              Add something to learn
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={full}
-              onClick={() => onChange(addGoal(goals, 'say'))}
-            >
-              <Plus {...ICON} />
-              Add a point to make
-            </Button>
+            {COMPASS_GOAL_KINDS.map((kind) => (
+              <Button
+                key={kind}
+                variant="secondary"
+                size="sm"
+                disabled={full}
+                onClick={() => onChange(addGoal(goals, kind))}
+              >
+                <Plus {...ICON} />
+                {KIND_LABELS[kind].label}
+              </Button>
+            ))}
           </div>
         )}
         {full && !disabled && (
@@ -324,18 +416,12 @@ export function GoalsEditor({ goals, onChange, disabled = false }: GoalsEditorPr
         )}
       </section>
       {nice.length > 0 && (
-        <section aria-label="Nice to have" className="flex flex-col gap-2">
-          <div>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={niceOpen}
-              onClick={() => setNiceOpen(!niceOpen)}
-            >
-              Nice to have ({nice.length})
-            </Button>
-          </div>
-          {niceOpen && <ol className="flex flex-col gap-2">{rows(nice)}</ol>}
+        <section aria-label="Nice to have" className="flex flex-col gap-1.5">
+          <h3 className="text-label text-ui-heading">
+            Nice to have ({nice.length}){' '}
+            <span className="font-normal text-ui-muted">· tracked, asked at the end</span>
+          </h3>
+          <ol className="flex flex-col gap-1.5">{rows(nice)}</ol>
         </section>
       )}
     </div>

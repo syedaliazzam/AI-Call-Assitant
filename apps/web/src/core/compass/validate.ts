@@ -11,7 +11,9 @@
  * Pure. Text is never logged: dropped parts are counted by reason only.
  */
 import {
+  cleanGoalId,
   COMPASS_LIMITS,
+  sameGoalId,
   type CompassAction,
   type CompassAskNextReply,
   type CompassAskOption,
@@ -39,8 +41,8 @@ export const MIN_CONFIDENCE = 0.6;
 /** The on-device speech engine is less certain, so a question must be surer. */
 export const MIN_CONFIDENCE_ON_DEVICE = 0.7;
 
-/** A question like one shown this recently is a repeat, ms. */
-export const REPEAT_WINDOW_MS = 10 * 60_000;
+/** A question like one shown this recently for the same goal is a repeat, ms (ADR-0176: was 10 minutes for any goal). */
+export const REPEAT_WINDOW_MS = 3 * 60_000;
 
 /** ADR-0175: the most alternatives a question keeps (one suggestion and two others on the card). */
 export const MAX_ALTERNATIVES = 2;
@@ -201,7 +203,12 @@ export function checkGoalChanges(
   if (!Array.isArray(value)) return [];
   const changes: CompassGoalChange[] = [];
   for (const item of value as Partial<CompassGoalChange>[]) {
-    if (!item || !goals.some((goal) => goal.id === item.id)) {
+    // ADR-0176: an id is read with or without the brackets the goal list shows around it.
+    const goal =
+      item && typeof item.id === 'string'
+        ? goals.find((one) => sameGoalId(item.id!, one.id))
+        : undefined;
+    if (!item || !goal) {
       drop(drops, 'unknown-goal');
       continue;
     }
@@ -209,7 +216,6 @@ export function checkGoalChanges(
       drop(drops, 'shape');
       continue;
     }
-    const goal = goals.find((one) => one.id === item.id)!;
     // A goal going back quotes whoever corrected it: only the quote must be real.
     const evidence = goalEvidence(
       item.evidence,
@@ -455,12 +461,17 @@ export function askDropReason(
   if (state.goals.find((goal) => goal.id === ask.goalId)?.status === 'achieved') return 'achieved';
   const matches = (entry: CompassLogEntry) => similarQuestions(entry.text, ask.text);
   if (state.log.some((entry) => entry.status === 'skipped' && matches(entry))) return 'skipped';
-  // The one on screen may come back as it is: it stays.
-  if (state.askNext && state.askNext.text === ask.text) return null;
+  // ADR-0176: the goal on screen may come back in any words: its question is reworded in place, never a "repeat".
+  if (state.askNext && (state.askNext.text === ask.text || state.askNext.goalId === ask.goalId)) {
+    return null;
+  }
+  // ADR-0176: a repeat is the same question for the same goal, shown or asked lately (before: any goal, any time in
+  // ten minutes, so the card's own question and short questions of other goals were dropped).
   if (
     state.log.some(
       (entry) =>
         (entry.status === 'used' || entry.status === 'shown') &&
+        entry.goalId === ask.goalId &&
         now - entry.at <= REPEAT_WINDOW_MS &&
         matches(entry),
     )
@@ -483,7 +494,8 @@ function askOption(value: unknown): CompassAskOption | null {
   if (text === '' || text.length > COMPASS_LIMITS.question || typeof item?.goalId !== 'string') {
     return null;
   }
-  return { text, goalId: item.goalId, why: short(item.why, COMPASS_LIMITS.note) };
+  // ADR-0176: "[budget]" names the goal budget.
+  return { text, goalId: cleanGoalId(item.goalId), why: short(item.why, COMPASS_LIMITS.note) };
 }
 
 /**
@@ -549,7 +561,14 @@ export function checkPoints(
       )
       .map((goal) => goal.id),
   );
-  return [...new Set(value.filter((id): id is string => typeof id === 'string' && open.has(id)))];
+  return [
+    ...new Set(
+      value
+        .filter((id): id is string => typeof id === 'string')
+        .map(cleanGoalId)
+        .filter((id) => open.has(id)),
+    ),
+  ];
 }
 
 /**

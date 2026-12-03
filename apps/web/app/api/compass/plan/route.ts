@@ -1,10 +1,11 @@
 /**
  * File: apps/web/app/api/compass/plan/route.ts
  * Purpose: POST /api/compass/plan (ADR-0170): the planner writes a session's plan from its playbook, documents,
- *          details and earlier calls. The device checks every line of it before it is used.
+ *          details and earlier calls; ADR-0176: or (`edit`) changes a plan the way the user asks ("Fix it for me").
+ *          The device checks every line of it before it is used.
  * Used by: src/core/compass/client.ts (requestPlan)
  * Depends on: src/server/compass/*, @kite/shared (the reply's schema)
- * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md; architecture §7.2
+ * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0176; architecture §7.2
  *
  * Logs sizes, timings and token counts only.
  */
@@ -16,7 +17,7 @@ import {
   compassFailureLog,
   withCompass,
 } from '@/server/compass/http';
-import { planPrompt } from '@/server/compass/prompt';
+import { planEditPrompt, planPrompt } from '@/server/compass/prompt';
 import { recordCompassUsage } from '@/server/compass/usage';
 import { parseCompassPlan, readPlanReply } from '@/server/compass/validate';
 
@@ -44,11 +45,13 @@ export function POST(request: Request): Promise<Response> {
       documents: data.documents.length,
       chars: data.documents.reduce((total, document) => total + document.text.length, 0),
       open: data.memory.open.length,
+      // ADR-0176: "Fix it for me" (never its words).
+      edit: data.edit !== undefined,
     };
     try {
       const { company, playbook } = await companyAndPlaybook(data);
       const reply = await provider.plan(
-        planPrompt(data, company, playbook),
+        (data.edit ? planEditPrompt : planPrompt)(data, company, playbook),
         COMPASS_PLAN_SCHEMA,
         AbortSignal.any([request.signal, AbortSignal.timeout(PLAN_TIMEOUT_MS)]),
       );

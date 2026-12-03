@@ -163,6 +163,26 @@ export function asksSame(line: string, question: string, isPoint = false): boole
 }
 
 /**
+ * ADR-0176: whether a spoken line asks about a goal, in any words: it is a question, and it shares at least two of the
+ * words of the goal's title and ready questions (one, when the goal has only one). A point to make is never "asked".
+ *
+ * @param line The user's line.
+ * @param goal The goal on screen.
+ * @returns True when the line asks about it.
+ * Called from: loop.ts (auto-used); tests
+ */
+export function asksAboutGoal(
+  line: string,
+  goal: { title: string; kind: string; questions?: readonly string[] | undefined },
+): boolean {
+  if (goal.kind === 'say') return false;
+  if (!asksSomething(line) && !ASKING.test(line)) return false;
+  const wanted = topicWords(`${goal.title} ${(goal.questions ?? []).join(' ')}`);
+  if (wanted.size === 0) return false;
+  return shared(wanted, topicWords(line)) >= Math.min(2, wanted.size);
+}
+
+/**
  * Whether a turn touches a question's topic at all.
  *
  * @param turn     What was said.
@@ -282,6 +302,91 @@ export function numbersIn(text: string, digitsOnly = false): Set<number> {
 export function numbersFrom(text: string, source: string): boolean {
   const known = numbersIn(source);
   return [...numbersIn(text, true)].every((number) => known.has(number));
+}
+
+/** Currency marks and the currency they stand for (ADR-0176). */
+const CURRENCIES: readonly (readonly [RegExp, string])[] = [
+  [/\$|\busd\b|\bdollars?\b/i, 'usd'],
+  [/€|\beur\b|\beuros?\b/i, 'eur'],
+  [/£|\bgbp\b|\bpounds? sterling\b/i, 'gbp'],
+  [/¥|\bjpy\b|\byen\b/i, 'jpy'],
+  [/₹|\binr\b|\brupees?\b/i, 'inr'],
+  [/\bchf\b|\bswiss francs?\b/i, 'chf'],
+  [/\bcad\b/i, 'cad'],
+  [/\baud\b/i, 'aud'],
+];
+
+/** Units written after a number, and the unit each stands for (ADR-0176). */
+const UNITS: Readonly<Record<string, string>> = {
+  '%': 'percent',
+  percent: 'percent',
+  'per cent': 'percent',
+  hour: 'hour',
+  hr: 'hour',
+  day: 'day',
+  week: 'week',
+  wk: 'week',
+  month: 'month',
+  year: 'year',
+  yr: 'year',
+  minute: 'minute',
+  min: 'minute',
+  second: 'second',
+  km: 'km',
+  kg: 'kg',
+  mile: 'mile',
+  meter: 'meter',
+  metre: 'meter',
+};
+
+/** A number in digits followed by a unit ("8 weeks", "8-week", "6%"). */
+const NUMBER_UNIT =
+  /(\d[\d,]*(?:\.\d+)?)\s*-?\s*(%|per cent|percent|hours?|hrs?|days?|weeks?|wks?|months?|years?|yrs?|minutes?|mins?|seconds?|km|kg|miles?|meters?|metres?)(?![a-z])/gi;
+
+/**
+ * The currencies in a text.
+ *
+ * @param text The text.
+ * @returns The currencies ('usd', 'eur', …).
+ * Called from: unitsFrom()
+ */
+function currenciesIn(text: string): Set<string> {
+  return new Set(CURRENCIES.filter(([mark]) => mark.test(text)).map(([, name]) => name));
+}
+
+/**
+ * The numbers with their units in a text ("8 weeks" and "8-week" are one: "8 week").
+ *
+ * @param text The text.
+ * @returns The pairs, as "<number> <unit>".
+ * Called from: unitsFrom()
+ */
+function unitsIn(text: string): Set<string> {
+  const found = new Set<string>();
+  for (const match of text.matchAll(NUMBER_UNIT)) {
+    const word = match[2]!.toLowerCase();
+    const unit = UNITS[word] ?? UNITS[word.replace(/s$/, '')] ?? word;
+    found.add(`${Number(match[1]!.replaceAll(',', ''))} ${unit}`);
+  }
+  return found;
+}
+
+/**
+ * ADR-0176: whether every currency and every number-with-unit in a text is in its source, so the planner cannot
+ * write "£25,000" when the documents say "25,000" or "8 months" when they say "8 weeks".
+ *
+ * @param text   The text.
+ * @param source Where they must be.
+ * @returns True when they all are.
+ * Called from: core/compass/plan.ts; tests
+ */
+export function unitsFrom(text: string, source: string): boolean {
+  const currencies = currenciesIn(source);
+  const units = unitsIn(source);
+  return (
+    [...currenciesIn(text)].every((one) => currencies.has(one)) &&
+    [...unitsIn(text)].every((one) => units.has(one))
+  );
 }
 
 /**

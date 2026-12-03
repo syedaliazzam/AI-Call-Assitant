@@ -4,7 +4,7 @@
  * meeting type, a made plan, add / edit / remove / move / nice to have, what counts as an edit, documents, what is
  * saved), the source chips, a plan edited during the call, a plan as a template, and "Turn Compass on automatically for"
  * (all off by default). ADR-0175: past ten active goals nothing is moved to "Nice to have" by itself; the plan card,
- * the editors and the wizard ask which to keep. Invented content only.
+ * the editors and the wizard ask which to keep. ADR-0176: plan states (draft, edited, locked). Invented content only.
  */
 import {
   activeGoals,
@@ -20,10 +20,14 @@ import {
   compassDraftFromSetup,
   compassToSave,
   defaultMeetingType,
+  draftPlanState,
+  editedDraft,
   editGoal,
   emptyCompassDraft,
   goalsOverCap,
+  lockedDraft,
   moveGoal,
+  needsReplaceConfirm,
   orderedGoals,
   planEdits,
   plannedMinutesOf,
@@ -35,7 +39,7 @@ import {
   withTemplate,
 } from '@/features/compass/setup/draft';
 import { editedSetup } from '@/features/compass/setup/LivePlanEditor';
-import { sourceLabel } from '@/features/compass/setup/PlanCard';
+import { sourceLabel } from '@/features/compass/setup/GoalsEditor';
 import { stagesOf, stagesText } from '@/features/compass/templates/TemplateEditor';
 import { goal, setup } from '../../core/compass/helpers';
 
@@ -185,7 +189,7 @@ describe('the draft', () => {
     });
   });
 
-  it('saves the plan when it is on: confirmed by "Looks good" or by an edit, else made again at Connect', () => {
+  it('saves the plan when it is on: draft, edited by a change, locked by "Looks good" (ADR-0176)', () => {
     const draft = withMadePlan(
       { ...emptyCompassDraft('sales'), enabled: true, ask: ' A paid pilot ' },
       setup(TWO, { plan: PLAN }),
@@ -193,21 +197,47 @@ describe('the draft', () => {
     expect(compassToSave(draft)!.setup).toMatchObject({
       enabled: true,
       ask: 'A paid pilot',
-      plan: { confirmed: false, keyTerms: ['Harbour Lane'], draftedAt: 5 },
+      plan: { confirmed: false, state: 'draft', keyTerms: ['Harbour Lane'], draftedAt: 5 },
     });
-    const good = { ...draft, plan: { ...draft.plan!, confirmed: true } };
-    expect(compassToSave(good)!.setup.plan!.confirmed).toBe(true);
+    expect(compassToSave(lockedDraft(draft))!.setup.plan).toMatchObject({
+      confirmed: true,
+      state: 'locked',
+    });
     const edited = { ...draft, goals: removeGoal(draft.goals, 'when') };
     expect(compassToSave(edited)!.setup.plan).toMatchObject({
-      confirmed: true,
+      confirmed: false,
+      state: 'edited',
       edits: { removed: ['when'] },
     });
+    // A locked plan stays locked when saved again.
+    expect(compassToSave(lockedDraft(edited))!.setup.plan!.state).toBe('locked');
     // No plan yet: only the switch, the type and the line are kept.
     const none = compassToSave({ ...emptyCompassDraft('sales'), enabled: true })!.setup;
     expect(none.goals).toEqual([]);
     expect(none).not.toHaveProperty('plan');
     // Turning a stored setup off is saved too.
     expect(compassToSave({ ...draft, enabled: false, stored: true })!.setup.enabled).toBe(false);
+  });
+
+  it('marks any change of the user’s "edited" and "Looks good" "locked"; both must be confirmed before a replace (ADR-0176)', () => {
+    const draft = withMadePlan(
+      { ...emptyCompassDraft('sales'), enabled: true },
+      setup(TWO, { plan: PLAN }),
+    );
+    expect(draftPlanState(draft)).toBe('draft');
+    expect(needsReplaceConfirm(draft)).toBe(false);
+    const edited = editedDraft(draft, { goals: removeGoal(draft.goals, 'when') });
+    expect(draftPlanState(edited)).toBe('edited');
+    expect(needsReplaceConfirm(edited)).toBe(true);
+    const locked = lockedDraft(edited);
+    expect(draftPlanState(locked)).toBe('locked');
+    expect(needsReplaceConfirm(locked)).toBe(true);
+    // An edit after "Looks good" makes it edited again.
+    expect(draftPlanState(editedDraft(locked, { goal: 'Agree a pilot' }))).toBe('edited');
+    // Without a plan nothing needs confirming, and an edit adds no plan.
+    const none = { ...emptyCompassDraft('sales'), enabled: true };
+    expect(needsReplaceConfirm(none)).toBe(false);
+    expect(editedDraft(none, { ask: 'x' }).plan).toBeUndefined();
   });
 
   it('reads a stored setup, and the goals of the first version as the user’s own plan', () => {

@@ -226,6 +226,7 @@ export function compassSetupText(stored: CompassSetup): string[] {
     ...(setup.ask ? [`Wanted from the call: ${setup.ask}`] : []),
     ...list('Information needed from them', 'learn'),
     ...list('Points to make', 'say'),
+    ...list('To agree', 'agree'),
     ...(setup.instructions ? [`How Compass should help: ${setup.instructions}`] : []),
     ...(setup.plannedMinutes ? [`Planned length: ${setup.plannedMinutes} min`] : []),
   ];

@@ -16,6 +16,7 @@ import {
   capGoals,
   COMPASS_LIMITS,
   normaliseSetup,
+  planStateOf,
   type CompassErrorCode,
   type CompassLine,
   type CompassResults,
@@ -203,7 +204,10 @@ export function templateOffer(
     `${sessionId}|${JSON.stringify(edits)}`,
   );
   if (repeated) return 'same-edit';
-  if (!setup.plan?.confirmed || setup.templateId?.startsWith('personal:')) return undefined;
+  // ADR-0176: only a plan the user worked on (edited or locked) is offered as a template.
+  if (planStateOf(setup.plan) === 'draft' || setup.templateId?.startsWith('personal:')) {
+    return undefined;
+  }
   return edits.added + edits.removed.length + edits.changed.length <= FEW_EDITS
     ? 'few-edits'
     : undefined;

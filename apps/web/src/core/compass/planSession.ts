@@ -4,17 +4,20 @@
  *          asks the planner, and returns a checked setup. Also what a call starts with: the session's own plan as it is
  *          (ADR-0175: confirmed, edited or only drafted; open items of earlier calls only as "Nice to have"), or, when
  *          the session has no plan at all, the playbook at once while a plan is drafted.
+ *          ADR-0176: also "Fix it for me" (editPlan): a change in the user's words, checked like a new plan.
  * Used by: src/features/live/useCompass.ts, src/features/compass/setup/PlanStep.tsx
- * Depends on: ./plan.ts, ./memory.ts, ./client.ts, src/core/storage (compass, compassHabits, documents), @kite/shared
+ * Depends on: ./plan.ts, ./planEdit.ts, ./memory.ts, ./client.ts, src/core/storage (compass, compassHabits, documents), @kite/shared
  * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0175
  *
  * Logs counts and outcomes only; never text.
  */
 import {
+  COMPASS_LIMITS,
   normaliseSetup,
   playbookFor,
   type CompassDocumentText,
   type CompassErrorCode,
+  type CompassGoal,
   type CompassMemory,
   type CompassSetup,
   type CompassTemplate,
@@ -26,6 +29,7 @@ import type { Session } from '../storage/types';
 import { fetchCompanyTemplates, requestPlan } from './client';
 import { knownText, loadCompassMemory } from './memory';
 import { assemblePlan, carryOverAsNice, planRequest, setupWithPlan, type PlanInput } from './plan';
+import { checkedEdit, type CheckedEdit } from './planEdit';
 
 /** What a plan is made for: a stored session, or one still in the wizard. */
 export interface PlanSubject {
@@ -113,6 +117,80 @@ async function templateOf(
 }
 
 /**
+ * What the planner reads for a subject: its playbook, earlier calls and the user's habits.
+ *
+ * @param subject What it is for.
+ * @param used    What it uses.
+ * @returns The input, with the template and memory.
+ * Called from: makePlan(), editPlan()
+ */
+async function inputOf(
+  subject: PlanSubject,
+  used: PlanDeps,
+): Promise<{ input: PlanInput; template: CompassTemplate; memory: CompassMemory }> {
+  const [template, memory] = await Promise.all([
+    templateOf(subject.setup, used),
+    used.memory({ id: subject.sessionId, company: subject.company }),
+  ]);
+  const input: PlanInput = {
+    template,
+    ask: subject.setup.ask ?? '',
+    company: subject.company,
+    role: subject.role,
+    description: subject.description,
+    instructions: subject.instructions,
+    documents: subject.documents,
+    memory,
+    habits: getCompassHabits(template.meetingType),
+  };
+  return { input, template, memory };
+}
+
+/** "Fix it for me": the checked change, or why there is none. */
+export interface EditedPlan {
+  /** The change, ready for the preview; null when it failed. */
+  edit: CheckedEdit | null;
+  /** Why the planner gave nothing usable, or null. */
+  failed: CompassErrorCode | null;
+}
+
+/**
+ * ADR-0176 "Fix it for me": asks the planner to change the plan the way the user typed, and checks the reply like a new
+ * plan. Never rejects. Counted as one planner run (about $0.001 to $0.002).
+ *
+ * @param subject     What the plan is for.
+ * @param goals       The plan's goals now.
+ * @param instruction What the user typed.
+ * @param deps        What it uses (tests replace parts).
+ * @returns The checked change, or why there is none.
+ * Called from: features/compass/setup/PlanStep.tsx; tests
+ */
+export async function editPlan(
+  subject: PlanSubject,
+  goals: readonly CompassGoal[],
+  instruction: string,
+  deps: Partial<PlanDeps> = {},
+): Promise<EditedPlan> {
+  const used = { ...DEPS, ...deps };
+  const clean = instruction.replace(/\s+/g, ' ').trim().slice(0, COMPASS_LIMITS.instruction);
+  if (clean === '') return { edit: null, failed: null };
+  const { input } = await inputOf(subject, used);
+  const reply = await used.request({
+    ...planRequest(input),
+    edit: { instruction: clean, goals: [...goals] },
+  });
+  if (!reply.ok) return { edit: null, failed: reply.code };
+  const edit = checkedEdit(reply.data.plan, input, goals, clean);
+  // Counts only, never words.
+  console.info('compass: plan edit', {
+    changes: edit?.changes.length ?? 0,
+    dropped: edit?.dropped ?? 0,
+    merged: edit?.merged ?? 0,
+  });
+  return edit ? { edit, failed: null } : { edit: null, failed: 'retry_later' };
+}
+
+/**
  * Makes a plan. Never rejects: without the planner the plan is the playbook and the open items.
  *
  * @param subject What it is for.
@@ -130,21 +208,7 @@ export async function makePlan(
   deps: Partial<PlanDeps> = {},
 ): Promise<MadePlan> {
   const used = { ...DEPS, ...deps };
-  const [template, memory] = await Promise.all([
-    templateOf(subject.setup, used),
-    used.memory({ id: subject.sessionId, company: subject.company }),
-  ]);
-  const input: PlanInput = {
-    template,
-    ask: subject.setup.ask ?? '',
-    company: subject.company,
-    role: subject.role,
-    description: subject.description,
-    instructions: subject.instructions,
-    documents: subject.documents,
-    memory,
-    habits: getCompassHabits(template.meetingType),
-  };
+  const { input, template, memory } = await inputOf(subject, used);
   const reply = options.ask === false ? null : await used.request(planRequest(input));
   const plan = assemblePlan(reply?.ok ? reply.data.plan : null, input);
   if (reply?.ok) {
@@ -153,6 +217,8 @@ export async function makePlan(
       points: plan.talkingPoints.length,
       terms: plan.keyTerms.length,
       dropped: plan.dropped,
+      merged: plan.merged,
+      fixed: plan.fixed,
     });
   }
   return {

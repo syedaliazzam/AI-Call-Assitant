@@ -18,6 +18,7 @@
  */
 import {
   activeGoals,
+  COMPASS_LIMITS,
   CHARS_PER_TOKEN,
   type CompassAskNextReply,
   type CompassAskOption,
@@ -31,7 +32,14 @@ import {
 } from '@kite/shared';
 import type { StoredCompassState } from '../storage/types';
 import type { Transcript } from '../transcript/transcript';
-import { nextQuestion, OFF_TOPIC_TURNS, offTopicTurns, whyLine } from './ask';
+import {
+  nextQuestion,
+  OFF_TOPIC_TURNS,
+  offTopicTurns,
+  pickTargets,
+  shortOfTime,
+  whyLine,
+} from './ask';
 import { stateBrief } from './brief';
 import { calmState, isUserSpeaking, type CalmState } from './calm';
 import type { streamCompassLive } from './client';
@@ -58,7 +66,7 @@ import {
   type CompassStatus,
 } from './panel';
 import { callSignals, type SignalCounts } from './signals';
-import { asksSame } from './similar';
+import { asksAboutGoal, asksSame } from './similar';
 import { compassSnapshot } from './snapshot';
 import { isWrapUp, nearEnd, stageNow, WRAP_UP_MS } from './stages';
 import {
@@ -124,6 +132,9 @@ const CUES_FROM_MINUTE = 3;
 
 /** ADR-0175: a run that took longer than this (or failed) makes the next one smaller, ms. */
 export const SHRINK_AFTER_MS = 5_000;
+
+/** ADR-0176: a question about the goal on screen counts as asking it within this long after it was shown, ms. */
+export const ASKED_WITHIN_MS = 60_000;
 
 /** What the loop needs. */
 export interface CompassLoopDeps {
@@ -293,11 +304,19 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
   const wrappingUp = () => wrapUpAt !== null && now() - wrapUpAt < WRAP_UP_MS;
   const stage = () =>
     stageNow(setup.playbook?.stages ?? [], minutesUsed(), setup.plannedMinutes, wrappingUp());
+  // ADR-0176: also closing when the open must-haves need more time than is left.
   const closing = () =>
     wrappingUp() ||
     calm.closing ||
     stage()?.id === 'closing' ||
-    nearEnd(minutesUsed(), setup.plannedMinutes);
+    nearEnd(minutesUsed(), setup.plannedMinutes) ||
+    shortOfTime(
+      activeGoals(goals()).filter(
+        (goal) => state.goals.find((one) => one.id === goal.id)?.status !== 'achieved',
+      ).length,
+      minutesUsed(),
+      setup.plannedMinutes,
+    );
   const speaking = () => isUserSpeaking(deps.transcript.lines(), now());
 
   /**
@@ -435,11 +454,23 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
   /**
    * The next best question from the goals themselves.
    *
-   * @param not Not this one.
+   * @param not  Not this one.
+   * @param rest The goal that just left the screen unasked (it rests).
    * @returns The question, or null.
    */
-  const ownQuestion = (not?: string): CompassAskOption | null =>
-    nextQuestion({
+  const ownQuestion = (not?: string, rest?: string): CompassAskOption | null =>
+    targets(not, rest)[0] ?? null;
+
+  /**
+   * ADR-0176: the goals to ask about now, best first, one question each (code chooses; the model only words them);
+   * when none is open, the neutral last question of nextQuestion().
+   *
+   * @param not  Not this one.
+   * @param rest The goal that just left the screen unasked (it rests).
+   * @returns The questions.
+   */
+  const targets = (not?: string, rest?: string): CompassAskOption[] => {
+    const input = {
       goals: goals(),
       state,
       stage: stage(),
@@ -448,7 +479,17 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       questionsOnly: calm.calm,
       tracker: setup.playbook?.mode === 'tracker',
       not,
+    };
+    const picked = pickTargets({
+      ...input,
+      lines: deps.transcript.lines().length > 0 ? settled() : [],
+      now: now(),
+      ...(rest ? { rest } : {}),
     });
+    if (picked.length > 0) return picked;
+    const last = nextQuestion(input);
+    return last ? [last] : [];
+  };
 
   /** Never an empty card: while goals are open and calm mode does not hold, there is a next question. */
   const ensureAsk = () => {
@@ -463,12 +504,13 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
    *
    * @param alternatives Its alternatives.
    * @param not          Its text.
+   * @param resting      Its goal (it rests a while before it is asked about again).
    */
-  const replaceAsk = (alternatives: readonly CompassAskOption[], not: string) => {
+  const replaceAsk = (alternatives: readonly CompassAskOption[], not: string, resting?: string) => {
     const context = askContext(holdAsk());
     const passing = alternatives.filter((one) => askDropReason(one, context) === null);
     const [first, ...rest] = passing;
-    const next = first ?? (holdAsk() ? null : ownQuestion(not));
+    const next = first ?? (holdAsk() ? null : ownQuestion(not, resting));
     if (next) show({ ...next, confidence: 1, alternatives: rest });
   };
 
@@ -487,7 +529,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     state = markAsk(state, 'used', now(), text);
     if (state === before) return false;
     count(other?.goalId ?? ask.goalId, 'used');
-    if (!state.askNext) replaceAsk(ask.alternatives, ask.text);
+    if (!state.askNext) replaceAsk(ask.alternatives, ask.text, ask.goalId);
     return true;
   };
 
@@ -510,7 +552,13 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       const ask = state.askNext;
       if (ask && line.tEnd >= ask.shownAt) {
         const isPoint = (option: CompassAskOption) => goalOf(option.goalId)?.kind === 'say';
-        if (asksSame(line.text, ask.text, isPoint(ask))) markUsed();
+        const goal = goalOf(ask.goalId);
+        // ADR-0176: asked in any words: a question about the goal on screen, soon after it was shown.
+        const aboutGoal =
+          goal !== undefined &&
+          line.tEnd - ask.shownAt <= ASKED_WITHIN_MS &&
+          asksAboutGoal(line.text, goal);
+        if (asksSame(line.text, ask.text, isPoint(ask)) || aboutGoal) markUsed();
         else {
           const other = ask.alternatives.find((one) => asksSame(line.text, one.text, isPoint(one)));
           if (other) markUsed(other.text);
@@ -531,7 +579,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     ) {
       const before = state;
       state = rotateAsk(state, now());
-      replaceAsk(ask.alternatives, ask.text);
+      replaceAsk(ask.alternatives, ask.text, ask.goalId);
       // Nothing better to show: it stays.
       if (!state.askNext) state = before;
       else deps.note({ ask: 'rotated' });
@@ -562,6 +610,25 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
     const recheck = name.startsWith('checkpoint') ? recheckWindow(lines, startedAt) : null;
     const holdAtStart = holdAsk();
     const askAtStart = state.askNext;
+    // ADR-0176: code chooses what to ask about; the model words it (none while calm mode holds questions back).
+    const asks = holdAtStart ? [] : targets();
+    const best = asks[0];
+    const target = best
+      ? {
+          goalId: best.goalId,
+          question: best.text.slice(0, COMPASS_LIMITS.question),
+          others: asks
+            .filter((one) => one.goalId !== best.goalId)
+            .filter(
+              (one, index, all) => all.findIndex((other) => other.goalId === one.goalId) === index,
+            )
+            .slice(0, 2)
+            .map((one) => ({
+              goalId: one.goalId,
+              question: one.text.slice(0, COMPASS_LIMITS.question),
+            })),
+        }
+      : undefined;
     const sentState = stateBrief(state);
     const body: CompassLiveRequest = {
       callId: deps.callId,
@@ -578,6 +645,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       stage: stage()?.id ?? 'discovery',
       onDevice: deps.onDevice(),
       practice,
+      ...(target ? { target } : {}),
     };
     const known = sentLines(body.recent, body.lines, body.recheck ?? []);
     const controller = new AbortController();
@@ -622,9 +690,25 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         return true;
       };
       if (first('goals', reply.goals !== undefined)) {
+        const onScreen = state.askNext;
+        const before = onScreen
+          ? state.goals.find((goal) => goal.id === onScreen.goalId)?.status
+          : undefined;
         const result = applyGoalChanges(state, reply.goals!, now());
         state = clearAnsweredAsk(result.state, now());
         changed += result.changed;
+        // ADR-0176: they started answering the question on screen: it was asked (its goal rests, the next one comes).
+        const after = onScreen
+          ? state.goals.find((goal) => goal.id === onScreen.goalId)?.status
+          : undefined;
+        if (
+          onScreen &&
+          state.askNext?.goalId === onScreen.goalId &&
+          before === 'missing' &&
+          after === 'partial'
+        ) {
+          markUsed();
+        }
       }
       if (first('facts', reply.facts !== undefined)) {
         // Words nobody is labelled for are too unsure for a fact while the on-device engine writes.
@@ -919,6 +1003,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         canContinue: offered !== null,
         practice,
         switchCount,
+        closing: closing(),
       });
       return shown;
     },
@@ -934,7 +1019,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
       state = next;
       waitingAsk = null;
       count(ask.goalId, 'skip');
-      replaceAsk(ask.alternatives, ask.text);
+      replaceAsk(ask.alternatives, ask.text, ask.goalId);
       acted();
     },
     choose(text) {

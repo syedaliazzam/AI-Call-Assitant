@@ -37,7 +37,7 @@ const goalSchema = z
   .object({
     id: idSchema,
     title: z.string().min(1).max(COMPASS_LIMITS.title),
-    kind: z.enum(['learn', 'say']),
+    kind: z.enum(['learn', 'say', 'agree']),
     doneWhen: z.string().min(COMPASS_LIMITS.doneWhenMin).max(COMPASS_LIMITS.doneWhen),
     completedBy: z.enum(['them', 'you', 'either']),
     notCount: z
@@ -50,7 +50,7 @@ const goalSchema = z
       .optional(),
     source: z
       .object({
-        kind: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+        kind: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user', 'aim']),
         file: z.string().max(300).optional(),
         quote: z.string().max(COMPASS_LIMITS.quote).optional(),
       })
@@ -200,6 +200,21 @@ const liveSchema = z
     stage: z.enum(COMPASS_STAGE_IDS),
     onDevice: z.boolean(),
     practice: z.boolean(),
+    // ADR-0176: the goal code chose to ask about (optional: an older page in a running call sends none).
+    target: z
+      .object({
+        goalId: idSchema,
+        question: z.string().max(COMPASS_LIMITS.question),
+        others: z
+          .array(
+            z
+              .object({ goalId: idSchema, question: z.string().max(COMPASS_LIMITS.question) })
+              .strict(),
+          )
+          .max(2),
+      })
+      .strict()
+      .optional(),
   })
   .strict() satisfies z.ZodType<CompassLiveRequest>;
 
@@ -241,7 +256,7 @@ const planSchema = z
                 kind: z.enum(['goal', 'action']),
                 text: z.string().max(400),
                 detail: z.string().max(400),
-                goalKind: z.enum(['learn', 'say']),
+                goalKind: z.enum(['learn', 'say', 'agree']),
               })
               .strict(),
           )
@@ -259,6 +274,14 @@ const planSchema = z
       })
       .strict(),
     habits: z.string().max(2_000),
+    // ADR-0176: "Fix it for me". The plan may be past ten active goals while the user is still choosing (ADR-0175).
+    edit: z
+      .object({
+        instruction: z.string().trim().min(1).max(COMPASS_LIMITS.instruction),
+        goals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
+      })
+      .strict()
+      .optional(),
   })
   .strict() satisfies z.ZodType<CompassPlanRequest>;
 
@@ -453,14 +476,17 @@ const planReply = z.object({
     z.object({
       fromId: z.string(),
       title: z.string(),
-      kind: z.enum(['learn', 'say']),
+      kind: z.enum(['learn', 'say', 'agree']),
       doneWhen: z.string(),
       completedBy: z.enum(['them', 'you', 'either']),
       notCount: z.array(z.string()),
       questions: z.array(z.string()),
-      source: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user']),
+      source: z.enum(['playbook', 'document', 'last-call', 'suggested', 'user', 'aim']),
       file: z.string(),
       quote: z.string(),
+      // ADR-0176: always written under the strict schema; '' when a reply from before it has none.
+      sameAs: z.string().default(''),
+      nice: z.boolean().default(false),
     }),
   ),
   talkingPoints: z.array(

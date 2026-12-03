@@ -67,11 +67,15 @@ export interface CompassStage {
 }
 
 /**
- * What a goal is about.
- * - `learn`: information we need from the other side.
- * - `say`: a point we must make.
+ * What a goal is about (ADR-0176 added `agree`).
+ * - `learn`: information we need from the other side (completed by them).
+ * - `say`: a point we must make (completed by the user).
+ * - `agree`: something both sides settle, such as a dated next step (completed by either side).
  */
-export type CompassGoalKind = 'learn' | 'say';
+export type CompassGoalKind = 'learn' | 'say' | 'agree';
+
+/** The goal kinds, in the order the plan shows them. */
+export const COMPASS_GOAL_KINDS: readonly CompassGoalKind[] = ['learn', 'say', 'agree'];
 
 /** Where a goal stands. */
 export type CompassGoalStatus = 'missing' | 'partial' | 'achieved';
@@ -85,9 +89,21 @@ export type CompassCompletedBy = 'them' | 'you' | 'either';
  * - `document`: a session document, with its name and exact words (checked by code);
  * - `last-call`: an open goal or action of an earlier call's checked results;
  * - `suggested`: the model's own judgment;
- * - `user`: the user wrote or changed it.
+ * - `user`: the user wrote or changed it;
+ * - `aim`: made from the user's own line "What do you want from this call?" (ADR-0176).
  */
-export type CompassSourceKind = 'playbook' | 'document' | 'last-call' | 'suggested' | 'user';
+export type CompassSourceKind =
+  'playbook' | 'document' | 'last-call' | 'suggested' | 'user' | 'aim';
+
+/** Every source kind (for the schemas). */
+export const COMPASS_SOURCE_KINDS: readonly CompassSourceKind[] = [
+  'playbook',
+  'document',
+  'last-call',
+  'suggested',
+  'user',
+  'aim',
+];
 
 /** Where something in a plan comes from. */
 export interface CompassSource {
@@ -151,14 +167,22 @@ export interface CompassPlanEdits {
   changed: string[];
 }
 
+/**
+ * Where a plan stands (ADR-0176): `draft` as the planner made it; `edited` after any change of the user's; `locked` after
+ * "Looks good". Nothing replaces an edited or locked plan without the user's "Replace my plan?".
+ */
+export type CompassPlanState = 'draft' | 'edited' | 'locked';
+
 /** The automatic plan of a session (ADR-0170). */
 export interface CompassPlan {
   /** Talking points and objection answers from the documents. */
   talkingPoints: CompassTalkingPoint[];
   /** Names and terms from the documents, for the speech recognition. Never logged. */
   keyTerms: string[];
-  /** The user pressed "Looks good" (an unconfirmed plan is drafted again at Connect). */
+  /** The user pressed "Looks good" (kept for plans saved before ADR-0176; true exactly when `state` is 'locked'). */
   confirmed: boolean;
+  /** ADR-0176: draft, edited or locked (absent in older plans: read through planStateOf()). */
+  state?: CompassPlanState;
   /** What the user changed. */
   edits: CompassPlanEdits;
   /** When it was drafted (Unix ms); absent: made from the playbook without the model. */
@@ -469,6 +493,8 @@ export const COMPASS_LIMITS = {
   readyQuestion: 200,
   /** Characters of "What do you want from this call?". */
   ask: 300,
+  /** ADR-0176: characters of a "Fix it for me" instruction. */
+  instruction: 500,
   /** Talking points in a plan. */
   talkingPoints: 10,
   /** Characters of a talking point's line. */
@@ -691,6 +717,18 @@ export interface CompassLiveRequest {
   onDevice: boolean;
   /** True in practice (the assistant plays the other side). */
   practice: boolean;
+  /** ADR-0176: the goal code chose to ask about now, and the next ones (absent while nothing is to be asked). */
+  target?: CompassAskTarget;
+}
+
+/** ADR-0176: what to ask about, chosen by code; the model only words the question. */
+export interface CompassAskTarget {
+  /** The goal. */
+  goalId: string;
+  /** Its ready question, to be reworded to what was just said. Never logged. */
+  question: string;
+  /** The next goals, for the alternatives (at most 2). */
+  others: { goalId: string; question: string }[];
 }
 
 /** A goal change in a live reply. */
@@ -928,6 +966,16 @@ export interface CompassPlanRequest {
   memory: CompassMemory;
   /** The user's habits, in words (goals they remove, add, skip). Never logged. */
   habits: string;
+  /** ADR-0176 "Fix it for me": change this plan as the user asks, instead of making a new one. */
+  edit?: CompassPlanEdit;
+}
+
+/** ADR-0176: a change to a plan in the user's words ("remove duplicates, add support included as a point"). */
+export interface CompassPlanEdit {
+  /** What the user typed. Never logged. */
+  instruction: string;
+  /** The plan's goals now, in order ("Nice to have" ones marked). */
+  goals: CompassGoal[];
 }
 
 /** A goal as the planner writes it (not checked yet). */
@@ -946,12 +994,16 @@ export interface CompassPlanGoalReply {
   notCount: string[];
   /** Ready questions. */
   questions: string[];
-  /** 'document' or 'suggested' for a new one. */
+  /** 'document', 'aim' or 'suggested' for a new one. */
   source: CompassSourceKind;
   /** The document's name. */
   file: string;
   /** The exact words in it. */
   quote: string;
+  /** ADR-0176: the playbook goal a new goal means the same as ('' for none); its words then go into that goal. */
+  sameAs: string;
+  /** ADR-0176: in "Nice to have" (read for "Fix it for me"; a new plan's places come from the playbook). */
+  nice: boolean;
 }
 
 /** The planner's reply (the device checks every line of it before it is used). */
@@ -1146,14 +1198,19 @@ export const COMPASS_PLAN_SCHEMA: StrictJsonSchema = objectOf({
     objectOf({
       fromId: STRING,
       title: STRING,
-      kind: { type: 'string', enum: ['learn', 'say'] },
+      kind: { type: 'string', enum: ['learn', 'say', 'agree'] },
       doneWhen: STRING,
       completedBy: { type: 'string', enum: ['them', 'you', 'either'] },
       notCount: listOf(STRING),
       questions: listOf(STRING),
-      source: { type: 'string', enum: ['playbook', 'document', 'last-call', 'suggested'] },
+      source: {
+        type: 'string',
+        enum: ['playbook', 'document', 'last-call', 'suggested', 'aim'],
+      },
       file: STRING,
       quote: STRING,
+      sameAs: STRING,
+      nice: { type: 'boolean' },
     }),
   ),
   talkingPoints: listOf(
