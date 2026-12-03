@@ -1,13 +1,14 @@
 /**
  * File: apps/web/src/features/compass/CompassCard.tsx
- * Purpose: The Compass card (ADR-0166, ADR-0171), top to bottom: the progress line (done, what is missing, stage, time),
+ * Purpose: The Compass card (ADR-0166, ADR-0171), top to bottom: the progress line (done, stage, time), ADR-0176's
+ *          "Still missing" line (the open must-haves, most important first; amber with the minutes left when time is short),
  *          the goals with their captured answers (one click opens them; tick or untick by hand), the people (tracker
  *          mode), the suggested next question with its why line, "Say this", and one heads-up line. Everything updates
  *          by itself; Skip and Other are the only buttons of the question. The same card in the overlay's left side
  *          and, larger, in the call window. Also the thin "Ask next" strip over the answers.
  * Used by: src/features/live/overlay/CompassSide.tsx, src/features/live/LiveAnswers.tsx
  * Depends on: src/core/compass/panel.ts (types), src/features/live/overlay/parts.tsx (button classes), React
- * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md
+ * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md, ADR-0176
  *
  * Presentational. No native tooltips, no boxes to type in, and nothing takes the focus. Text is never logged.
  */
@@ -69,8 +70,12 @@ export function timeText(panel: Pick<CompassPanel, 'minutesUsed' | 'plannedMinut
  * Called from: CompassCard; tests
  */
 export function progressText(
-  panel: Pick<CompassPanel, 'done' | 'total' | 'missing' | 'stage'>,
+  panel: Pick<CompassPanel, 'done' | 'total' | 'missing' | 'stage' | 'stillMissing'>,
 ): string {
+  // ADR-0176: with the "Still missing" line, the progress line only counts.
+  if (panel.stillMissing) {
+    return `${panel.done} of ${panel.total} must-haves${panel.stage ? ` · stage: ${panel.stage.toLowerCase()}` : ''}`;
+  }
   const [first, ...more] = panel.missing;
   // "Start date" reads as "start date" inside the line; "API limits" stays as it is.
   const words =
@@ -79,6 +84,41 @@ export function progressText(
     ? ` · still missing: ${words}${more.length > 0 ? ` +${more.length}` : ''}`
     : '';
   return `${panel.done} of ${panel.total} done${missing}${panel.stage ? ` · stage: ${panel.stage.toLowerCase()}` : ''}`;
+}
+
+/** ADR-0176: how many open must-haves the "Still missing" line names. */
+export const STILL_MISSING_NAMED = 3;
+
+/**
+ * ADR-0176: the "Still missing" line: the open must-haves, most important first, with what is still unclear; when time
+ * is short, how many minutes are left and what is open.
+ *
+ * @param panel The panel.
+ * @returns The words and whether time is short, or null when the panel has no such part.
+ * Called from: CompassCard; tests
+ */
+export function stillMissingText(
+  panel: Pick<
+    CompassPanel,
+    'stillMissing' | 'niceOpen' | 'tight' | 'total' | 'minutesUsed' | 'plannedMinutes'
+  >,
+): { text: string; tight: boolean } | null {
+  const list = panel.stillMissing;
+  if (!list || panel.total === 0) return null;
+  const nice = panel.niceOpen ? ` (+${panel.niceOpen} nice to have)` : '';
+  if (list.length === 0) return { text: `Every must-have is covered${nice}`, tight: false };
+  const names = list
+    .slice(0, STILL_MISSING_NAMED)
+    .map((one) => (one.note ? `${one.title} (${one.note})` : one.title));
+  const more = list.length > STILL_MISSING_NAMED ? ` +${list.length - STILL_MISSING_NAMED}` : '';
+  if (panel.tight && panel.plannedMinutes !== undefined) {
+    const left = Math.max(0, panel.plannedMinutes - panel.minutesUsed);
+    return {
+      text: `${left} min left · ${list.length} must-have${list.length === 1 ? '' : 's'} open: ${names.join(', ')}${more}`,
+      tight: true,
+    };
+  }
+  return { text: `Still missing: ${names.join(' · ')}${more}${nice}`, tight: false };
 }
 
 /**
@@ -141,7 +181,7 @@ function GoalRow({
           onClick={() => setOpen((was) => !was)}
         >
           <span key={`${goal.status}:${goal.answer}`} className={NEW}>
-            {goal.kind === 'say' ? 'Say: ' : ''}
+            {goal.kind === 'say' ? 'Say: ' : goal.kind === 'agree' ? 'Agree: ' : ''}
             {goal.title}
             {goal.answer && <span className="font-semibold"> {goal.answer}</span>}
             {goal.isNew && (
@@ -401,6 +441,8 @@ export function CompassCard(props: CompassCardProps) {
   const quiet = quietText(panel);
   const closed = panel.status === 'off' || panel.status === 'disabled';
   const percent = panel.total === 0 ? 0 : Math.round((panel.done / panel.total) * 100);
+  // ADR-0176: what is still missing, most important first (amber when time is short).
+  const missingLine = stillMissingText(panel);
   return (
     <div
       className={`flex min-h-0 flex-1 flex-col ${size === 'window' ? 'gap-4 p-4' : 'gap-2 p-2.5'}`}
@@ -443,6 +485,14 @@ export function CompassCard(props: CompassCardProps) {
             </button>
           )}
         </div>
+        {!closed && missingLine && (
+          <p
+            data-still-missing={missingLine.tight ? 'tight' : ''}
+            className={`px-1 text-[13px] leading-snug ${missingLine.tight ? 'font-semibold text-ui-warning' : 'text-ui-text'}`}
+          >
+            {missingLine.text}
+          </p>
+        )}
       </header>
       {panel.plan && !closed && (
         <div

@@ -1003,6 +1003,7 @@ export function createCompassLoop(deps: CompassLoopDeps): CompassLoop {
         canContinue: offered !== null,
         practice,
         switchCount,
+        closing: closing(),
       });
       return shown;
     },

@@ -14,6 +14,7 @@ import {
   type CompassAskNext,
   type CompassGoal,
   type CompassGoalKind,
+  type CompassGoalState,
   type CompassGoalStatus,
   type CompassMode,
   type CompassSetup,
@@ -22,6 +23,7 @@ import {
   type CompassTalkingPoint,
   type CompassWarning,
 } from '@kite/shared';
+import { shortOfTime } from './ask';
 import type { CalmState } from './calm';
 import { headsUp } from './stages';
 import { callGoals, goalProgress } from './state';
@@ -109,6 +111,16 @@ export interface CompassPanel {
   total: number;
   /** Titles of the active goals not achieved, the most important first. */
   missing: string[];
+  /**
+   * ADR-0176 "Still missing": the open must-haves, most important first (closing goals first when the meeting is
+   * closing or short of time), each with what is still unclear when it is partly answered. Optional: a window of an
+   * older version sends none.
+   */
+  stillMissing?: { title: string; note: string }[];
+  /** ADR-0176: "Nice to have" goals still open (counted, not named). */
+  niceOpen?: number;
+  /** ADR-0176: fewer minutes left than the open must-haves need. */
+  tight?: boolean;
   /** The stage's name ('' for none). */
   stage: string;
   /** Whole minutes used. */
@@ -161,6 +173,43 @@ export interface CompassPanelInput {
   practice: boolean;
   /** How often the transcript hotkey was pressed. */
   switchCount: number;
+  /** ADR-0176: the meeting is closing (its closing goals come first in "Still missing"). */
+  closing?: boolean;
+}
+
+/**
+ * ADR-0176: the "Still missing" part of the card: the open must-haves in order of importance (their place in the
+ * plan), closing goals first when the meeting is closing or short of time; how many "Nice to have" goals are open; and
+ * whether time is short.
+ *
+ * @param open  The active goals not achieved, in the plan's order.
+ * @param byId  Where each goal stands.
+ * @param setup The plan in force.
+ * @param input See CompassPanelInput.
+ * @returns The fields.
+ * Called from: compassPanel(); tests
+ */
+export function stillMissingOf(
+  open: readonly CompassGoal[],
+  byId: ReadonlyMap<string, CompassGoalState>,
+  setup: CompassSetup,
+  input: Pick<CompassPanelInput, 'minutesUsed' | 'closing'>,
+): Pick<CompassPanel, 'stillMissing' | 'niceOpen' | 'tight'> {
+  const tight = shortOfTime(open.length, input.minutesUsed, setup.plannedMinutes);
+  const closingIds = setup.playbook?.closingGoalIds ?? [];
+  const first = (goal: CompassGoal) =>
+    (input.closing || tight) && closingIds.includes(goal.id) ? 0 : 1;
+  const ordered = open
+    .map((goal, index) => ({ goal, index }))
+    .sort((a, b) => first(a.goal) - first(b.goal) || a.index - b.index)
+    .map(({ goal }) => {
+      const at = byId.get(goal.id);
+      return { title: goal.title, note: at?.status === 'partial' ? (at.note ?? '') : '' };
+    });
+  const niceOpen = setup.goals.filter(
+    (goal) => goal.nice && byId.get(goal.id)?.status !== 'achieved',
+  ).length;
+  return { stillMissing: ordered, niceOpen, tight };
 }
 
 /**
@@ -208,6 +257,7 @@ export function compassPanel(
     done,
     total,
     missing: open.map((goal) => goal.title),
+    ...stillMissingOf(open, byId, setup, input),
     stage: input.stage?.title ?? '',
     minutesUsed: input.minutesUsed,
     ...(planned === undefined ? {} : { plannedMinutes: planned }),
