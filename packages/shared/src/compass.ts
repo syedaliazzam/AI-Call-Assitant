@@ -717,6 +717,18 @@ export interface CompassLiveRequest {
   onDevice: boolean;
   /** True in practice (the assistant plays the other side). */
   practice: boolean;
+  /** ADR-0176: the goal code chose to ask about now, and the next ones (absent while nothing is to be asked). */
+  target?: CompassAskTarget;
+}
+
+/** ADR-0176: what to ask about, chosen by code; the model only words the question. */
+export interface CompassAskTarget {
+  /** The goal. */
+  goalId: string;
+  /** Its ready question, to be reworded to what was just said. Never logged. */
+  question: string;
+  /** The next goals, for the alternatives (at most 2). */
+  others: { goalId: string; question: string }[];
 }
 
 /** A goal change in a live reply. */

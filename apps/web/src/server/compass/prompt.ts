@@ -70,12 +70,10 @@ Honesty:
 - Empty lists and null are good answers, except for askNext while goals are open.
 
 Questions:
-- Short (at most 20 words), natural, one thing at a time, in the words people use when they talk. Build it on what the other person just said when you can.
-- Start from the open goals' ready questions, reworded to fit what was just said. Follow the playbook's question style and the stage in <now>: near the end, closing moves (the next step, a date, an owner).
-- Never repeat a question in <state> under shown, asked or skipped, also in other words; alternatives neither. Never ask what is already known. After a skip, choose another goal.
-- Prefer the goals earlier in the list, unless the conversation is clearly on another one.
+- <now> names the goal to ask about and its ready question ("Ask about"). askNext is that question reworded to fit what was just said (as it is when it already fits), with that goalId. Only when the other side has just raised another open goal may you ask about that goal instead. alternatives: one question for each other goal <now> names.
+- Short (at most 20 words), natural, one thing at a time, in the words people use when they talk. Build it on what the other person just said when you can. Follow the playbook's question style.
+- Never repeat a question in <state> under asked or skipped for the same goal, also in other words. Never ask what is already known.
 - While goals are open there is always a next question: never null then, except in calm mode.
-- Keep the question on screen when it is still the best one: return the same text.
 
 Calm mode (when <now> says so): the user is being interviewed and must not be distracted.
 - When <now> says hold, askNext is null; still update goals, facts, pointsNotMade and the summary.
@@ -396,6 +394,17 @@ function nowLayer(request: CompassLiveRequest): string {
     ...(request.brief.mode === 'tracker' ? ['Tracker mode.'] : []),
     ...(request.onDevice ? ['The transcript comes from the on-device engine.'] : []),
     ...(request.practice ? ['This is practice: the assistant plays the other side.'] : []),
+    // ADR-0176: code chose the goal; the model words its question.
+    ...(request.target
+      ? [
+          `Ask about: [${safe(request.target.goalId)}]. Ready question: ${clip(safe(request.target.question), COMPASS_LIMITS.question)}`,
+          ...(request.target.others.length > 0
+            ? [
+                `Other open goals: ${request.target.others.map((one) => `[${safe(one.goalId)}] ${clip(safe(one.question), 120)}`).join(' | ')}`,
+              ]
+            : []),
+        ]
+      : []),
   ];
   return `<now>\n${lines.join('\n')}\n</now>`;
 }

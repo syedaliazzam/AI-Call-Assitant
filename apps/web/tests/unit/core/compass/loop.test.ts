@@ -748,6 +748,62 @@ describe('without any button', () => {
   });
 });
 
+describe('ADR-0176: code picks the goal, the model words it', () => {
+  it('sends the goal to ask about with its ready question, and the next goals', async () => {
+    const test = rig();
+    await startedLoop(test);
+    expect(test.runs[0]!.body.target).toEqual({
+      goalId: 'budget',
+      question: 'What range have you set aside for this?',
+      others: [
+        { goalId: 'timeline', question: 'When would you like this to be running?' },
+        { goalId: 'support', question: 'Bring up: Support hours' },
+      ],
+    });
+  });
+
+  it('counts a question about the goal on screen in other words as asked, and the next goal comes', async () => {
+    const test = rig();
+    const loop = createCompassLoop(test.deps);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    expect(loop.panel().askNext?.goalId).toBe('budget');
+    await vi.advanceTimersByTimeAsync(11_000);
+    test.lines.push(mine('y1', 'So what kind of budget range are we talking about here?'));
+    test.changed();
+    await vi.advanceTimersByTimeAsync(TICK_MS * 2);
+    expect(loop.state().log.find((entry) => entry.goalId === 'budget')!.status).toBe('used');
+    // The card itself stays still while the user speaks; underneath, the next goal is up.
+    expect(loop.state().askNext?.goalId).toBe('timeline');
+    loop.stop();
+  });
+
+  it('marks the question asked when they start answering it (its goal becomes partial)', async () => {
+    const test = rig();
+    const loop = await startedLoop(test);
+    expect(loop.panel().askNext?.goalId).toBe('budget');
+    await vi.advanceTimersByTimeAsync(11_000);
+    test.runs[0]!.text(
+      reply({
+        goals: [
+          {
+            id: 'budget',
+            status: 'partial',
+            correction: false,
+            evidence: [{ lineId: 'u1', quote: 'about forty thousand' }],
+            note: 'not final',
+            answer: '',
+          },
+        ],
+        askNext: null,
+      }),
+    );
+    expect(loop.state().log.find((entry) => entry.goalId === 'budget')!.status).toBe('used');
+    expect(loop.panel().askNext?.goalId).toBe('timeline');
+    loop.stop();
+  });
+});
+
 describe('practice (nobody but the user is heard)', () => {
   it('reads the assistant’s answers as the other side, also when nothing new is said, and counts them', async () => {
     const test = rig();

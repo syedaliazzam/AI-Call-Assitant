@@ -272,8 +272,8 @@ function logged(
   return [...others, { text, goalId, status, at: now }].slice(-COMPASS_LIMITS.log);
 }
 
-/** What happened to a question that may be shown. */
-export type ShowAskOutcome = 'shown' | 'same' | 'early';
+/** What happened to a question that may be shown (ADR-0176: 'reworded', the same goal in other words). */
+export type ShowAskOutcome = 'shown' | 'same' | 'early' | 'reworded';
 
 /**
  * Shows a question, unless the one on screen has been there less than ASK_MIN_SHOWN_MS (then it waits: 'early').
@@ -292,6 +292,21 @@ export function showAsk(
   const current = state.askNext;
   if (current && current.text === ask.text) return { state, outcome: 'same' };
   if (current && now - current.shownAt < ASK_MIN_SHOWN_MS) return { state, outcome: 'early' };
+  // ADR-0176: the same goal in other words: the text changes in place; it is not a new question in the log.
+  if (current && current.goalId === ask.goalId) {
+    return {
+      state: {
+        ...state,
+        askNext: {
+          ...current,
+          text: ask.text,
+          why: ask.why || current.why,
+          alternatives: ask.alternatives,
+        },
+      },
+      outcome: 'reworded',
+    };
+  }
   return {
     state: {
       ...state,

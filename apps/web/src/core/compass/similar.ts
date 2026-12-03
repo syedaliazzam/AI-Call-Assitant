@@ -163,6 +163,26 @@ export function asksSame(line: string, question: string, isPoint = false): boole
 }
 
 /**
+ * ADR-0176: whether a spoken line asks about a goal, in any words: it is a question, and it shares at least two of the
+ * words of the goal's title and ready questions (one, when the goal has only one). A point to make is never "asked".
+ *
+ * @param line The user's line.
+ * @param goal The goal on screen.
+ * @returns True when the line asks about it.
+ * Called from: loop.ts (auto-used); tests
+ */
+export function asksAboutGoal(
+  line: string,
+  goal: { title: string; kind: string; questions?: readonly string[] | undefined },
+): boolean {
+  if (goal.kind === 'say') return false;
+  if (!asksSomething(line) && !ASKING.test(line)) return false;
+  const wanted = topicWords(`${goal.title} ${(goal.questions ?? []).join(' ')}`);
+  if (wanted.size === 0) return false;
+  return shared(wanted, topicWords(line)) >= Math.min(2, wanted.size);
+}
+
+/**
  * Whether a turn touches a question's topic at all.
  *
  * @param turn     What was said.

@@ -436,6 +436,29 @@ describe('the context layers', () => {
     expect(system).toContain('- [p1] when they ask: Six weeks');
   });
 
+  it('ADR-0176: a live run names the goal code chose, outside the cached part', () => {
+    const { system, user } = livePrompt(
+      {
+        ...LIVE,
+        target: {
+          goalId: 'budget',
+          question: 'What range have you set aside?',
+          others: [{ goalId: 'support', question: 'Bring up: Support' }],
+        },
+      },
+      '',
+      '',
+    );
+    expect(user).toContain('Ask about: [budget]. Ready question: What range have you set aside?');
+    expect(user).toContain('Other open goals: [support] Bring up: Support');
+    expect(system).not.toContain('Ask about: [budget]');
+    expect(system).toContain('names the goal to ask about and its ready question');
+    expect(livePrompt(LIVE, '', '').user).not.toContain('Ask about');
+    expect(
+      parseCompassLive({ ...LIVE, target: { goalId: 'x', question: 'q', others: [] } }).ok,
+    ).toBe(true);
+  });
+
   it('ADR-0176: "Fix it for me" sends the change, the plan by id and the same rules as the planner', () => {
     const request = {
       meetingType: 'sales' as const,

@@ -200,6 +200,21 @@ const liveSchema = z
     stage: z.enum(COMPASS_STAGE_IDS),
     onDevice: z.boolean(),
     practice: z.boolean(),
+    // ADR-0176: the goal code chose to ask about (optional: an older page in a running call sends none).
+    target: z
+      .object({
+        goalId: idSchema,
+        question: z.string().max(COMPASS_LIMITS.question),
+        others: z
+          .array(
+            z
+              .object({ goalId: idSchema, question: z.string().max(COMPASS_LIMITS.question) })
+              .strict(),
+          )
+          .max(2),
+      })
+      .strict()
+      .optional(),
   })
   .strict() satisfies z.ZodType<CompassLiveRequest>;
 

@@ -107,7 +107,8 @@ export function stateBrief(state: CompassState): CompassStateBrief {
       value: fact.value.slice(0, COMPASS_LIMITS.factValue),
     })),
     askNext: (state.askNext?.text ?? '').slice(0, COMPASS_LIMITS.question),
-    shown: past('shown', 12),
+    // ADR-0176: every question shown lately (the device checks them all, so the model sees them all).
+    shown: past('shown', 20),
     asked: past('used', 12),
     skipped: past('skipped', 20),
     people: (state.people ?? []).slice(0, COMPASS_LIMITS.people).map((person) => ({
