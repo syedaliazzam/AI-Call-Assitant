@@ -5,7 +5,8 @@
  *          turns into a box when clicked; one click changes the kind, deletes the goal, or moves it between
  *          "Must-have" and "Nice to have"; drag (or the arrow buttons) reorders it. Ready questions and examples that
  *          do not count open under "Questions". Controlled: the owner holds the goals.
- * Used by: ./PlanCard.tsx, ./PlanEditor.tsx, src/features/compass/templates/TemplateEditor.tsx
+ * Used by: ./PlanEditor.tsx, src/features/compass/templates/TemplateEditor.tsx; ./PlanCard.tsx and ./PlanGoals.tsx use
+ *          only SourceChip (the plan card has its own sectioned list since 3 Dec 2026)
  * Depends on: lucide-react, ./draft.ts, ./InlineText.tsx, src/ui/Button.tsx, @kite/shared
  * Architecture: docs/decisions/ADR-0176-compass-planner-v2-and-plan-states.md
  *
@@ -76,7 +77,7 @@ export function sourceLabel(source: CompassSource): string {
  *
  * @param props.source The source.
  * @returns The chip.
- * Rendered by: GoalRow, PlanCard.tsx
+ * Rendered by: GoalRow, PlanCard.tsx, PlanGoals.tsx
  */
 export function SourceChip({
   source,
