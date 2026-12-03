@@ -14,6 +14,8 @@
  *          own newest spoken question on their own; Ctrl+Shift+Space always the user's own; no Voice mode.
  *          ADR-0055 (amended 26 Nov 2026): while Click-through is on (the whole overlay passes clicks) this
  *          window shows "Turn click-through off"; the mode ends with the call, and the tray's item turns it off.
+ *          ADR-0178: editing answers (Save also adds the answer to Saved answers) and Saved answers' present mode:
+ *          while it is on, previous / next (the keys and the overlay's arrows) move between the saved answers.
  * Used by: src/features/live/LivePage.tsx (live view);
  *          tests/integration/harness/answers.tsx (the answer harness test)
  * Depends on: src/features/live (useLiveAnswers, TopBar, ChatBox, AnswerPanel, useCallDictation),
@@ -88,6 +90,7 @@ import { useCompass } from './useCompass';
 import type { CallDictation } from './useCallDictation';
 import { openDashboard } from '@/features/sync/dashboardLink';
 import { useLiveAnswers, type AnswerStore } from './useLiveAnswers';
+import { useSavedAnswers } from './useSavedAnswers';
 import { usePressTarget } from './usePressTarget';
 import type { ChannelHearing } from '@/core/audio/audible';
 import type { CallRecording } from './useCallRecording';
@@ -374,6 +377,34 @@ export function LiveAnswers(props: LiveAnswersProps) {
     ...(props.rules ? { rules: props.rules } : {}),
     ...(props.themTurns ? { themTurns: props.themTurns } : {}),
   });
+  // ADR-0178: Saved answers (kept on the session) and present mode.
+  const saved = useSavedAnswers(props.session.id);
+  const savedNames = useMemo(
+    () => new Map(saved.list.map((item) => [item.answerId, item.name] as const)),
+    [saved.list],
+  );
+  /**
+   * ADR-0178: Save on a card's editor (text) or Restore original (null). Save keeps the text as the card's edit
+   * (none when it is the generated text again) and adds the answer to Saved answers, or updates its saved text.
+   * Restore removes the edit, and a saved answer gets the generated text back too.
+   *
+   * @param id   The answer's id.
+   * @param text The text in the editor, or null to restore.
+   */
+  const editAnswer = useCallback(
+    (id: string, text: string | null) => {
+      const target = answers.entries.find((candidate) => candidate.id === id);
+      if (!target) return;
+      if (text === null) {
+        answers.edit(id, null);
+        saved.retext(id, target.text);
+        return;
+      }
+      answers.edit(id, text.trim() === target.text.trim() ? null : text);
+      saved.save(id, text);
+    },
+    [answers, saved],
+  );
   // ADR-0165: Compass, when this session uses it (a read-only listener on the transcript). In practice the
   // assistant's finished answers stand in for the other side.
   const finishedAnswers = useMemo(
@@ -518,7 +549,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
     props.hearing?.themSpeechAt?.() ?? null,
   );
   const compactState = useMemo<CompactState>(() => {
-    const parts = entry ? splitAnswer(entry.text, false, entry.format) : null;
+    const parts = entry ? splitAnswer(entry.editedText ?? entry.text, false, entry.format) : null;
+    // ADR-0178: the shown answer's name in Saved answers, and the slide shown while presenting.
+    const savedAs = entry ? savedNames.get(entry.id) : undefined;
+    const slide = saved.presenting ? saved.list[saved.index] : undefined;
     const answeredIds = answeredGroupIds(
       groups,
       answeredSpanList.map((item) => item.span),
@@ -571,7 +605,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
               id: entry.id,
               question: sentenceCase(entry.question, terms),
               ...(entry.cleanQuestion ? { cleanQuestion: entry.cleanQuestion } : {}),
-              text: entry.text,
+              // ADR-0178: the user's edited text, when there is one, and its name in Saved answers.
+              text: entry.editedText ?? entry.text,
+              ...(entry.editedText !== undefined ? { edited: true } : {}),
+              ...(savedAs ? { savedAs } : {}),
               headline: parts.headline,
               ...(entry.meta ? { meta: entry.meta } : {}),
               claims: entry.claims ?? [],
@@ -629,8 +666,19 @@ export function LiveAnswers(props: LiveAnswersProps) {
       pressTarget: target,
       startedAt: props.callStartedAt,
       ...(recordingCompact ? { recording: recordingCompact } : {}),
+      // ADR-0178: only the slide shown travels, and only while presenting.
+      saved: {
+        count: saved.list.length,
+        presenting: saved.presenting,
+        index: saved.index,
+        slide: slide ? { answerId: slide.answerId, name: slide.name, text: slide.text } : null,
+      },
     };
   }, [
+    saved.list,
+    saved.presenting,
+    saved.index,
+    savedNames,
     voiceHint,
     recordingCompact,
     props.voiceNames,
@@ -681,6 +729,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
 
   // The hotkeys call the latest actions (a ref, so the listener is added only once).
   const actions = useRef(answers);
+  // ADR-0178: the latest Saved answers and editor action, for the overlay's commands and the keys.
+  const savedRef = useRef(saved);
+  const editRef = useRef(editAnswer);
   const onEnd = useRef(props.onEnd);
   // ADR-0151: the latest Reconnect, for the overlay's command.
   const onReconnect = useRef(props.onReconnect);
@@ -824,6 +875,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
     dictationRef.current = props.dictation;
     chatTargetRef.current = chatTarget;
     actions.current = answers;
+    savedRef.current = saved;
+    editRef.current = editAnswer;
     onEnd.current = props.onEnd;
     onReconnect.current = props.onReconnect;
     onClearTranscript.current = props.onClearTranscript;
@@ -905,9 +958,22 @@ export function LiveAnswers(props: LiveAnswersProps) {
       // ADR-0122: Ctrl+Alt+K with the overlay focused opens its chat bar, as the global key does.
       else if (command.type === 'open-chat') setAskKiteCount((count) => count + 1);
       else if (command.type === 'voice-cancel') cancelVoice.current();
-      else if (command.type === 'prev') actions.current.prev();
-      else if (command.type === 'next') actions.current.next();
-      else if (command.type === 'rate') actions.current.rate(command.id, command.rating);
+      // ADR-0178: in present mode the overlay's arrows move between the saved answers.
+      else if (command.type === 'prev') {
+        if (savedRef.current.presenting) savedRef.current.prev();
+        else actions.current.prev();
+      } else if (command.type === 'next') {
+        if (savedRef.current.presenting) savedRef.current.next();
+        else actions.current.next();
+      } else if (command.type === 'edit-answer') editRef.current(command.id, command.text);
+      else if (command.type === 'present') savedRef.current.setPresenting(command.on);
+      else if (command.type === 'saved-answer') {
+        const list = savedRef.current;
+        if (command.action === 'rename') list.rename(command.answerId, command.name ?? '');
+        else if (command.action === 'earlier') list.move(command.answerId, -1);
+        else if (command.action === 'later') list.move(command.answerId, 1);
+        else list.remove(command.answerId);
+      } else if (command.type === 'rate') actions.current.rate(command.id, command.rating);
       else if (command.type === 'report') actions.current.report(command.id, command.note);
       else if (command.type === 'reanswer')
         actions.current.reanswer(command.id, command.answerType);
@@ -1001,9 +1067,14 @@ export function LiveAnswers(props: LiveAnswersProps) {
             stepZoom(action);
           } else if (action === 'clear') clearAnswers.current();
           else if (action === 'clear-transcript') clearTranscript.current();
-          else if (action === 'prev') actions.current.prev();
-          else if (action === 'next') actions.current.next();
-          else if (action === 'screenshot')
+          // ADR-0178: the same keys move between the saved answers while the overlay presents them.
+          else if (action === 'prev') {
+            if (savedRef.current.presenting) savedRef.current.prev();
+            else actions.current.prev();
+          } else if (action === 'next') {
+            if (savedRef.current.presenting) savedRef.current.next();
+            else actions.current.next();
+          } else if (action === 'screenshot')
             actions.current.screenshot(undefined, 'screenshot-hotkey');
           else if (action === 'script-bar') {
             // Ctrl+Alt+S (v1.0.2): the overlay becomes the script bar, or full again. The overlay
@@ -1420,6 +1491,22 @@ export function LiveAnswers(props: LiveAnswersProps) {
           </p>
         </div>
       )}
+      {saved.presenting && (
+        // ADR-0178: the arrows and keys move the overlay's saved answers now, not this list.
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-control bg-ui-subtle px-3 py-2 text-[13px] text-ui-text"
+        >
+          <span className="flex-1">
+            Presenting saved answers in the overlay
+            {saved.index >= 0 ? ` (${saved.index + 1} of ${saved.list.length})` : ''}. Previous and
+            next move between them.
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => saved.setPresenting(false)}>
+            Stop presenting
+          </Button>
+        </div>
+      )}
       <div
         className="flex min-h-0 flex-1 flex-col"
         style={appearance.fontScale === 1 ? undefined : { zoom: appearance.fontScale }}
@@ -1443,6 +1530,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
           onWrongScreen={answers.retakeScreen}
           capturing={answers.capturing}
           onShow={answers.show}
+          onEdit={editAnswer}
+          savedNames={savedNames}
         />
       </div>
       <ChatBox

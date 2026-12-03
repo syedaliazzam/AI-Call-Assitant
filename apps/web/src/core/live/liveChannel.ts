@@ -10,6 +10,7 @@
  *          commands. Desktop 1.5.0 (ADR-0068): the meeting recording's state and its Rec pill's commands.
  *          ADR-0094: the answer model in use (and whether Smart is allowed), and the overlay's model switch.
  *          Mac 1.8.1 / Windows 1.7.5: a screenshot answer's small preview and screen, and "Wrong screen?".
+ *          ADR-0178: an answer's edited text and "Edited" mark, Saved answers' present mode, and their commands.
  * Used by: src/features/live/LiveAnswers.tsx (publishes, takes commands),
  *          src/features/live/CompactLive.tsx (shows, sends commands)
  * Depends on: the browser's BroadcastChannel (injectable for tests)
@@ -38,6 +39,7 @@ import {
 } from '../compass/panel';
 import type { CallNotice } from './callNotice';
 import type { AnswerModel, AnswerStyle } from '@/core/storage/types';
+import { MAX_SAVED_TEXT } from '@/core/storage/savedAnswers';
 
 /** A few of the latest words, as one chip in the overlay's transcript bar. */
 export interface CompactChip {
@@ -97,8 +99,15 @@ export interface CompactAnswer {
   question: string;
   /** The question as Claude cleaned it up, once it has arrived (v1.0.2, ADR-0037). */
   cleanQuestion?: string;
-  /** The answer's text so far: the overlay shows it with AnswerBody, the same as the main window. */
+  /**
+   * The answer's text so far: the overlay shows it with AnswerBody, the same as the main window. ADR-0178: the
+   * user's edited text when they edited it.
+   */
   text: string;
+  /** ADR-0178: true when `text` is the user's edited text (the card says "Edited"). Absent otherwise. */
+  edited?: boolean;
+  /** ADR-0178: the answer's name in Saved answers ("Slide 2"), when it is saved. Absent otherwise. */
+  savedAs?: string;
   /** The answer line (first line); empty until it has arrived. */
   headline: string;
   /** Its question type, target and source, once they have arrived (ADR-0030). */
@@ -183,6 +192,28 @@ export interface CompactRecording {
    * the Rec pill then starts recording at once, without asking again. Absent (older pages): it asks.
    */
   consented?: boolean;
+}
+
+/**
+ * ADR-0178: Saved answers, as the overlay's present mode shows them. Only the slide shown travels (not every saved
+ * text), as the state is sent again on every transcript change.
+ */
+export interface CompactSaved {
+  /** How many answers are saved. */
+  count: number;
+  /** True while the overlay shows the saved answers one at a time (the "Saved answers" toggle). */
+  presenting: boolean;
+  /** The place of the slide shown, from 0 (-1 when none are saved). */
+  index: number;
+  /** The slide shown while presenting, or null (not presenting, or none saved). */
+  slide: {
+    /** The answer it came from (the commands name it by this id). */
+    answerId: string;
+    /** Its name ("Slide 2" or the user's). */
+    name: string;
+    /** The text as saved. */
+    text: string;
+  } | null;
 }
 
 /** Everything the overlay shows. */
@@ -331,6 +362,8 @@ export interface CompactState {
   themSourceLabel?: string;
   /** Desktop 1.5.0 (ADR-0068): the meeting recording, where this app can record. */
   recording?: CompactRecording;
+  /** ADR-0178: Saved answers and present mode. Absent from an older live page: the overlay shows no toggle. */
+  saved?: CompactSaved;
 }
 
 /** A command without details. */
@@ -548,6 +581,39 @@ export interface ReanswerCommand {
 }
 
 /**
+ * ADR-0178: Save on an answer card's editor (stores the edited text and adds the answer to Saved answers), or
+ * "Restore original" (text null: the generated text comes back; the answer stays saved if it was).
+ */
+export interface EditAnswerCommand {
+  /** Command type. */
+  type: 'edit-answer';
+  /** The answer's id. */
+  id: string;
+  /** The text to save, or null to restore the generated text. */
+  text: string | null;
+}
+
+/** ADR-0178: the "Saved answers" toggle: present mode on or off. */
+export interface PresentCommand {
+  /** Command type. */
+  type: 'present';
+  /** True to show the saved answers one at a time. */
+  on: boolean;
+}
+
+/** ADR-0178: rename, move earlier or later, or delete one saved answer (present mode's buttons). */
+export interface SavedAnswerCommand {
+  /** Command type. */
+  type: 'saved-answer';
+  /** What to do. */
+  action: 'rename' | 'earlier' | 'later' | 'delete';
+  /** The saved answer's answer id. */
+  answerId: string;
+  /** The new name ('rename' only). */
+  name?: string;
+}
+
+/**
  * Starts recording (desktop 1.5.0, ADR-0068), after the person said everyone agreed (the Rec pill's or
  * Ctrl+Alt+R's question). The type is the ⋮ menu's.
  */
@@ -591,7 +657,11 @@ export type CompactCommand =
   | RecordKindCommand
   | RenameThemCommand
   // ADR-0166: the Compass card's buttons.
-  | CompassCommand;
+  | CompassCommand
+  // ADR-0178: editing answers and Saved answers.
+  | EditAnswerCommand
+  | PresentCommand
+  | SavedAnswerCommand;
 
 /** One message on the channel. */
 type Message =
@@ -743,6 +813,28 @@ export function isCommand(value: unknown): value is CompactCommand {
   if (command.type === 'wrong-screen') {
     return typeof command.id === 'string' && command.id.length <= 64;
   }
+  if (command.type === 'edit-answer') {
+    // ADR-0178: null restores the generated text; a saved text is never empty and never past the stored limit.
+    const text = (value as { text?: unknown }).text;
+    return (
+      typeof command.id === 'string' &&
+      command.id.length <= 64 &&
+      (text === null ||
+        (typeof text === 'string' && text.trim().length > 0 && text.length <= MAX_SAVED_TEXT))
+    );
+  }
+  if (command.type === 'saved-answer') {
+    const { action, answerId, name } = value as {
+      action?: unknown;
+      answerId?: unknown;
+      name?: unknown;
+    };
+    if (typeof answerId !== 'string' || answerId.length > 64) return false;
+    if (action === 'rename') {
+      return typeof name === 'string' && name.trim().length > 0 && name.length <= 200;
+    }
+    return action === 'earlier' || action === 'later' || action === 'delete';
+  }
   if (command.type === 'reanswer') {
     return (
       typeof command.id === 'string' &&
@@ -763,7 +855,9 @@ export function isCommand(value: unknown): value is CompactCommand {
     command.type === 'click-through' ||
     command.type === 'dictate' ||
     command.type === 'auto-answer' ||
-    command.type === 'voice-mode'
+    command.type === 'voice-mode' ||
+    // ADR-0178: the "Saved answers" toggle.
+    command.type === 'present'
   ) {
     return typeof (value as { on?: unknown }).on === 'boolean';
   }

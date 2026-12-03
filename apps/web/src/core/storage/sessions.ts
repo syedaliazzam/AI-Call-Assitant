@@ -373,6 +373,8 @@ export const DUPLICATE_FIELDS = {
   // ADR-0164: the copy keeps the Compass setup and its documents (copied below); the digest describes the same text.
   compass: 'copy',
   compassDigest: 'copy',
+  // ADR-0178: the saved answers came from the original's calls; a copy starts with none.
+  savedAnswers: 'drop',
 } as const satisfies Record<keyof Session, 'copy' | 'new' | 'drop'>;
 
 /** The longest name a copy gets (the Rename dialog's fields hold 200 characters too). */
@@ -397,13 +399,19 @@ export interface DuplicateOptions {
  */
 export function sessionSetup(
   source: Session,
-): Omit<NewSessionInput, 'lastCallMs' | 'handoffAt' | 'documentsSummary' | 'name'> {
+): Omit<
+  NewSessionInput,
+  'lastCallMs' | 'handoffAt' | 'documentsSummary' | 'name' | 'savedAnswers'
+> {
   const setup: Record<string, unknown> = {};
   for (const [field, rule] of Object.entries(DUPLICATE_FIELDS)) {
     const value = source[field as keyof Session];
     if (rule === 'copy' && value !== undefined) setup[field] = structuredClone(value);
   }
-  return setup as Omit<NewSessionInput, 'lastCallMs' | 'handoffAt' | 'documentsSummary' | 'name'>;
+  return setup as Omit<
+    NewSessionInput,
+    'lastCallMs' | 'handoffAt' | 'documentsSummary' | 'name' | 'savedAnswers'
+  >;
 }
 
 /**

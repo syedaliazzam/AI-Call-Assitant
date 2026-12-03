@@ -190,6 +190,12 @@ export interface Session {
    * (POST /api/compass/digest) and sent only to Compass. A different fingerprint means the documents changed.
    */
   compassDigest?: StoredDocumentsSummary;
+  /**
+   * ADR-0178: the answers the user saved for presenting, in the order they are shown (the overlay's "Saved answers").
+   * Written only by core/storage/savedAnswers.ts, inside a transaction, so other session writes never undo it.
+   * Absent until the first answer is saved. Never sent to Claude.
+   */
+  savedAnswers?: SavedAnswer[];
 }
 
 /**
@@ -456,6 +462,29 @@ export interface StoredAnswer {
    * otherwise and on older answers. No index uses it, so no new database version.
    */
   rerunOf?: string;
+  /**
+   * ADR-0178: the user's edited text (the card's Edit → Save), shown on the card in place of `text`. `text` stays the
+   * generated answer, so "Restore original" can bring it back (it removes this field) and the next answers are built
+   * exactly as before. Absent when the answer was never edited, and on answers saved earlier. A re-answer on the
+   * same card replaces the whole row, so its new text is never hidden behind an old edit.
+   */
+  editedText?: string;
+}
+
+/**
+ * ADR-0178: one answer the user saved for presenting ("Saved answers"), kept on the session (Session.savedAnswers),
+ * so it survives a reconnect and reaches the account with the session. A copy of the text as saved, not a link to the
+ * answer row: the overlay's present mode shows it without loading answers from earlier calls.
+ */
+export interface SavedAnswer {
+  /** The answer it came from (StoredAnswer.id). Saving that answer again updates this entry instead of adding one. */
+  answerId: string;
+  /** Its name in the list and in present mode: "Slide N" by default, which the user can rename. */
+  name: string;
+  /** The answer text as saved: the edited text when the user edited it, else the generated text. */
+  text: string;
+  /** When it was first saved (Unix ms). */
+  savedAt: number;
 }
 
 /**

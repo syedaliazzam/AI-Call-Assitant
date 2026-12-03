@@ -12,6 +12,9 @@
  *          ADR-0115: the question starts with a small, muted "Question:" label (Parakeet's convention); ADR-0123:
  *          "Your question:" when it is the user's own words.
  *          Mac 1.8.1 / Windows 1.7.5: a screenshot answer shows its thumbnail, its screen and "Wrong screen?".
+ *          ADR-0178: Edit on a finished answer (AnswerEditor: Save also adds it to Saved answers; Restore original),
+ *          "Edited" and "Saved as …" in the footer, and the strip's "Saved" toggle: present mode (SavedAnswersView),
+ *          where ← / → (and Ctrl+Alt+Left / Right) move between the saved answers.
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared (hotkeys, AnswerType), src/core/answer/format.ts,
  *             src/core/live/liveChannel.ts, src/features/answers (AnswerBody, AnswerTags),
@@ -33,11 +36,32 @@ import { useEffect, useRef, useState } from 'react';
 import { answerText, cardQuestion } from '@/core/answer/format';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import { AnswerBody } from '@/features/answers/AnswerBody';
+import { AnswerEditor } from '@/features/answers/AnswerEditor';
 import { AnswerTags } from '@/features/answers/AnswerTags';
-import { CollapseIcon, CopyIcon, FlagIcon, StopIcon, ThumbDownIcon, ThumbUpIcon } from '@/ui/icons';
-import { BUTTON, FOOTER_BUTTON, ICON_BUTTON, KeyChip, PILL, tipShortcut } from './parts';
+import {
+  CollapseIcon,
+  CopyIcon,
+  FlagIcon,
+  PenIcon,
+  StopIcon,
+  ThumbDownIcon,
+  ThumbUpIcon,
+} from '@/ui/icons';
+import {
+  BUTTON,
+  BUTTON_BASE,
+  FOOTER_BUTTON,
+  ICON_BUTTON,
+  KeyChip,
+  PILL,
+  tipShortcut,
+} from './parts';
 import { ResizeCorner, type WidthDrag } from './ResizeGrips';
 import { ScreenshotSource } from '../ScreenshotSource';
+import { SavedAnswersView } from './SavedAnswersView';
+
+/** ADR-0178: the "Saved" toggle while present mode is on (the accent fill says it is pressed). */
+const PRESENTING_PILL = `${BUTTON_BASE} bg-ui-accent-fill text-ui-on-accent hover:bg-ui-accent-fill-hover`;
 
 /** Props for OverlayAnswer. */
 export interface OverlayAnswerProps {
@@ -73,8 +97,18 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
   // ADR-0128: re-render once the desktop app reports the keys it holds (the labels read them).
   useHeldHotkeys();
   const answer = state?.answer ?? null;
-  const total = state?.total ?? 0;
-  const index = state?.index ?? -1;
+  // ADR-0178: in present mode the arrows and the count are the saved answers'.
+  const saved = state?.saved;
+  const presenting = saved?.presenting === true;
+  const total = presenting ? saved.count : (state?.total ?? 0);
+  const index = presenting ? saved.index : (state?.index ?? -1);
+  // ADR-0178: the answer the editor is open on (null: closed); like the Report box, only while that answer shows.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing =
+    answer !== null &&
+    answer !== undefined &&
+    editingId === answer.id &&
+    answer.status !== 'streaming';
   // ADR-0107: the answer the Report box is open on (null: closed). Open only while that answer shows, so
   // it never carries over to another answer (sending it then reported the wrong one).
   const [reportingId, setReportingId] = useState<string | null>(null);
@@ -138,33 +172,48 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
             →
           </span>
         </button>
-        {total > 1 && index >= 0 && (
+        {(presenting ? total > 0 : total > 1) && index >= 0 && (
           <span className="text-[13px] font-medium text-ui-muted">
             {index + 1} of {total}
           </span>
         )}
         <span className="flex-1" />
-        {streaming && (
+        {saved && (
+          // ADR-0178: present mode on or off. A short word, so the strip (the panel's smallest width, ADR-0113)
+          // grows little; its name for screen readers is the full one.
+          <button
+            type="button"
+            className={presenting ? PRESENTING_PILL : PILL}
+            aria-label="Saved answers"
+            aria-pressed={presenting}
+            onClick={() => onCommand({ type: 'present', on: !presenting })}
+          >
+            Saved
+          </button>
+        )}
+        {streaming && !presenting && (
           <button type="button" className={BUTTON} onClick={() => onCommand({ type: 'stop' })}>
             <StopIcon /> Stop
           </button>
         )}
-        <button
-          type="button"
-          className={PILL}
-          onClick={() => onCommand({ type: 'clear' })}
-          disabled={!state}
-          aria-label="Clear answers"
-          aria-keyshortcuts={hotkeyLabel(shownAccelerator('clear', mac), mac)}
-          // ADR-0085: words for screen readers (no title: its tooltip is an unprotected window). A spread,
-          // as jsx-a11y's role list predates ARIA 1.3's aria-description (Chromium reads it).
-          {...{
-            'aria-description': `Clear answers (${tipShortcut(shownAccelerator('clear', mac), mac)})`,
-          }}
-        >
-          {/* ADR-0113: the key always shows: the strip never changes with the panel's width. */}
-          Clear <KeyChip hotkey="clear" />
-        </button>
+        {!presenting && (
+          <button
+            type="button"
+            className={PILL}
+            onClick={() => onCommand({ type: 'clear' })}
+            disabled={!state}
+            aria-label="Clear answers"
+            aria-keyshortcuts={hotkeyLabel(shownAccelerator('clear', mac), mac)}
+            // ADR-0085: words for screen readers (no title: its tooltip is an unprotected window). A spread,
+            // as jsx-a11y's role list predates ARIA 1.3's aria-description (Chromium reads it).
+            {...{
+              'aria-description': `Clear answers (${tipShortcut(shownAccelerator('clear', mac), mac)})`,
+            }}
+          >
+            {/* ADR-0113: the key always shows: the strip never changes with the panel's width. */}
+            Clear <KeyChip hotkey="clear" />
+          </button>
+        )}
         <button
           type="button"
           className={ICON_BUTTON}
@@ -191,7 +240,9 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
           className="min-h-0 flex-auto overflow-y-auto rounded-control bg-ui-overlay-button px-3 py-2.5 [contain:inline-size] [overflow-wrap:anywhere] [scrollbar-gutter:stable]"
           style={{ zoom: props.fontScale }}
         >
-          {answer ? (
+          {presenting && saved ? (
+            <SavedAnswersView saved={saved} onCommand={onCommand} />
+          ) : answer ? (
             <>
               {/* Claude's cleaned question once it arrives; the raw words until then. ADR-0115: a muted
                   "Question:" label before it (Parakeet's word), inside the accent bar: smaller, lighter and
@@ -237,6 +288,24 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                 <p role="status" className="mt-2 text-[15px] text-ui-muted">
                   Thinking…
                 </p>
+              ) : editing ? (
+                // ADR-0178: the editor in the answer's place. Save stores the text and adds it to Saved answers.
+                <AnswerEditor
+                  text={answer.text}
+                  edited={answer.edited === true}
+                  areaClass="w-full resize-y rounded-control border border-ui-border bg-ui-input px-2 py-1.5 text-[15px] leading-relaxed text-ui-text focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)]"
+                  primaryClass={`${PILL} disabled:opacity-50`}
+                  buttonClass={BUTTON}
+                  onSave={(text) => {
+                    onCommand({ type: 'edit-answer', id: answer.id, text });
+                    setEditingId(null);
+                  }}
+                  onRestore={() => {
+                    onCommand({ type: 'edit-answer', id: answer.id, text: null });
+                    setEditingId(null);
+                  }}
+                  onCancel={() => setEditingId(null)}
+                />
               ) : (
                 <div className="mt-2">
                   <AnswerBody
@@ -294,6 +363,18 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                     }}
                   >
                     <CopyIcon />
+                  </button>
+                )}
+                {/* ADR-0178: Edit, once the answer has finished and has words. */}
+                {!streaming && answer.text.trim() !== '' && (
+                  <button
+                    type="button"
+                    className={`${FOOTER_BUTTON} ${editing ? 'text-ui-link' : 'text-ui-muted'}`}
+                    aria-label="Edit the answer"
+                    aria-pressed={editing}
+                    onClick={() => setEditingId((open) => (open === answer.id ? null : answer.id))}
+                  >
+                    <PenIcon />
                   </button>
                 )}
                 <button
@@ -375,6 +456,17 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                       })}
                     </span>
                   </span>
+                  {/* ADR-0178: the user's edited text, and its name in Saved answers. */}
+                  {answer.edited && (
+                    <span className="whitespace-nowrap">
+                      <span aria-hidden="true">· </span>Edited
+                    </span>
+                  )}
+                  {answer.savedAs && (
+                    <span className="whitespace-nowrap">
+                      <span aria-hidden="true">· </span>Saved as {answer.savedAs}
+                    </span>
+                  )}
                 </span>
               </div>
               {reporting && !answer.reported && (
