@@ -359,6 +359,27 @@ export function sameMeaningAs<T extends Pick<CompassGoal, 'title' | 'kind'>>(
 }
 
 /**
+ * ADR-0176: whether a goal's words already say what another goal's title says (at least half of its key words are there).
+ *
+ * @param by   The goal whose title and "done when" are read.
+ * @param goal The goal whose title must be covered.
+ * @returns True when covered.
+ * Called from: assemblePlan(); tests
+ */
+export function wordsCover(
+  by: Pick<CompassGoal, 'title' | 'doneWhen'>,
+  goal: Pick<CompassGoal, 'title'>,
+): boolean {
+  // Five-letter stems: "approve", "approves" and "approval" are one word here.
+  const stems = (text: string) => new Set([...keyWords(text)].map((word) => word.slice(0, 5)));
+  const wanted = stems(goal.title);
+  if (wanted.size === 0) return true;
+  const there = stems(`${by.title} ${by.doneWhen}`);
+  // Half is enough: "Approve the $30k budget move" is said by "…approves or refuses the $30,000 move".
+  return [...wanted].filter((word) => there.has(word)).length / wanted.size >= 0.5;
+}
+
+/**
  * Text on one line.
  *
  * @param text The text.
@@ -667,7 +688,14 @@ export function assemblePlan(reply: CompassPlanReply | null, input: PlanInput): 
         goal,
         [...template.goals, ...playbook.values()].filter((one) => one.kind === goal.kind),
       );
-    if (twin) {
+    // ADR-0176: the user's own aim is never lost in a goal in general words: it merges only into a playbook goal that
+    // still takes its words, or whose words already say it ("Move planning decisions" does not say "the move weekend").
+    const keepAim =
+      twin !== undefined &&
+      goal.source.kind === 'aim' &&
+      matched.has(twin.id) &&
+      !wordsCover(playbook.get(twin.id)!, goal);
+    if (twin && !keepAim) {
       // The playbook goal wins; when the planner left it in general words, it takes these specific ones.
       // A "Nice to have" playbook goal the user's own aim names becomes a must-have.
       if (goal.source.kind === 'aim' && playbook.get(twin.id)!.nice) {

@@ -19,6 +19,7 @@ import {
   planDocuments,
   planRequest,
   quoteIn,
+  wordsCover,
   type PlanInput,
 } from '@/core/compass/plan';
 import { hasOwnPlan, planForCall } from '@/core/compass/planSession';
@@ -420,6 +421,53 @@ describe('the plan', () => {
     );
     expect(plan.goals.some((one) => one.title === 'March pilot budget window')).toBe(false);
     expect(plan.goals.find((one) => one.title === 'Paid pilot in March')!.kind).toBe('agree');
+    expect(plan.merged).toBe(1);
+  });
+
+  it('keeps the user’s own aim as its own goal when the playbook goal it names says it only in general words', () => {
+    const aim = (title: string, doneWhen: string) =>
+      planned({
+        title,
+        kind: 'agree',
+        doneWhen,
+        source: 'aim',
+        file: '',
+        quote: '',
+        sameAs: 'next-step',
+      });
+    const plan = assemblePlan(
+      reply({
+        goals: [
+          planned({
+            fromId: 'next-step',
+            title: 'Agree a dated next step',
+            kind: 'agree',
+            doneWhen: 'A next step with a date is agreed.',
+            source: 'playbook',
+          }),
+          aim(
+            'Agree the Harbour Lane start week',
+            'A start week for the Harbour Lane site is agreed.',
+          ),
+          aim('Agree the next step with a date', 'A dated next step is agreed for the pilot.'),
+        ],
+      }),
+      INPUT,
+    );
+    expect(
+      wordsCover(
+        { title: 'Approval of the move', doneWhen: 'They approve the move.' },
+        { title: 'Approve the move' },
+      ),
+    ).toBe(true);
+    // Named as the same as the next step, but the next step does not say it: kept.
+    expect(
+      plan.goals.find((one) => one.title === 'Agree the Harbour Lane start week'),
+    ).toMatchObject({
+      source: { kind: 'aim' },
+    });
+    // The next step already says it: merged.
+    expect(plan.goals.some((one) => one.title === 'Agree the next step with a date')).toBe(false);
     expect(plan.merged).toBe(1);
   });
 
