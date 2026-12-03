@@ -2,7 +2,8 @@
  * Tests for apps/web/src/features/session-setup/SessionWizard.tsx with Compass (ADR-0167): an account that may not
  * use Compass sees two steps and saves a session with no Compass field; an allowed one gets the optional Meeting
  * goals step; Skip saves exactly the same session; turning it on saves the goals and puts the Compass documents in
- * their own store, never among the session's documents; editing turns it off again. Runs the real wizard in
+ * their own store, never among the session's documents; editing turns it off again; the plan card is edited in place,
+ * a goal dragged by its handle (3 Dec 2026 redesign). Runs the real wizard in
  * happy-dom on fake-indexeddb. All content is invented.
  *
  * @vitest-environment happy-dom
@@ -140,6 +141,29 @@ async function toPreferences(): Promise<void> {
   await press('Next');
 }
 
+/**
+ * Drags a goal of the plan card by its handle and drops it on another goal's row (happy-dom has no DataTransfer, so
+ * the events carry a stand-in with what the card uses).
+ *
+ * @param id     The goal dragged.
+ * @param target The goal it is dropped on.
+ */
+async function drag(id: string, target: string): Promise<void> {
+  const event = (type: string) => {
+    const one = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(one, 'dataTransfer', {
+      value: { effectAllowed: '', setData: () => {}, setDragImage: () => {} },
+    });
+    return one;
+  };
+  const handle = document.querySelector(`[data-goal="${id}"] [data-drag]`)!;
+  const row = document.querySelector(`[data-goal="${target}"]`)!;
+  await act(async () => handle.dispatchEvent(event('dragstart')));
+  await act(async () => row.dispatchEvent(event('dragover')));
+  await act(async () => row.dispatchEvent(event('drop')));
+  await act(async () => handle.dispatchEvent(event('dragend')));
+}
+
 describe('the Call plan step', () => {
   it('is not there for an account that may not use Compass', async () => {
     fake.allowed = false;
@@ -179,9 +203,13 @@ describe('the Call plan step', () => {
       company: 'Cedar Harbour',
     });
     expect(document.body.textContent).toContain('this is the playbook alone');
-    expect([...document.querySelectorAll('[data-source]')].map((one) => one.textContent)).toContain(
-      'Playbook',
-    );
+    // The redesigned card (3 Dec 2026): the playbook's goals by section.
+    expect(
+      document.querySelector('[data-section="say"] [data-goal="relevant-work"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-section="learn"] [data-goal="next-steps"]'),
+    ).not.toBeNull();
     await press('Looks good');
     const create = [...document.querySelectorAll('button')].find((one) =>
       one.textContent?.startsWith('Create'),
@@ -212,7 +240,8 @@ describe('the Call plan step', () => {
     const label = (name: string) =>
       document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
     await act(async () => label('Delete Why this role').click());
-    await act(async () => label('Move Next steps up').click());
+    // A drag inside "What we need to say": Proof for the top requirement goes above My most relevant project.
+    await drag('top-requirement', 'relevant-work');
     await act(async () => label('Edit Title of My most relevant project').click());
     const title = document.querySelector<HTMLInputElement>(
       'input[aria-label="Title of My most relevant project"]',
@@ -227,10 +256,6 @@ describe('the Call plan step', () => {
     });
     expect(document.body.textContent).toContain('My payments project');
     expect(document.querySelector('[aria-label="Plan state: Edited"]')).not.toBeNull();
-    // The changed line is the user's own now.
-    expect([...document.querySelectorAll('[data-source]')].map((one) => one.textContent)).toContain(
-      'You',
-    );
     const create = [...document.querySelectorAll('button')].find((one) =>
       one.textContent?.startsWith('Create'),
     )!;
@@ -243,8 +268,16 @@ describe('the Call plan step', () => {
       edits: { added: 0, removed: ['why-role'], changed: ['relevant-work'] },
     });
     expect(compass!.goals.map((one) => one.id)).not.toContain('why-role');
+    // The changed line is the user's own now; the dragged one kept its kind and source.
+    expect(compass!.goals.find((one) => one.id === 'relevant-work')!.source).toEqual({
+      kind: 'user',
+    });
+    expect(compass!.goals.find((one) => one.id === 'top-requirement')).toMatchObject({
+      kind: 'say',
+      source: { kind: 'playbook' },
+    });
     const order = compass!.goals.map((one) => one.id);
-    expect(order.indexOf('next-steps')).toBeLessThan(order.indexOf('top-requirement'));
+    expect(order.indexOf('top-requirement')).toBeLessThan(order.indexOf('relevant-work'));
   });
 
   it('asks "Replace my plan?" before another meeting type replaces a locked plan (ADR-0176)', async () => {

@@ -54,3 +54,7 @@ The developer's 7-minute voice practice test with Compass v2 (call log; it holds
 ## Validation
 
 Unit tests: `core/compass/loop.test.ts` (8 s limit, a failure does not grow the next request, folding, the smaller next run, tokens per second), `core/compass/lines-fold.test.ts` (caps, cut lines, the note and its limit, the assistant labelled "them"), `core/transcript/practice.test.ts`, `core/compass/calm.test.ts`, `core/compass/validate.test.ts` (two alternatives), `core/compass/plan.test.ts` (the saved plan as it is; open items as "Nice to have"; a draft only without a plan), `features/compass/setup.test.ts` (no silent move, the over-cap count), `features/live/useCompass.fresh.test.ts`, `features/live/useLiveAnswers.unanswered.test.tsx` (first try, stray words), `server/answer-meta-practice.test.ts` (role-play reply shapes), `server/prompt-extra.test.ts` (the reminder's one changed clause). Live: the developer's next 10-minute practice; target 95% of runs under 5 s and none over 12 s.
+
+## Addendum, 3 Dec 2026: 600 output tokens
+
+In the developer's next call log, 11 of 18 live runs stopped at exactly 300 output tokens and ended as bad JSON, so the limit cut real replies short instead of only capping long ones. `COMPASS_MAX_TOKENS.live` is now 600 (`server/compass/provider.ts`). The other fast settings are unchanged: reasoning off, at most 8 new lines, the 8 s device limit and the 10 s server limit. A reply only uses what it needs, so short replies are as fast as before; the next call log shows whether any run still stops at the limit.

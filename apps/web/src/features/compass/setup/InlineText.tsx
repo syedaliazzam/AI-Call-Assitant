@@ -3,7 +3,7 @@
  * Purpose: Text that is edited where it stands (ADR-0176): it reads as plain text; a click (or Enter) turns it into a
  *          box with the same words, Enter or leaving the box keeps the change, Escape drops it. An empty value starts
  *          as a box, so a new goal can be typed at once.
- * Used by: ./GoalsEditor.tsx, ./PlanCard.tsx
+ * Used by: ./GoalsEditor.tsx, ./PlanCard.tsx, ./PlanGoals.tsx
  * Depends on: react
  * Architecture: docs/decisions/ADR-0176-compass-planner-v2-and-plan-states.md
  *
@@ -31,6 +31,8 @@ export interface InlineTextProps {
   className?: string;
   /** True to put the focus in the box when it starts empty (the title of a new goal; not its "done when"). */
   focusEmpty?: boolean;
+  /** Extra classes of the box only (the plan card's goal rows make it as wide as the row). */
+  boxClassName?: string;
 }
 
 /**
@@ -49,6 +51,7 @@ export function InlineText({
   onCommit,
   className = '',
   focusEmpty = false,
+  boxClassName = '',
 }: InlineTextProps) {
   const [editing, setEditing] = useState(value === '' && !disabled);
   const [text, setText] = useState(value);
@@ -111,7 +114,7 @@ export function InlineText({
           setEditing(value === '');
         }
       }}
-      className={`h-7 border border-ui-border bg-ui-input px-1.5 focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)] ${className}`}
+      className={`h-7 border border-ui-border bg-ui-input px-1.5 focus:border-ui-link focus:outline-none focus:[box-shadow:var(--k-focus)] ${className} ${boxClassName}`}
     />
   );
 }

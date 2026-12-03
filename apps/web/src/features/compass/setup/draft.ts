@@ -211,7 +211,7 @@ export function orderedGoals(goals: readonly CompassGoal[]): CompassGoal[] {
  *
  * @param goals The goals.
  * @returns The number to move.
- * Called from: PlanCard.tsx, GoalsEditor.tsx, LivePlanEditor.tsx, SessionWizard.tsx; tests
+ * Called from: PlanCard.tsx, PlanGoals.tsx, GoalsEditor.tsx, LivePlanEditor.tsx, SessionWizard.tsx; tests
  */
 export function goalsOverCap(goals: readonly CompassGoal[]): number {
   return Math.max(0, goals.filter((goal) => !goal.nice).length - COMPASS_LIMITS.activeGoals);
@@ -357,7 +357,7 @@ function numbered(goals: readonly CompassGoal[]): CompassGoal[] {
  * @param kind  Its kind.
  * @param id    The new goal's id (tests pass one).
  * @returns All goals.
- * Called from: GoalsEditor.tsx; tests
+ * Called from: GoalsEditor.tsx, PlanGoals.tsx; tests
  */
 export function addGoal(
   goals: readonly CompassGoal[],
@@ -395,7 +395,7 @@ export type GoalChange = Partial<
  * @param id      The goal.
  * @param changes What changed.
  * @returns All goals.
- * Called from: GoalsEditor.tsx; tests
+ * Called from: GoalsEditor.tsx, PlanGoals.tsx; tests
  */
 export function editGoal(
   goals: readonly CompassGoal[],
@@ -428,7 +428,7 @@ export function editGoal(
  * @param goals All goals.
  * @param id    The goal.
  * @returns The others, with their places closed up.
- * Called from: GoalsEditor.tsx; tests
+ * Called from: GoalsEditor.tsx, PlanGoals.tsx; tests
  */
 export function removeGoal(goals: readonly CompassGoal[], id: string): CompassGoal[] {
   return numbered(goals.filter((goal) => goal.id !== id));
@@ -441,7 +441,7 @@ export function removeGoal(goals: readonly CompassGoal[], id: string): CompassGo
  * @param id    The goal.
  * @param to    Its new place in its list, from 0 (kept inside the list).
  * @returns All goals.
- * Called from: GoalsEditor.tsx; tests
+ * Called from: GoalsEditor.tsx, PlanGoals.tsx, placeGoal(); tests
  */
 export function moveGoal(goals: readonly CompassGoal[], id: string, to: number): CompassGoal[] {
   const goal = goals.find((candidate) => candidate.id === id);
@@ -451,6 +451,67 @@ export function moveGoal(goals: readonly CompassGoal[], id: string, to: number):
   list.splice(Math.max(0, Math.min(to, list.length)), 0, goal);
   const others = goals.filter((one) => (one.nice === true) !== nice);
   return numbered(nice ? [...others, ...list] : [...list, ...others]);
+}
+
+/**
+ * The sections of the plan card (3 Dec 2026 redesign): the must-haves by kind ("What we need to learn / say / agree"),
+ * and "Nice to have" (any kind).
+ */
+export type GoalSection = CompassGoalKind | 'nice';
+
+/**
+ * The section a goal shows in on the plan card.
+ *
+ * @param goal The goal.
+ * @returns 'nice' for a nice-to-have goal, else its kind.
+ * Called from: PlanGoals.tsx; tests
+ */
+export function sectionOf(goal: Pick<CompassGoal, 'kind' | 'nice'>): GoalSection {
+  return goal.nice === true ? 'nice' : goal.kind;
+}
+
+/**
+ * Puts a goal in a section of the plan card (a drag, or "Move to" in an open row). Into Learn, Say or Agree it becomes
+ * a must-have of that kind (through editGoal(), so the side and a plain "done when" follow the kind); into Nice to have
+ * it keeps its kind. Like the "Nice to have" button before it, nothing else moves by itself (ADR-0175): past ten
+ * must-haves the card asks which to move.
+ *
+ * @param goals   All goals.
+ * @param id      The goal moved.
+ * @param section Where it goes.
+ * @param before  The goal it is dropped on (it goes just above it); without one it goes to the end of the section.
+ * @returns All goals, numbered again.
+ * Called from: PlanGoals.tsx; tests
+ */
+export function placeGoal(
+  goals: readonly CompassGoal[],
+  id: string,
+  section: GoalSection,
+  before?: string,
+): CompassGoal[] {
+  const goal = goals.find((candidate) => candidate.id === id);
+  if (!goal || before === id) return [...goals];
+  const changes: GoalChange = {};
+  if (section === 'nice') {
+    if (goal.nice !== true) changes.nice = true;
+  } else {
+    if (goal.nice === true) changes.nice = false;
+    if (goal.kind !== section) changes.kind = section;
+  }
+  const changed = Object.keys(changes).length > 0 ? editGoal(goals, id, changes) : [...goals];
+  const nice = section === 'nice';
+  // Its new list without it: moveGoal() takes the place in that list.
+  const others = changed.filter((one) => (one.nice === true) === nice && one.id !== id);
+  const target = before === undefined ? -1 : others.findIndex((one) => one.id === before);
+  let to = others.length;
+  if (target !== -1) {
+    to = target;
+  } else if (!nice) {
+    // The must-haves are one ordered list shown by kind: the end of a section is just after its last goal.
+    const last = others.findLastIndex((one) => one.kind === section);
+    if (last !== -1) to = last + 1;
+  }
+  return moveGoal(changed, id, to);
 }
 
 /**
