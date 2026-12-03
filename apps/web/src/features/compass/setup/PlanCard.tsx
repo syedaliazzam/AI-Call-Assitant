@@ -4,7 +4,8 @@
  *          the plan's summary line (edited in place), the meeting type and length, and its state (Draft, Edited,
  *          Locked); the goals in three headed sections ("What we need to learn / say / agree") and "Nice to have",
  *          folded (PlanGoals.tsx); "More", folded, with the talking points ("Ready if it comes up") and the words to
- *          listen for; then a slot for "Fix it for me" and "Looks good" to lock the plan.
+ *          listen for; then a slot for "Fix it for me" and "Looks good" to lock the plan. ADR-0177: a small note at the
+ *          top while the session has no documents and no call goal (the plan is then generic).
  * Used by: ./PlanStep.tsx
  * Depends on: ./draft.ts, ./PlanGoals.tsx, ./GoalsEditor.tsx (SourceChip), ./InlineText.tsx, src/ui/Button.tsx,
  *             @kite/shared
@@ -47,7 +48,15 @@ export interface PlanCardProps {
   onConfirm: () => void;
   /** What goes in the footer before "Looks good" ("Fix it for me"). */
   children?: ReactNode;
+  /**
+   * ADR-0177: the session has no documents and no "What do you want from this call?" line, so the plan is the
+   * playbook's generic one: a small note at the top says how to make it specific.
+   */
+  generic?: boolean;
 }
+
+/** ADR-0177: the note on a plan made without documents or a call goal. */
+export const GENERIC_PLAN_NOTE = 'Generic plan — add documents or a call goal for specific goals.';
 
 /**
  * The plan card.
@@ -56,7 +65,7 @@ export interface PlanCardProps {
  * @returns The card.
  * Rendered by: PlanStep.tsx
  */
-export function PlanCard({ draft, onEdit, onConfirm, children }: PlanCardProps) {
+export function PlanCard({ draft, onEdit, onConfirm, children, generic = false }: PlanCardProps) {
   // "More" (talking points, words to listen for) starts folded.
   const [more, setMore] = useState(false);
   // ADR-0175: never moved by themselves: past ten, the card asks which to keep, and the plan waits for the answer.
@@ -71,6 +80,15 @@ export function PlanCard({ draft, onEdit, onConfirm, children }: PlanCardProps) 
       data-state={state}
       className={`flex flex-col rounded-card border bg-ui-surface ${locked ? 'border-ui-success' : 'border-ui-border'}`}
     >
+      {generic && (
+        <p
+          role="note"
+          data-generic-plan=""
+          className="mx-4 mt-3 rounded-control bg-ui-subtle px-3 py-1.5 text-[13px] leading-snug text-ui-muted"
+        >
+          {GENERIC_PLAN_NOTE}
+        </p>
+      )}
       <header className="flex items-start gap-3 px-4 pb-3 pt-4">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <InlineText

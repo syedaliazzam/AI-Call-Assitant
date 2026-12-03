@@ -289,6 +289,12 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
               // ADR-0176: one screen: the card is the editor.
               <PlanCard
                 draft={draft}
+                // ADR-0177: no session or Compass documents and no call goal: the plan is generic, and says so.
+                generic={
+                  about.documents.length === 0 &&
+                  draft.documents.length === 0 &&
+                  draft.ask.trim() === ''
+                }
                 onEdit={(changes) => onChange(editedDraft(latest.current.draft, changes))}
                 onConfirm={() => onChange(lockedDraft(latest.current.draft))}
               >

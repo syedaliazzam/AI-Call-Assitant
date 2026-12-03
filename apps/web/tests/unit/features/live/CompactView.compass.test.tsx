@@ -2,8 +2,9 @@
  * Tests the Compass panel in the overlay (ADR-0166): src/features/live/CompactView.tsx, overlay/CompassSide.tsx,
  * src/features/compass/CompassCard.tsx and the Compass message of src/core/live/liveChannel.ts. The left side's tabs, the
  * hotkey and the green button that show or hide all of it (ADR-0173), the strip, what the shell is told, calm mode,
- * tracker mode, the buttons, Say this and the heads-up (ADR-0171), and that without Compass (or with it off) the overlay
- * is exactly as before. All content is invented.
+ * tracker mode, the buttons and the heads-up (ADR-0171), the one-glance card of ADR-0177 (one question, the ⚡ moment,
+ * the progress strip with its "✓ goal" flash and amber, "What they told us", the checklist behind See plan, the quiet
+ * state), and that without Compass (or with it off) the overlay is exactly as before. All content is invented.
  *
  * @vitest-environment happy-dom
  */
@@ -219,16 +220,27 @@ describe('the left side', () => {
     draw();
     show(PANEL);
     const text = host.querySelector('[data-compass-panel]')!.textContent!;
-    expect(text).toContain('1 of 3 done · still missing: start date +1 · stage: pitch');
-    expect(text).toContain('12 of 30 min');
-    // The why line is over the question.
-    expect(text.indexOf('not known yet')).toBeLessThan(
-      text.indexOf('When would you like to start?'),
+    // ADR-0177: the strip: count, minutes left, the top two open must-haves; no stage.
+    expect(text).toContain('1/3');
+    expect(text).toContain('18 min left');
+    expect(text).toContain('Missing: Start date, Support hours');
+    expect(text).not.toContain('stage');
+    // One question, its short why under it; no other questions.
+    expect(text.indexOf('When would you like to start?')).toBeLessThan(
+      text.indexOf('not known yet'),
     );
-    expect(text).toContain('When would you like to start?');
-    // Compact by default: the goals open with one click.
+    expect(text).not.toContain('Which month suits you?');
+    // Ask next, then the strip, then what they told us (folded).
+    expect(text.indexOf('not known yet')).toBeLessThan(text.indexOf('1/3'));
+    expect(text).toContain('What they told us (1)');
+    expect(text).not.toContain('~40k');
+    press('▸What they told us (1)');
+    expect(host.querySelector('[aria-label="What they told us"]')!.textContent).toContain(
+      'Budget range: ~40k',
+    );
+    // The full checklist is one click away.
     expect(text).not.toContain('about 40 thousand');
-    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    press('See plan');
     const open = host.querySelector('[data-compass-panel]')!.textContent!;
     expect(open).toContain('Budget range ~40k');
     expect(open).toContain('Still: not the weekend');
@@ -313,7 +325,7 @@ describe('the left side', () => {
 });
 
 describe('the card', () => {
-  it('has Skip and Other, no Used and no Refresh; a tick and an untick are always there', () => {
+  it('has Skip only (no Other, Used or Refresh); a tick and an untick are behind See plan', () => {
     draw();
     show(PANEL);
     const names = [...host.querySelectorAll('[data-compass-panel] button')].map(
@@ -321,16 +333,14 @@ describe('the card', () => {
     );
     expect(names).not.toContain('Used');
     expect(names).not.toContain('↻');
+    expect(names).not.toContain('Other');
     press('Skip');
-    press('Other');
-    press('Which month suits you?');
-    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    press('See plan');
     press('Untick Budget range');
     press('Tick Start date');
     press('Edit plan');
     expect(commands).toEqual([
       { type: 'compass', action: 'skip' },
-      { type: 'compass', action: 'choose', text: 'Which month suits you?' },
       { type: 'compass', action: 'untick', id: 'budget' },
       { type: 'compass', action: 'tick', id: 'when' },
       { type: 'compass', action: 'edit-plan' },
@@ -340,29 +350,82 @@ describe('the card', () => {
   it('shows a goal found in the call as New, and the quote on a tap', () => {
     draw();
     show(PANEL);
-    press('1 of 3 done · still missing: start date +1 · stage: pitch. Open the goals');
+    press('See plan');
     expect(host.textContent).toContain('Start dateNew');
     expect(host.textContent).not.toContain('nine to five');
     press('Support hours: partly');
     expect(host.textContent).toContain('“nine to five”');
   });
 
-  it('shows Say this with its document, the heads-up, and "Plan ready"', () => {
-    draw();
-    show({
-      ...PANEL,
-      plan: 'ready',
-      say: { kind: 'objection', text: 'Support is included.', file: 'offer.txt' },
-      warning: { kind: 'wrap-up', text: '4 min left: time to wrap up. Still open: Start date' },
-    });
-    const text = host.querySelector('[data-compass-panel]')!.textContent!;
-    expect(text).toContain('Say this');
-    expect(text).toContain('Support is included.');
-    expect(text).toContain('offer.txt');
-    expect(text).toContain('4 min left: time to wrap up');
-    expect(text).toContain('Plan ready, edit any time');
-    press('Close the plan notice');
-    expect(commands.at(-1)).toEqual({ type: 'compass', action: 'plan-seen' });
+  it('shows a triggered point as a ⚡ moment that 30 s or a click hides; the heads-up is behind See plan', () => {
+    vi.useFakeTimers();
+    try {
+      draw();
+      const say = {
+        kind: 'objection' as const,
+        text: 'Support is included.',
+        file: 'offer.txt',
+        id: 'support-point',
+        when: 'they ask about support',
+        shownAt: 5,
+      };
+      show({
+        ...PANEL,
+        plan: 'ready',
+        say,
+        warning: { kind: 'wrap-up', text: '4 min left: time to wrap up. Still open: Start date' },
+      });
+      const text = host.querySelector('[data-compass-panel]')!.textContent!;
+      expect(host.querySelector('[data-compass-moment]')!.textContent).toBe(
+        '⚡ They ask about supportSupport is included.',
+      );
+      // The moment sits under the question and over the strip.
+      expect(text.indexOf('not known yet')).toBeLessThan(text.indexOf('⚡'));
+      expect(text.indexOf('⚡')).toBeLessThan(text.indexOf('1/3'));
+      expect(text).toContain('Plan ready, edit any time');
+      expect(text).not.toContain('4 min left: time to wrap up');
+      press('See plan');
+      expect(host.textContent).toContain('4 min left: time to wrap up');
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(host.querySelector('[data-compass-moment]')).toBeNull();
+      // The same point called for again later is a new moment; a click hides it.
+      show({ ...PANEL, say: { ...say, shownAt: 9 } });
+      const moment = host.querySelector<HTMLButtonElement>('[data-compass-moment]')!;
+      act(() => moment.click());
+      expect(host.querySelector('[data-compass-moment]')).toBeNull();
+      show({ ...PANEL, plan: 'ready' });
+      press('Close the plan notice');
+      expect(commands.at(-1)).toEqual({ type: 'compass', action: 'plan-seen' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flashes "✓ goal" for 2 s when a goal completes, then updates the strip', () => {
+    vi.useFakeTimers();
+    try {
+      draw();
+      show(PANEL);
+      // Done when the card opened: no flash.
+      expect(host.textContent).not.toContain('✓ Budget range');
+      const goals = PANEL.goals.map((one) =>
+        one.id === 'when' ? { ...one, status: 'achieved' as const, answer: 'March' } : one,
+      );
+      show({ ...PANEL, goals, done: 2, missing: ['Support hours'] });
+      const strip = () => host.querySelector('[data-compass-progress]')!.textContent!;
+      expect(strip()).toContain('✓ Start date');
+      expect(strip()).not.toContain('2/3');
+      // Updates during the 2 s do not make it last longer.
+      act(() => vi.advanceTimersByTime(1_000));
+      show({ ...PANEL, goals, done: 2, missing: ['Support hours'], minutesUsed: 13 });
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(strip()).not.toContain('✓');
+      expect(strip()).toContain('2/3');
+      expect(strip()).toContain('Missing: Support hours');
+      expect(host.textContent).toContain('What they told us (2)');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a list per person in tracker mode, and flags what an action lacks', () => {
@@ -379,24 +442,43 @@ describe('the card', () => {
         },
       ],
     });
+    expect(host.querySelector('[aria-label="People"]')).toBeNull();
+    press('See plan');
     const people = host.querySelector('[aria-label="People"]')!.textContent!;
     expect(people).toContain('Sam');
     expect(people).toContain('Blocked: Waiting for access');
     expect(people).toContain('Fix the login test · no owner · no date');
   });
 
-  it('in calm mode the points replace the question', () => {
+  it('in calm mode the first point not made replaces the question', () => {
     draw();
     show({ ...PANEL, calm: true });
     const card = host.querySelector('[data-compass-panel]')!.textContent!;
-    expect(card).toContain('Points not mentioned yet');
+    expect(card).toContain('Make this pointSupport hours');
     expect(card).not.toContain('When would you like to start?');
   });
 
-  it('says when every goal is covered, when it pauses, and when it is off for the call', () => {
+  it('turns the strip amber when time is short', () => {
     draw();
-    show({ ...PANEL, askNext: null, done: 3, missing: [] });
-    expect(host.textContent).toContain('Every goal is covered.');
+    show({ ...PANEL, tight: true, minutesUsed: 27 });
+    const strip = host.querySelector('[data-compass-progress]')!;
+    expect(strip.getAttribute('data-compass-progress')).toBe('tight');
+    expect(strip.textContent).toContain('3 min left');
+  });
+
+  it('with nothing to show, has only the strip; says when it pauses and when it is off for the call', () => {
+    draw();
+    show({
+      ...PANEL,
+      askNext: null,
+      done: 2,
+      total: 2,
+      missing: [],
+      goals: PANEL.goals.filter((one) => one.kind !== 'learn'),
+    });
+    const scroll = host.querySelector('[data-compass-scroll]')!;
+    expect(scroll.children).toHaveLength(1);
+    expect(scroll.textContent).toContain('All must-haves covered');
     show({ ...PANEL, status: 'paused' });
     expect(host.textContent).toContain('Compass is paused for a moment.');
     expect(host.textContent).toContain('When would you like to start?');

@@ -5,7 +5,7 @@
  * Used by: src/core/compass/loop.ts, src/core/live/liveChannel.ts, src/features/compass/CompassCard.tsx,
  *          src/features/live/*
  * Depends on: @kite/shared, ./state.ts, ./stages.ts
- * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md
+ * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md, ADR-0177 (the moment pop-up's fields)
  *
  * Pure. Stays inside this browser profile (the overlay's BroadcastChannel); text is never logged.
  */
@@ -93,6 +93,19 @@ export interface CompassPanelPerson {
   actions: CompassPanelAction[];
 }
 
+/**
+ * A "Ready if it comes up" talking point that what they just said called for (the card's moment pop-up, ADR-0177).
+ * The last three fields are optional: a window of an older version sends none.
+ */
+export interface CompassPanelSay extends Pick<CompassTalkingPoint, 'kind' | 'text' | 'file'> {
+  /** The talking point's id. */
+  id?: string;
+  /** What they say that calls for it, from the plan (for example "They ask about price"). Never logged. */
+  when?: string;
+  /** When the loop showed it (Unix ms): the same point shown again later is a new moment. */
+  shownAt?: number;
+}
+
 /** Everything the Compass card shows. */
 export interface CompassPanel {
   /** Where Compass stands. */
@@ -132,7 +145,7 @@ export interface CompassPanel {
   /** The goal it fills ('' for none). */
   askGoal: string;
   /** The talking point ("Say this"), or null. */
-  say: Pick<CompassTalkingPoint, 'kind' | 'text' | 'file'> | null;
+  say: CompassPanelSay | null;
   /** Points not made yet, the most useful first. */
   points: string[];
   /** Facts, newest first. */
@@ -263,7 +276,18 @@ export function compassPanel(
     ...(planned === undefined ? {} : { plannedMinutes: planned }),
     askNext: state.askNext,
     askGoal: state.askNext ? (titles.get(state.askNext.goalId) ?? '') : '',
-    say: point ? { kind: point.kind, text: point.text, file: point.file } : null,
+    // ADR-0177: the point's id, its "when" and the moment it was shown let the card name what they said and time out.
+    say:
+      point && state.say
+        ? {
+            kind: point.kind,
+            text: point.text,
+            file: point.file,
+            id: point.id,
+            when: point.when,
+            shownAt: state.say.shownAt,
+          }
+        : null,
     points: state.pointsNotMade.map((id) => titles.get(id) ?? '').filter((title) => title !== ''),
     facts: [...state.facts]
       .reverse()
