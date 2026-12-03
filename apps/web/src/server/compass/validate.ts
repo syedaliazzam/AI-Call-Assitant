@@ -259,6 +259,14 @@ const planSchema = z
       })
       .strict(),
     habits: z.string().max(2_000),
+    // ADR-0176: "Fix it for me". The plan may be past ten active goals while the user is still choosing (ADR-0175).
+    edit: z
+      .object({
+        instruction: z.string().trim().min(1).max(COMPASS_LIMITS.instruction),
+        goals: z.array(goalSchema).max(COMPASS_LIMITS.goals),
+      })
+      .strict()
+      .optional(),
   })
   .strict() satisfies z.ZodType<CompassPlanRequest>;
 
@@ -463,6 +471,7 @@ const planReply = z.object({
       quote: z.string(),
       // ADR-0176: always written under the strict schema; '' when a reply from before it has none.
       sameAs: z.string().default(''),
+      nice: z.boolean().default(false),
     }),
   ),
   talkingPoints: z.array(

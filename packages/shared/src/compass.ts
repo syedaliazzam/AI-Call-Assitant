@@ -493,6 +493,8 @@ export const COMPASS_LIMITS = {
   readyQuestion: 200,
   /** Characters of "What do you want from this call?". */
   ask: 300,
+  /** ADR-0176: characters of a "Fix it for me" instruction. */
+  instruction: 500,
   /** Talking points in a plan. */
   talkingPoints: 10,
   /** Characters of a talking point's line. */
@@ -952,6 +954,16 @@ export interface CompassPlanRequest {
   memory: CompassMemory;
   /** The user's habits, in words (goals they remove, add, skip). Never logged. */
   habits: string;
+  /** ADR-0176 "Fix it for me": change this plan as the user asks, instead of making a new one. */
+  edit?: CompassPlanEdit;
+}
+
+/** ADR-0176: a change to a plan in the user's words ("remove duplicates, add support included as a point"). */
+export interface CompassPlanEdit {
+  /** What the user typed. Never logged. */
+  instruction: string;
+  /** The plan's goals now, in order ("Nice to have" ones marked). */
+  goals: CompassGoal[];
 }
 
 /** A goal as the planner writes it (not checked yet). */
@@ -978,6 +990,8 @@ export interface CompassPlanGoalReply {
   quote: string;
   /** ADR-0176: the playbook goal a new goal means the same as ('' for none); its words then go into that goal. */
   sameAs: string;
+  /** ADR-0176: in "Nice to have" (read for "Fix it for me"; a new plan's places come from the playbook). */
+  nice: boolean;
 }
 
 /** The planner's reply (the device checks every line of it before it is used). */
@@ -1184,6 +1198,7 @@ export const COMPASS_PLAN_SCHEMA: StrictJsonSchema = objectOf({
       file: STRING,
       quote: STRING,
       sameAs: STRING,
+      nice: { type: 'boolean' },
     }),
   ),
   talkingPoints: listOf(

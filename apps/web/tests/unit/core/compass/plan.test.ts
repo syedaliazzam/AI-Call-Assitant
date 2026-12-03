@@ -63,6 +63,7 @@ const planned = (over: Partial<CompassPlanReply['goals'][number]>) => ({
   file: 'offer.txt',
   quote: 'one warehouse, 18,000 dollars',
   sameAs: '',
+  nice: false,
   ...over,
 });
 

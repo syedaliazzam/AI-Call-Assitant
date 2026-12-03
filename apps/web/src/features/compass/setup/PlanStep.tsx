@@ -8,7 +8,7 @@
  * Used by: src/features/session-setup/SessionWizard.tsx (only for accounts that may use Compass)
  * Depends on: src/core/compass/planSession.ts (makePlan), src/core/documents/extract.ts,
  *             src/core/storage/compassPrefs.ts, src/features/compass/templates/useCompassTemplates.ts, ./draft.ts,
- *             ./PlanCard.tsx, src/ui (Button, Input, Select, Toggle)
+ *             ./PlanCard.tsx, ./FixIt.tsx, src/ui (Button, Input, Select, Toggle)
  * Architecture: docs/decisions/ADR-0170-compass-v2-planner-and-plan-card.md, ADR-0176
  *
  * Compass documents are kept apart from the session's documents and never reach the answers. Text is never logged.
@@ -26,7 +26,7 @@ import {
   type CompassErrorCode,
   type MeetingType,
 } from '@kite/shared';
-import { makePlan } from '@/core/compass/planSession';
+import { editPlan, makePlan, type PlanSubject } from '@/core/compass/planSession';
 import { extractText } from '@/core/documents/extract';
 import { getCompassAuto } from '@/core/storage/compassPrefs';
 import { UPLOAD_ACCEPT } from '@/features/library/useLibraryUpload';
@@ -47,6 +47,7 @@ import {
   withTemplate,
   type CompassDraft,
 } from './draft';
+import { FixIt } from './FixIt';
 import { PlanCard } from './PlanCard';
 
 /** The line under the switch. */
@@ -72,6 +73,36 @@ function planFailure(code: CompassErrorCode): string {
     return 'Compass has reached its limit for today: this is the playbook alone.';
   }
   return 'The planner could not be reached: this is the playbook alone. Make the plan again later.';
+}
+
+/**
+ * What a plan is made for, from the step's draft and the session's details.
+ *
+ * @param draft The step's draft.
+ * @param about The session's details and documents.
+ * @returns The subject for makePlan() and editPlan().
+ * Called from: PlanStep (makeNow, "Fix it for me")
+ */
+function subjectOf(draft: CompassDraft, about: PlanAbout): PlanSubject {
+  const minutes = plannedMinutesOf(draft.plannedMinutes);
+  return {
+    sessionId: about.sessionId,
+    setup: {
+      enabled: true,
+      meetingType: draft.meetingType,
+      templateId: draft.templateId,
+      ask: draft.ask.trim().slice(0, COMPASS_LIMITS.ask),
+      instructions: draft.instructions,
+      docIds: [],
+      goal: draft.goal,
+      ...(minutes === undefined ? {} : { plannedMinutes: minutes }),
+    },
+    company: about.company,
+    role: about.role,
+    description: about.description,
+    instructions: about.instructions,
+    documents: [...about.documents, ...draft.documents.map(({ name, text }) => ({ name, text }))],
+  };
 }
 
 /** What the plan is made from, besides the step's own fields. */
@@ -143,28 +174,7 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
     const number = (asked.current += 1);
     setMaking(true);
     setProblem(null);
-    const minutes = plannedMinutesOf(now.draft.plannedMinutes);
-    const made = await makePlan({
-      sessionId: now.about.sessionId,
-      setup: {
-        enabled: true,
-        meetingType: now.draft.meetingType,
-        templateId: now.draft.templateId,
-        ask: now.draft.ask.trim().slice(0, COMPASS_LIMITS.ask),
-        instructions: now.draft.instructions,
-        docIds: [],
-        goal: now.draft.goal,
-        ...(minutes === undefined ? {} : { plannedMinutes: minutes }),
-      },
-      company: now.about.company,
-      role: now.about.role,
-      description: now.about.description,
-      instructions: now.about.instructions,
-      documents: [
-        ...now.about.documents,
-        ...now.draft.documents.map(({ name, text }) => ({ name, text })),
-      ],
-    });
+    const made = await makePlan(subjectOf(now.draft, now.about));
     if (number !== asked.current) return;
     setMaking(false);
     setProblem(made.failed ? planFailure(made.failed) : null);
@@ -281,7 +291,20 @@ export function PlanStep({ draft, onChange, about, editing }: PlanStepProps) {
                 draft={draft}
                 onEdit={(changes) => onChange(editedDraft(latest.current.draft, changes))}
                 onConfirm={() => onChange(lockedDraft(latest.current.draft))}
-              />
+              >
+                <FixIt
+                  run={(instruction) =>
+                    editPlan(
+                      subjectOf(latest.current.draft, latest.current.about),
+                      latest.current.draft.goals,
+                      instruction,
+                    )
+                  }
+                  onApply={(goals) =>
+                    latest.current.onChange(editedDraft(latest.current.draft, { goals }))
+                  }
+                />
+              </PlanCard>
             )
           )}
           {problem && (
