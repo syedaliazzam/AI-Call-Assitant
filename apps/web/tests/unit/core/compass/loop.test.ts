@@ -669,11 +669,15 @@ describe('without any button', () => {
     test.runs[0]!.end(DONE);
     await vi.advanceTimersByTimeAsync(0);
     expect(loop.panel().goals.find((one) => one.isNew)?.title).toBe('New year start');
-    expect(loop.panel().say).toEqual({
+    // ADR-0177: with its id, what calls for it and when it was shown, for the card's moment pop-up.
+    expect(loop.panel().say).toMatchObject({
       kind: 'point',
       text: 'Support is included for six weeks.',
       file: 'offer.txt',
+      id: 'p1',
+      when: 'they ask about help',
     });
+    expect(loop.panel().say!.shownAt).toEqual(expect.any(Number));
     // Once the user says it, it goes.
     test.lines.push(mine('y1', 'And support is included for six weeks in that'));
     test.changed();

@@ -1,25 +1,27 @@
 /**
  * File: apps/web/src/features/compass/CompassCard.tsx
- * Purpose: The Compass card (ADR-0166, ADR-0171), top to bottom: the progress line (done, stage, time), ADR-0176's
- *          "Still missing" line (the open must-haves, most important first; amber with the minutes left when time is short),
- *          the goals with their captured answers (one click opens them; tick or untick by hand), the people (tracker
- *          mode), the suggested next question with its why line, "Say this", and one heads-up line. Everything updates
- *          by itself; Skip and Other are the only buttons of the question. The same card in the overlay's left side
- *          and, larger, in the call window. Also the thin "Ask next" strip over the answers.
+ * Purpose: The Compass card (ADR-0166, ADR-0171), one glanceable card since ADR-0177, top to bottom: "Ask next" (one
+ *          question in large text, a tiny why under it); the moment pop-up (a "Ready if it comes up" point that what
+ *          they just said called for, with a ⚡ line naming it; it hides after 30 s or on a click); the progress strip
+ *          (dots, "5/8", the top two open must-haves, minutes left; amber when time is short; "✓ goal" for 2 s when a
+ *          goal completes); and "What they told us (n)", folded. The full checklist (goals, people, heads-up, Edit plan)
+ *          is one click away behind "See plan". With nothing to show, only the strip is there. The same card in the
+ *          overlay's left side and, larger, in the call window. Also the thin "Ask next" strip over the answers.
  * Used by: src/features/live/overlay/CompassSide.tsx, src/features/live/LiveAnswers.tsx
  * Depends on: src/core/compass/panel.ts (types), src/features/live/overlay/parts.tsx (button classes), React
- * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md, ADR-0176
+ * Architecture: docs/decisions/ADR-0171-compass-v2-live-automation.md, ADR-0176, ADR-0177
  *
  * Presentational. No native tooltips, no boxes to type in, and nothing takes the focus. Text is never logged.
  */
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   CompassCommand,
   CompassPanel,
   CompassPanelGoal,
   CompassPanelPerson,
+  CompassPanelSay,
 } from '@/core/compass/panel';
 import { BUTTON } from '@/features/live/overlay/parts';
 
@@ -49,83 +51,123 @@ const SMALL = `${BUTTON} h-7 shrink-0 text-[13px]`;
 /** A section's heading. */
 const HEADING = 'text-[12px] font-semibold uppercase tracking-wide text-ui-muted';
 
+/** ADR-0177: how long "✓ goal" shows before the strip updates, ms. */
+export const DONE_FLASH_MS = 2_000;
+
+/** ADR-0177: how long a moment pop-up stays unless clicked away, ms. */
+export const MOMENT_MS = 30_000;
+
+/** ADR-0177: the most words of the why line under the question. */
+export const WHY_WORDS = 5;
+
+/** ADR-0177: how many open must-haves the strip names. */
+export const MISSING_NAMED = 2;
+
+/** The most dots in the strip (a plan has at most 10 must-haves). */
+const MAX_DOTS = 10;
+
 /**
- * Time used, in words.
+ * Cuts a line to its first words, with "…" when something was cut.
  *
- * @param panel The panel.
- * @returns For example "12 of 30 min" or "12 min".
- * Called from: CompassCard
+ * @param text The line.
+ * @param most The most words kept.
+ * @returns The line, at most `most` words.
+ * Called from: AskNext; tests
  */
-export function timeText(panel: Pick<CompassPanel, 'minutesUsed' | 'plannedMinutes'>): string {
-  return panel.plannedMinutes === undefined
-    ? `${panel.minutesUsed} min`
-    : `${panel.minutesUsed} of ${panel.plannedMinutes} min`;
+export function clipWords(text: string, most: number): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length <= most ? words.join(' ') : `${words.slice(0, most).join(' ')}…`;
+}
+
+/** What the progress strip says. */
+export interface ProgressStripText {
+  /** For example "5/8" ('' when the plan has no must-haves). */
+  count: string;
+  /** For example "Missing: Budget, Start date", "All must-haves covered", or ''. */
+  missing: string;
+  /** For example "18 min left", or "12 min" without a planned length. */
+  time: string;
+  /** Time is short for what is still open (ADR-0176's rule): the strip turns amber. */
+  tight: boolean;
 }
 
 /**
- * The progress line.
+ * ADR-0177: the words of the progress strip.
  *
  * @param panel The panel.
- * @returns For example "4 of 6 done · still missing: start date · stage: pitch".
- * Called from: CompassCard; tests
+ * @returns The strip's parts.
+ * Called from: ProgressStrip; tests
  */
-export function progressText(
-  panel: Pick<CompassPanel, 'done' | 'total' | 'missing' | 'stage' | 'stillMissing'>,
-): string {
-  // ADR-0176: with the "Still missing" line, the progress line only counts.
-  if (panel.stillMissing) {
-    return `${panel.done} of ${panel.total} must-haves${panel.stage ? ` · stage: ${panel.stage.toLowerCase()}` : ''}`;
-  }
-  const [first, ...more] = panel.missing;
-  // "Start date" reads as "start date" inside the line; "API limits" stays as it is.
-  const words =
-    first && /^\p{Lu}\p{Ll}/u.test(first) ? first[0]!.toLowerCase() + first.slice(1) : first;
-  const missing = words
-    ? ` · still missing: ${words}${more.length > 0 ? ` +${more.length}` : ''}`
-    : '';
-  return `${panel.done} of ${panel.total} done${missing}${panel.stage ? ` · stage: ${panel.stage.toLowerCase()}` : ''}`;
-}
-
-/** ADR-0176: how many open must-haves the "Still missing" line names. */
-export const STILL_MISSING_NAMED = 3;
-
-/**
- * ADR-0176: the "Still missing" line: the open must-haves, most important first, with what is still unclear; when time
- * is short, how many minutes are left and what is open.
- *
- * @param panel The panel.
- * @returns The words and whether time is short, or null when the panel has no such part.
- * Called from: CompassCard; tests
- */
-export function stillMissingText(
+export function progressStrip(
   panel: Pick<
     CompassPanel,
-    'stillMissing' | 'niceOpen' | 'tight' | 'total' | 'minutesUsed' | 'plannedMinutes'
+    'done' | 'total' | 'missing' | 'stillMissing' | 'tight' | 'minutesUsed' | 'plannedMinutes'
   >,
-): { text: string; tight: boolean } | null {
-  const list = panel.stillMissing;
-  if (!list || panel.total === 0) return null;
-  const nice = panel.niceOpen ? ` (+${panel.niceOpen} nice to have)` : '';
-  if (list.length === 0) return { text: `Every must-have is covered${nice}`, tight: false };
-  const names = list
-    .slice(0, STILL_MISSING_NAMED)
-    .map((one) => (one.note ? `${one.title} (${one.note})` : one.title));
-  const more = list.length > STILL_MISSING_NAMED ? ` +${list.length - STILL_MISSING_NAMED}` : '';
-  if (panel.tight && panel.plannedMinutes !== undefined) {
-    const left = Math.max(0, panel.plannedMinutes - panel.minutesUsed);
-    return {
-      text: `${left} min left · ${list.length} must-have${list.length === 1 ? '' : 's'} open: ${names.join(', ')}${more}`,
-      tight: true,
-    };
-  }
-  return { text: `Still missing: ${names.join(' · ')}${more}${nice}`, tight: false };
+): ProgressStripText {
+  // ADR-0176's order (closing goals first when time is short) when the panel has it; else the plan's order.
+  const open = panel.stillMissing ? panel.stillMissing.map((one) => one.title) : panel.missing;
+  const missing =
+    panel.total === 0
+      ? ''
+      : open.length === 0
+        ? 'All must-haves covered'
+        : `Missing: ${open.slice(0, MISSING_NAMED).join(', ')}`;
+  const time =
+    panel.plannedMinutes === undefined
+      ? `${panel.minutesUsed} min`
+      : `${Math.max(0, panel.plannedMinutes - panel.minutesUsed)} min left`;
+  return {
+    count: panel.total === 0 ? '' : `${panel.done}/${panel.total}`,
+    missing,
+    time,
+    tight: panel.tight === true,
+  };
+}
+
+/** One line of "What they told us". */
+export interface ToldLine {
+  /** The goal's id. */
+  id: string;
+  /** The goal's title. */
+  title: string;
+  /** The captured answer, else the quote in quotation marks, else ''. */
+  text: string;
+}
+
+/**
+ * ADR-0177: what they told us: the completed Learn goals (must-haves, then nice to have), each with its answer.
+ *
+ * @param panel The panel.
+ * @returns The lines, in the plan's order.
+ * Called from: CompassCard; tests
+ */
+export function toldUs(panel: Pick<CompassPanel, 'goals' | 'nice'>): ToldLine[] {
+  return [...panel.goals, ...panel.nice]
+    .filter((goal) => goal.kind === 'learn' && goal.status === 'achieved')
+    .map((goal) => ({
+      id: goal.id,
+      title: goal.title,
+      text: goal.answer || (goal.quote ? `“${goal.quote}”` : ''),
+    }));
+}
+
+/**
+ * ADR-0177: the ⚡ line of a moment: what they said that called for the point, from the plan.
+ *
+ * @param say The talking point on screen.
+ * @returns For example "They ask about price" ("It came up" from a window of an older version).
+ * Called from: Moment; tests
+ */
+export function momentLabel(say: Pick<CompassPanelSay, 'when'>): string {
+  const when = say.when?.trim() ?? '';
+  return when ? when[0]!.toUpperCase() + when.slice(1) : 'It came up';
 }
 
 /**
  * The line shown while Compass gives nothing.
  *
  * @param panel The panel.
- * @returns The words, or null when the card has something to show.
+ * @returns The words, or null when Compass is working.
  * Called from: CompassCard; tests
  */
 export function quietText(panel: CompassPanel): string | null {
@@ -133,6 +175,57 @@ export function quietText(panel: CompassPanel): string | null {
   if (panel.status === 'off') return 'Compass is off.';
   if (panel.status === 'paused') return 'Compass is paused for a moment.';
   return null;
+}
+
+/**
+ * ADR-0177: "✓ goal" for 2 s when a goal is completed during the call (not for the goals already done when the card
+ * first draws, and not when one is unticked).
+ *
+ * @param panel The panel.
+ * @returns The words to flash, or null.
+ * Called from: CompassCard
+ */
+function useDoneFlash(panel: CompassPanel): string | null {
+  // The goals done at the last update (null before the first one, so nothing flashes on opening).
+  const seen = useRef<ReadonlySet<string> | null>(null);
+  // `at` makes the same words twice in a row a new flash.
+  const [flash, setFlash] = useState<{ text: string; at: number } | null>(null);
+  useEffect(() => {
+    const done = [...panel.goals, ...panel.nice].filter((goal) => goal.status === 'achieved');
+    const before = seen.current;
+    seen.current = new Set(done.map((goal) => goal.id));
+    if (!before) return;
+    const fresh = done.filter((goal) => !before.has(goal.id));
+    if (fresh.length === 0) return;
+    const more = fresh.length > 1 ? ` +${fresh.length - 1}` : '';
+    setFlash({ text: `${fresh[0]!.title}${more}`, at: Date.now() });
+  }, [panel]);
+  // Its own effect: panel updates arrive every 200 ms and must not restart the 2 s.
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), DONE_FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
+  return flash?.text ?? null;
+}
+
+/**
+ * ADR-0177: whether the moment pop-up is up: from when the point appears until 30 s later or a click.
+ *
+ * @param say The talking point on screen, or null.
+ * @returns Whether it shows, and what hides it.
+ * Called from: CompassCard
+ */
+function useMoment(say: CompassPanelSay | null): { shown: boolean; hide: () => void } {
+  // The same point shown again later (a new shownAt) is a new moment.
+  const key = say ? `${say.id ?? ''}:${say.shownAt ?? ''}:${say.text}` : '';
+  const [hidden, setHidden] = useState('');
+  useEffect(() => {
+    if (!key) return;
+    const timer = setTimeout(() => setHidden(key), MOMENT_MS);
+    return () => clearTimeout(timer);
+  }, [key]);
+  return { shown: key !== '' && hidden !== key, hide: () => setHidden(key) };
 }
 
 /**
@@ -219,12 +312,12 @@ function GoalRow({
 }
 
 /**
- * The goals, opened with one click on the progress line: active ones, "Nice to have" (collapsed), what else was
+ * The full checklist behind "See plan": the goals (tick or untick by hand), "Nice to have" (collapsed), what else was
  * learned, and Edit plan.
  *
  * @param props See CompassCardProps.
  * @returns The lists.
- * Rendered by: CompassCard
+ * Rendered by: FullPlan
  */
 function Goals({ panel, onCommand }: CompassCardProps) {
   const [niceOpen, setNiceOpen] = useState(false);
@@ -283,7 +376,7 @@ function Goals({ panel, onCommand }: CompassCardProps) {
  *
  * @param props.people The people.
  * @returns The list.
- * Rendered by: CompassCard
+ * Rendered by: FullPlan
  */
 function People({
   people,
@@ -332,96 +425,247 @@ function People({
 }
 
 /**
- * The suggested next question, or in calm mode the points not made yet. Its height is kept, so nothing jumps.
+ * Everything "See plan" opens: the heads-up line, the people (tracker mode) and the goals.
  *
  * @param props See CompassCardProps.
  * @returns The block.
  * Rendered by: CompassCard
  */
+function FullPlan(props: CompassCardProps) {
+  const { panel } = props;
+  return (
+    <section
+      aria-label="Plan"
+      className="flex flex-col gap-2.5 rounded-control border border-ui-border px-2 py-2"
+    >
+      {panel.warning && (
+        <p
+          key={panel.warning.kind}
+          role="status"
+          aria-label="Heads up"
+          className="px-1 text-[14px] leading-snug text-ui-warning"
+        >
+          {panel.warning.text}
+        </p>
+      )}
+      {panel.mode === 'tracker' && <People people={panel.people} />}
+      <Goals {...props} />
+    </section>
+  );
+}
+
+/**
+ * ADR-0177: one thing to ask next, in large text, with a why of at most five words. In calm mode (the user is
+ * answering) the first point not made yet takes its place. Nothing when there is neither.
+ *
+ * @param props See CompassCardProps.
+ * @returns The block, or nothing.
+ * Rendered by: CompassCard
+ */
 function AskNext({ panel, onCommand, size }: CompassCardProps) {
-  // Which question has its alternatives open.
-  const [openFor, setOpenFor] = useState<string | null>(null);
   const ask = panel.askNext;
+  const big = size === 'window' ? 'text-[22px]' : 'text-[19px]';
   const box =
     size === 'window'
-      ? 'min-h-[8rem] rounded-card border border-ui-border bg-ui-surface p-4'
-      : 'min-h-[7rem] rounded-control bg-ui-overlay-button px-3 py-2';
-  // In calm mode the points are what helps, until it is time for the user's own questions.
+      ? 'rounded-card border border-ui-border bg-ui-surface px-4 py-3'
+      : 'rounded-control bg-ui-overlay-button px-3 py-2';
   if (panel.calm || (panel.mode === 'calm' && !ask)) {
+    const point = panel.points[0];
+    if (!point) return null;
     return (
-      <section aria-label="Points not mentioned yet" className={box}>
-        <h3 className={HEADING}>Points not mentioned yet</h3>
-        {panel.points.length === 0 ? (
-          <p className="mt-2 text-[14px] text-ui-muted">You have made every point.</p>
-        ) : (
-          <ul className="mt-2 flex flex-col gap-1 text-[15px] leading-snug text-ui-text">
-            {panel.points.slice(0, 4).map((point) => (
-              <li key={point}>{point}</li>
-            ))}
-          </ul>
-        )}
+      <section aria-label="Point to make" className={`${box} ${NEW}`} key={point}>
+        <h3 className={HEADING}>Make this point</h3>
+        <p className={`mt-0.5 font-semibold leading-snug text-ui-text ${big}`}>{point}</p>
+        <p className="mt-0.5 text-[12px] text-ui-muted">Not mentioned yet</p>
       </section>
     );
   }
+  if (!ask) return null;
+  const why = clipWords(ask.why || panel.askGoal, WHY_WORDS);
   return (
-    <section aria-label="Ask next" className={box}>
+    <section aria-label="Ask next" key={ask.text} className={`${box} ${NEW}`}>
       <div className="flex items-center gap-1.5">
         <h3 className={`${HEADING} min-w-0 flex-1`}>Ask next</h3>
-        {ask && (
+        <button
+          type="button"
+          className={`${SMALL} h-6`}
+          onClick={() => onCommand({ type: 'compass', action: 'skip' })}
+        >
+          Skip
+        </button>
+      </div>
+      <p className={`mt-0.5 font-semibold leading-snug text-ui-text ${big}`}>{ask.text}</p>
+      {why && <p className="mt-0.5 text-[12px] leading-snug text-ui-muted">{why}</p>}
+    </section>
+  );
+}
+
+/**
+ * ADR-0177: the moment pop-up: ⚡ what they said, and the short point to make. A click hides it.
+ *
+ * @param props.say    The talking point.
+ * @param props.onHide Hides it.
+ * @returns The pop-up.
+ * Rendered by: CompassCard
+ */
+function Moment({
+  say,
+  onHide,
+}: {
+  /** The talking point. */
+  say: CompassPanelSay;
+  /** Hides it. */
+  onHide: () => void;
+}) {
+  const label = momentLabel(say);
+  return (
+    <button
+      type="button"
+      data-compass-moment=""
+      aria-label={`${label}: ${say.text}. Hide`}
+      className={`w-full rounded-control border border-ui-warning px-3 py-2 text-left hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] ${NEW}`}
+      onClick={onHide}
+    >
+      <span className="block truncate text-[12px] font-semibold text-ui-warning">
+        <span aria-hidden="true">⚡ </span>
+        {label}
+      </span>
+      <span className="mt-0.5 line-clamp-3 block text-[15px] leading-snug text-ui-text">
+        {say.text}
+      </span>
+    </button>
+  );
+}
+
+/** Props for ProgressStrip. */
+interface ProgressStripProps extends CompassCardProps {
+  /** "✓ goal" to show instead of the counts, or null. */
+  flash: string | null;
+  /** The full checklist is open. */
+  planOpen: boolean;
+  /** Opens or closes it. */
+  onPlan: () => void;
+}
+
+/**
+ * ADR-0177: the progress strip: dots, "5/8", minutes left and "See plan" on the first line, the top two open
+ * must-haves on the second; amber when time is short; "✓ goal" for 2 s when one completes.
+ *
+ * @param props See ProgressStripProps.
+ * @returns The strip.
+ * Rendered by: CompassCard
+ */
+function ProgressStrip({ panel, onCommand, flash, planOpen, onPlan }: ProgressStripProps) {
+  const closed = panel.status === 'off' || panel.status === 'disabled';
+  const strip = progressStrip(panel);
+  const tight = strip.tight && !closed;
+  const dots = Math.min(panel.total, MAX_DOTS);
+  return (
+    <div
+      data-compass-progress={tight ? 'tight' : ''}
+      className={`flex flex-col gap-0.5 px-1 text-[13px] leading-snug ${tight ? 'text-ui-warning' : 'text-ui-text'}`}
+    >
+      <div className="flex min-h-7 items-center gap-2">
+        {flash ? (
+          <p
+            role="status"
+            key={flash}
+            className={`min-w-0 flex-1 truncate font-semibold text-ui-success ${NEW}`}
+          >
+            ✓ {flash}
+          </p>
+        ) : (
           <>
-            <button
-              type="button"
-              className={`${SMALL} h-6`}
-              onClick={() => onCommand({ type: 'compass', action: 'skip' })}
-            >
-              Skip
-            </button>
-            {ask.alternatives.length > 0 && (
-              <button
-                type="button"
-                className={`${SMALL} h-6`}
-                aria-expanded={openFor === ask.text}
-                onClick={() => setOpenFor((was) => (was === ask.text ? null : ask.text))}
-              >
-                Other
-              </button>
+            {dots > 0 && (
+              <span aria-hidden="true" className="flex shrink-0 gap-1">
+                {Array.from({ length: dots }, (_, index) => (
+                  <span
+                    key={index}
+                    className={`h-1.5 w-1.5 rounded-full ${index < panel.done ? (tight ? 'bg-ui-warning' : 'bg-ui-success') : 'bg-ui-border'}`}
+                  />
+                ))}
+              </span>
             )}
+            {strip.count && (
+              <span
+                className="shrink-0 font-semibold"
+                aria-label={`${panel.done} of ${panel.total} done`}
+              >
+                {strip.count}
+              </span>
+            )}
+            <span
+              className={`min-w-0 flex-1 truncate ${tight ? 'font-semibold' : 'text-ui-muted'}`}
+            >
+              {strip.time}
+              {panel.practice && panel.done + panel.facts.length > 0 ? ' · practice' : ''}
+            </span>
           </>
         )}
-      </div>
-      {ask ? (
-        <div key={ask.text} className={NEW}>
-          <p className="mt-1 text-[13px] leading-snug text-ui-muted">{ask.why || panel.askGoal}</p>
-          <p
-            className={`mt-1 font-medium leading-snug text-ui-text ${size === 'window' ? 'text-[18px]' : 'text-[17px]'}`}
+        {closed ? (
+          <button
+            type="button"
+            className={`${SMALL} h-6 px-1.5`}
+            aria-label="Turn Compass on"
+            disabled={panel.status === 'disabled'}
+            onClick={() => onCommand({ type: 'compass', action: 'on' })}
           >
-            {ask.text}
-          </p>
-          {openFor === ask.text && (
-            <ul className="mt-2 flex flex-col gap-1">
-              {ask.alternatives.map((other) => (
-                <li key={other.text}>
-                  <button
-                    type="button"
-                    className="w-full rounded-control px-1 py-1 text-left text-[15px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
-                    onClick={() => {
-                      setOpenFor(null);
-                      onCommand({ type: 'compass', action: 'choose', text: other.text });
-                    }}
-                  >
-                    {other.text}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : (
-        <p className="mt-2 text-[14px] leading-snug text-ui-muted">
-          {panel.total > 0 && panel.done === panel.total
-            ? 'Every goal is covered.'
-            : 'No question left for the open goals.'}
-        </p>
+            On
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`${SMALL} h-6 px-1.5`}
+            aria-expanded={planOpen}
+            onClick={onPlan}
+          >
+            {planOpen ? 'Hide plan' : 'See plan'}
+          </button>
+        )}
+      </div>
+      {!closed && !flash && strip.missing && (
+        <p className={`truncate ${tight ? 'font-semibold' : ''}`}>{strip.missing}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * ADR-0177: "What they told us (n)", folded: one short line per completed Learn goal.
+ *
+ * @param props.lines The lines.
+ * @returns The block.
+ * Rendered by: CompassCard
+ */
+function ToldUs({
+  lines,
+}: {
+  /** The lines. */
+  lines: readonly ToldLine[];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label="What they told us" className="px-1">
+      <button
+        type="button"
+        className="rounded-control px-0.5 py-0.5 text-left text-[13px] text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span aria-hidden="true" className="mr-1">
+          {open ? '▾' : '▸'}
+        </span>
+        What they told us ({lines.length})
+      </button>
+      {open && (
+        <ul className="mt-0.5 flex flex-col gap-0.5">
+          {lines.map((line) => (
+            <li key={line.id} className={`truncate text-[13px] leading-snug text-ui-text ${NEW}`}>
+              <span className="text-ui-muted">{line.title}</span>
+              {line.text && `: ${line.text}`}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -436,64 +680,17 @@ function AskNext({ panel, onCommand, size }: CompassCardProps) {
  */
 export function CompassCard(props: CompassCardProps) {
   const { panel, onCommand, size } = props;
-  // Compact by default: the progress and the next question.
-  const [goalsOpen, setGoalsOpen] = useState(false);
+  // ADR-0177: the full checklist is one click away, closed by default.
+  const [planOpen, setPlanOpen] = useState(false);
+  const flash = useDoneFlash(panel);
+  const moment = useMoment(panel.say);
   const quiet = quietText(panel);
   const closed = panel.status === 'off' || panel.status === 'disabled';
-  const percent = panel.total === 0 ? 0 : Math.round((panel.done / panel.total) * 100);
-  // ADR-0176: what is still missing, most important first (amber when time is short).
-  const missingLine = stillMissingText(panel);
+  const told = toldUs(panel);
   return (
     <div
       className={`flex min-h-0 flex-1 flex-col ${size === 'window' ? 'gap-4 p-4' : 'gap-2 p-2.5'}`}
     >
-      <header className="flex flex-col gap-1">
-        <button
-          type="button"
-          className="rounded-control px-1 py-0.5 text-left text-[14px] leading-snug text-ui-text hover:bg-ui-overlay-button focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]"
-          aria-expanded={goalsOpen}
-          aria-label={`${progressText(panel)}. ${goalsOpen ? 'Close' : 'Open'} the goals`}
-          disabled={closed}
-          onClick={() => setGoalsOpen((was) => !was)}
-        >
-          <span aria-hidden="true" className="mr-1 text-ui-muted">
-            {goalsOpen ? '▾' : '▸'}
-          </span>
-          {progressText(panel)}
-          {panel.practice && panel.done + panel.facts.length > 0 ? ' · practice' : ''}
-        </button>
-        <div className="flex items-center gap-2 px-1 text-[13px] text-ui-muted">
-          <span
-            aria-hidden="true"
-            className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ui-border"
-          >
-            <span
-              className="block h-full bg-ui-success transition-[width] duration-(--k-dur)"
-              style={{ width: `${percent}%` }}
-            />
-          </span>
-          <span>{timeText(panel)}</span>
-          {closed && (
-            <button
-              type="button"
-              className={`${SMALL} px-1.5`}
-              aria-label="Turn Compass on"
-              disabled={panel.status === 'disabled'}
-              onClick={() => onCommand({ type: 'compass', action: 'on' })}
-            >
-              On
-            </button>
-          )}
-        </div>
-        {!closed && missingLine && (
-          <p
-            data-still-missing={missingLine.tight ? 'tight' : ''}
-            className={`px-1 text-[13px] leading-snug ${missingLine.tight ? 'font-semibold text-ui-warning' : 'text-ui-text'}`}
-          >
-            {missingLine.text}
-          </p>
-        )}
-      </header>
       {panel.plan && !closed && (
         <div
           role="status"
@@ -550,43 +747,24 @@ export function CompassCard(props: CompassCardProps) {
       <div
         data-compass-scroll=""
         // Its parts keep their height and scroll (a flex column would squeeze them into each other).
-        className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto [scrollbar-gutter:stable] [&>*]:shrink-0"
       >
-        {!closed && goalsOpen && <Goals {...props} />}
-        {!closed && panel.mode === 'tracker' && <People people={panel.people} />}
         {!closed && <AskNext {...props} />}
+        {!closed && panel.say && moment.shown && <Moment say={panel.say} onHide={moment.hide} />}
+        <ProgressStrip
+          {...props}
+          flash={closed ? null : flash}
+          planOpen={planOpen}
+          onPlan={() => setPlanOpen((was) => !was)}
+        />
         {quiet && (
-          <p role="status" className="text-[13px] leading-snug text-ui-muted">
+          <p role="status" className="px-1 text-[13px] leading-snug text-ui-muted">
             {quiet}
           </p>
         )}
+        {!closed && told.length > 0 && <ToldUs lines={told} />}
+        {!closed && planOpen && <FullPlan {...props} />}
       </div>
-      {!closed && panel.say && (
-        <section
-          key={panel.say.text}
-          aria-label="Say this"
-          className={`shrink-0 rounded-control border border-ui-border px-3 py-1.5 ${NEW}`}
-        >
-          <h3 className={`${HEADING} flex gap-2`}>
-            Say this
-            <span className="min-w-0 flex-1 truncate text-right font-normal normal-case tracking-normal">
-              {panel.say.file}
-            </span>
-          </h3>
-          <p className="mt-0.5 text-[15px] leading-snug text-ui-text">{panel.say.text}</p>
-        </section>
-      )}
-      {!closed && panel.warning && (
-        // Like Say this, under the scrolling part: seen however full the card is.
-        <p
-          key={panel.warning.kind}
-          role="status"
-          aria-label="Heads up"
-          className={`shrink-0 px-1 text-[14px] leading-snug text-ui-warning ${NEW}`}
-        >
-          {panel.warning.text}
-        </p>
-      )}
     </div>
   );
 }

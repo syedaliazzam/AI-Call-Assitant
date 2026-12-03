@@ -1,13 +1,13 @@
 /**
  * Tests the "Still missing" line (ADR-0176): stillMissingOf() in src/core/compass/panel.ts (the open must-haves in the
  * plan's order, closing goals first when the meeting is closing or short of time, what is still unclear for a goal only
- * partly answered, the "Nice to have" ones counted) and stillMissingText() in src/features/compass/CompassCard.tsx (the
- * words, at most three names, the minutes left in amber when time is short). Invented content only.
+ * partly answered, the "Nice to have" ones counted) and progressStrip() in src/features/compass/CompassCard.tsx (ADR-0177:
+ * the count, the top two open must-haves, the minutes left, amber when time is short). Invented content only.
  */
 import type { CompassGoalState } from '@kite/shared';
 import { describe, expect, it } from 'vitest';
 import { stillMissingOf } from '@/core/compass/panel';
-import { stillMissingText } from '@/features/compass/CompassCard';
+import { progressStrip } from '@/features/compass/CompassCard';
 import { goal, setup } from './helpers';
 
 const GOALS = [
@@ -59,8 +59,20 @@ describe('Still missing (ADR-0176)', () => {
       tight: false,
     });
     expect(
-      stillMissingText({ ...fields, total: 4, minutesUsed: 5, plannedMinutes: 30 })!.text,
-    ).toBe('Still missing: Budget (only Q1) · Who decides · Next step (+1 nice to have)');
+      progressStrip({
+        ...fields,
+        done: 1,
+        total: 4,
+        missing: [],
+        minutesUsed: 5,
+        plannedMinutes: 30,
+      }),
+    ).toEqual({
+      count: '1/4',
+      missing: 'Missing: Budget, Who decides',
+      time: '25 min left',
+      tight: false,
+    });
   });
 
   it('puts the closing goals first when the meeting is closing, or when the open must-haves need more time than is left', () => {
@@ -70,17 +82,37 @@ describe('Still missing (ADR-0176)', () => {
     const tight = stillMissingOf(OPEN, states(), PLAN, { minutesUsed: 25, closing: false });
     expect(tight).toMatchObject({ tight: true });
     expect(tight.stillMissing![0]!.title).toBe('Next step');
-    expect(stillMissingText({ ...tight, total: 4, minutesUsed: 25, plannedMinutes: 30 })).toEqual({
-      text: '5 min left · 4 must-haves open: Next step, Need and pain, Budget +1',
+    expect(
+      progressStrip({
+        ...tight,
+        done: 0,
+        total: 4,
+        missing: [],
+        minutesUsed: 25,
+        plannedMinutes: 30,
+      }),
+    ).toEqual({
+      count: '0/4',
+      missing: 'Missing: Next step, Need and pain',
+      time: '5 min left',
       tight: true,
     });
   });
 
-  it('says when every must-have is covered, and is absent for a window of an older version', () => {
+  it('says when every must-have is covered, and works for a window of an older version', () => {
     const done = stillMissingOf([], states(), PLAN, { minutesUsed: 12, closing: false });
-    expect(stillMissingText({ ...done, total: 4, minutesUsed: 12, plannedMinutes: 30 })!.text).toBe(
-      'Every must-have is covered (+1 nice to have)',
+    const strip = { done: 4, total: 4, minutesUsed: 12 };
+    expect(progressStrip({ ...done, ...strip, missing: [], plannedMinutes: 30 }).missing).toBe(
+      'All must-haves covered',
     );
-    expect(stillMissingText({ total: 4, minutesUsed: 12, plannedMinutes: 30 })).toBeNull();
+    // A window of an older version: the plan's order, and minutes used without a planned length.
+    expect(
+      progressStrip({ ...strip, done: 2, missing: ['Budget', 'Who decides', 'Next step'] }),
+    ).toEqual({
+      count: '2/4',
+      missing: 'Missing: Budget, Who decides',
+      time: '12 min',
+      tight: false,
+    });
   });
 });

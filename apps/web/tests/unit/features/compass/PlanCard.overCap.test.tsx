@@ -4,8 +4,8 @@
  * (Draft, Edited, Locked); goals sit in "What we need to learn / say / agree" and a folded "Nice to have", one line
  * each; "done when" and "Move to" show only while a row has the focus; a click turns text into a box (Enter keeps,
  * Escape drops); "+ Add" adds a goal of the section's kind; "More" is folded; and (ADR-0175) past ten must-haves
- * "Looks good" waits. Also placeGoal() in draft.ts, which a drag between sections runs. Rendered for real in happy-dom.
- * Invented content only.
+ * "Looks good" waits. Also placeGoal() in draft.ts, which a drag between sections runs, and (ADR-0177) the generic plan
+ * note at the top. Rendered for real in happy-dom. Invented content only.
  *
  * @vitest-environment happy-dom
  */
@@ -348,5 +348,24 @@ describe('placeGoal() (a drag between sections)', () => {
     ]);
     expect(placeGoal(goals, 'ghost', 'say')).toEqual(goals);
     expect(placeGoal(goals, 'a', 'learn', 'a')).toEqual(goals);
+  });
+});
+
+describe('the generic plan note (ADR-0177)', () => {
+  it('shows only while the session has no documents and no call goal', () => {
+    const draft = draftWith(2);
+    act(() =>
+      root.render(
+        <PlanCard draft={draft} onEdit={() => undefined} onConfirm={() => undefined} generic />,
+      ),
+    );
+    const note = host.querySelector('[data-generic-plan]');
+    expect(note?.textContent).toBe(
+      'Generic plan — add documents or a call goal for specific goals.',
+    );
+    // It is the first thing on the card.
+    expect(host.querySelector('section')!.firstElementChild).toBe(note);
+    render(draft);
+    expect(host.querySelector('[data-generic-plan]')).toBeNull();
   });
 });
