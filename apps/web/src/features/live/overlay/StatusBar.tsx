@@ -18,6 +18,7 @@
 'use client';
 
 import { hotkeyLabel } from '@kite/shared';
+import { MessageSquareText, X } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import type { CompactChip, CompactState } from '@/core/live/liveChannel';
 import { CollapseIcon, ExpandIcon } from '@/ui/icons';
@@ -34,6 +35,12 @@ export interface StatusBarProps {
   transcriptOpen: boolean;
   /** Opens or closes the full transcript panel (the level button, the expand button, a click on the words). */
   onTranscript: (open: boolean) => void;
+  /** Whether the answer panel is open. */
+  answerOpen?: boolean;
+  /** Opens or closes the answer panel. */
+  onAnswer?: (open: boolean) => void;
+  /** Closes both panels in one press. */
+  onCloseBoth?: () => void;
   /** ADR-0173: the buttons show or hide the whole left side (Compass and the transcript). */
   leftSide?: boolean;
   /** Clears the words on screen. */
@@ -228,6 +235,24 @@ export function StatusBar(props: StatusBarProps) {
         onClick={toggle}
       >
         {transcriptOpen ? <CollapseIcon /> : <ExpandIcon />}
+      </button>
+      <button
+        type="button"
+        className={ICON_BUTTON}
+        aria-label={props.answerOpen ? 'Close the answer window' : 'Open the answer window'}
+        aria-pressed={props.answerOpen}
+        onClick={() => props.onAnswer?.(!props.answerOpen)}
+      >
+        <MessageSquareText aria-hidden="true" size={15} />
+      </button>
+      <button
+        type="button"
+        className={ICON_BUTTON}
+        aria-label="Close transcript and answer windows"
+        disabled={!transcriptOpen && !props.answerOpen}
+        onClick={props.onCloseBoth}
+      >
+        <X aria-hidden="true" size={16} />
       </button>
     </div>
   );

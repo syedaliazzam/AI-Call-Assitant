@@ -90,6 +90,8 @@ describe('StatusBar (ADR-0118: the transcript bar)', () => {
     expect(html).toContain('tell me about');
     expect(html).toContain('aria-label="Clear transcript"');
     expect(html).toContain('aria-label="Open the full transcript"');
+    expect(html).toContain('aria-label="Open the answer window"');
+    expect(html).toContain('aria-label="Close transcript and answer windows"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('Hide the status bar');
     expect(html).not.toContain('data-status=');

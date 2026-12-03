@@ -130,6 +130,7 @@ import {
   setOverlayPanelsWidth,
   setOverlaySplit,
   type OverlayPanels,
+  type OverlayControlStyle,
 } from '@/core/storage/overlayPrefs';
 import type { CompassCommand } from '@/core/compass/panel';
 import {
@@ -208,6 +209,10 @@ export interface OverlayWindowSettings {
   panelAlpha: number;
   /** Sets the opacity. */
   onOpacity: (value: number) => void;
+  /** The explicit, persistent labelled/icon-only bar presentation. */
+  controlStyle?: OverlayControlStyle;
+  /** Changes the bar presentation only by user choice. */
+  onControlStyle?: (value: OverlayControlStyle) => void;
 }
 
 /** Props for CompactView. */
@@ -1217,6 +1222,12 @@ export function CompactView(props: CompactViewProps) {
       // ADR-0173: with Compass in the call the button is the whole left side's.
       transcriptOpen={panels.transcript || compassOpen}
       onTranscript={toggleLeft}
+      answerOpen={panels.answer}
+      onAnswer={(open) => onPanels({ ...panels, answer: open })}
+      onCloseBoth={() => {
+        setLeftHidden(true);
+        onPanels({ transcript: false, answer: false });
+      }}
       leftSide={compassIn}
       onClear={clearTranscript}
       mac={mac}
@@ -1278,6 +1289,7 @@ export function CompactView(props: CompactViewProps) {
               mac={mac}
               collapsed={collapsed}
               onCollapse={collapse}
+              controlStyle={props.windowSettings?.controlStyle ?? 'icons'}
               onIcon={
                 onMove
                   ? () => {
@@ -1405,6 +1417,8 @@ export function CompactView(props: CompactViewProps) {
               fontScale={fontScale}
               opacity={props.windowSettings?.opacity}
               onOpacity={props.windowSettings?.onOpacity}
+              controlStyle={props.windowSettings?.controlStyle ?? 'icons'}
+              onControlStyle={props.windowSettings?.onControlStyle ?? (() => undefined)}
               onBack={() => setPopup('menu')}
             />
           )}

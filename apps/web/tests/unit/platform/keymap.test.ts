@@ -53,8 +53,12 @@ describe('hotkeyFor (ADR-0162)', () => {
     expect(hotkeyFor(press(';', { ...ctrlAlt, code: 'Semicolon' }), false)).toBe('zoom-reset');
   });
 
-  it('leaves the text-editing and zoom keys to the page, the browser and the meeting', () => {
-    for (const key of ['Backspace', 'ArrowLeft', 'ArrowRight', '=', '-', '0']) {
+  it('uses the requested editing keys while focused and leaves the old zoom keys alone', () => {
+    expect(hotkeyFor(press('Backspace', { ctrlKey: true }), false)).toBe('clear');
+    expect(hotkeyFor(press('ArrowLeft', { ctrlKey: true }), false)).toBe('prev');
+    expect(hotkeyFor(press('ArrowRight', { ctrlKey: true }), false)).toBe('next');
+    expect(hotkeyFor(press('Backspace', { metaKey: true }), true)).toBe('clear');
+    for (const key of ['=', '-', '0']) {
       expect(hotkeyFor(press(key, { ctrlKey: true }), false), key).toBeNull();
       expect(hotkeyFor(press(key, { metaKey: true }), true), key).toBeNull();
     }

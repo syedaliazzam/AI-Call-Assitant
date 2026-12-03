@@ -12,7 +12,8 @@
  */
 
 /** A notice that shows once. */
-export type OnceHint = 'acceptable-use' | 'headphones' | 'voice-mode' | 'hotkeys-arrows';
+export type OnceHint =
+  'acceptable-use' | 'headphones' | 'voice-mode' | 'hotkeys-arrows' | 'hotkeys-editing';
 
 /** The localStorage key of each notice. */
 const KEYS: Readonly<Record<OnceHint, string>> = {
@@ -23,6 +24,7 @@ const KEYS: Readonly<Record<OnceHint, string>> = {
   // ADR-0174: the two changed keys. A new notice, so people who closed ADR-0161's (kite.hint.hotkeysMoved) or
   // ADR-0162's (kite.hint.hotkeysFinal), which listed other keys, see it once.
   'hotkeys-arrows': 'kite.hint.hotkeysArrows',
+  'hotkeys-editing': 'kite.hint.hotkeysEditing',
 };
 
 /**

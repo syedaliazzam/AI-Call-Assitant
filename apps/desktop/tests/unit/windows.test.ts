@@ -341,7 +341,7 @@ describe('createCompactWindows', () => {
     expect(compact.open('s1')).toBe(true);
     const window = FakeWindow.created[0]!;
     expect(window.loadURL).toHaveBeenCalledWith(`${ORIGIN}/compact/s1`);
-    expect(window.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating');
+    expect(window.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver');
     // The remembered setting (on here), applied at once.
     expect(window.setContentProtection).toHaveBeenLastCalledWith(true);
     window.emit('ready-to-show');

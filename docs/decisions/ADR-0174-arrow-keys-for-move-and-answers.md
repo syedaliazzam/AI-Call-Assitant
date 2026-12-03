@@ -3,7 +3,7 @@
 - **Status:** Accepted (3 Dec 2026, the developer's brief)
 - **Date:** 2026-12-03
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.3 (hotkeys) (version 4.89.0)
-- **Supersedes / superseded by:** updates ADR-0162 for two actions; everything else in ADR-0162 stays.
+- **Supersedes / superseded by:** updated 4 Dec 2026 for answer navigation and clear keys; everything else stays.
 
 ## Context
 
@@ -14,28 +14,31 @@ ADR-0162 left moving the overlay on Ctrl+Alt+Home / End / Page Up / Page Down an
 | Action | Windows | Mac | Was (ADR-0162) |
 |---|---|---|---|
 | Move the overlay | Ctrl+Shift+← → ↑ ↓ | ⌘ ⇧ ← → ↑ ↓ | Ctrl+Alt (⌘ ⌥) + Home / End / Page Up / Page Down |
-| Previous / next answer | Ctrl+Alt+← / → | ⌘ ⌥ ← / → | Ctrl+Alt (⌘ ⌥) + , / . |
+| Previous / next answer | Ctrl+← / → | ⌘ ← / → | Ctrl+Alt / ⌘⌥ + ← / → |
+| Clear answers | Ctrl+Backspace | ⌘⌫ | Ctrl+Alt+Backspace / ⌘⌥⌫ |
+| Clear transcript | Ctrl+Shift+Backspace | ⌘⇧⌫ | Ctrl+Alt+Shift+Backspace / ⌘⌥⇧⌫ |
 
 Every other key is as in ADR-0162: Nudge stays Ctrl+Alt+Shift+arrows (⌘ ⌥ ⇧).
 
-### Clashes, accepted
+### Conflict handling
 
 - **Ctrl+Shift+arrows / ⌘ ⇧ arrows** select text (by word, line or paragraph) in every app. During a call that is lost. The developer accepts it.
-- **Ctrl+Alt+← / → on Windows:** some graphics drivers rotate the screen with Ctrl+Alt+arrows (Dell's and Intel's pages: older Intel drivers, or switched on again in Intel Graphics Command Center, where it may also be set to Ctrl+Shift+arrows). Windows' Magnifier pans with them. Teams' calendar uses them for the previous / next period.
-- **⌘ ⌥ ← / → on a Mac:** Chrome and Edge switch tabs; Teams pans shared content. The desktop app takes the keys during a call. In a browser on a Mac the browser may keep its tab keys from the page, so the tab may switch instead.
+- Ctrl+arrows and Ctrl+Backspace are word navigation/deletion on Windows; ⌘+arrows and ⌘⌫ are line navigation/deletion on macOS; ⌘⇧⌫ opens Chrome's Clear browsing data.
+- Electron global shortcuts suppress those meanings in Chrome, Zoom chat, Notepad and Notes while registered. The desktop shell therefore holds these four accelerators only while a live session is running and the full/script overlay is visible. It releases them when the overlay is hidden, collapsed, or reduced to the green icon, and at End. This preserves the requested cross-app operation while the working overlay is visible and restores normal editing at every other time.
+- The former Ctrl+Alt / ⌘⌥ forms remain registered as silent fallbacks under the same scope for one release. They are not shown in Settings.
 
 Nothing else changed because of them. Both rows in Settings → Hotkeys carry a short note (`HotkeyRow.note`).
 
 ### Migration, notice and Settings
 
 - `migrateHotkey()` also moves a key on ADR-0162's default (`HOTKEYS_0162`); one the user chose is kept. The app has no way to change a key, so everyone moves when their app updates.
-- The one-time notice shows again (a new mark), with only these two actions, against ADR-0162's keys. In the desktop app only once it holds the new keys.
-- Settings' "Changed / Was" shows, for each row, the last different keys: ADR-0162's for these two; Clear answers and zoom keep theirs (from before ADR-0161).
+- The one-time notice shows again (a new mark), with previous/next and Clear answers against the immediately preceding release's keys. Clear transcript is named but not presented as changed because its primary was already the requested direct form.
+- Settings' "Changed / Was" shows the immediately preceding release's keys for previous/next and Clear answers; user-chosen values remain untouched.
 - The page reads the arrows for previous / next itself (`keymap.ts`: the browser's `ArrowLeft` is the accelerator's `Left`).
 
 ## Consequences
 
-- Windows 1.7.12 and Mac 1.8.8 hold the new keys; older apps keep theirs until they update, and their windows show those.
+- Windows 1.7.13 and Mac 1.8.9 hold the new keys; older apps keep theirs until they update, and their windows show those.
 - Windows does not tell an app that a driver reacts to a key some other way than by holding it, so a screen rotation may not show as "In use by another app".
 
 ## Alternatives considered
@@ -44,5 +47,5 @@ Nothing else changed because of them. Both rows in Settings → Hotkeys carry a 
 
 ## Validation
 
-- Unit: `hotkeys.test.ts`, `meetingKeys.test.ts`, `heldKeys.test.ts`, `keymap.test.ts`, `desktop.test.ts`, `HotkeyList*.test.*`, `HotkeysMovedNotice.test.tsx`; `apps/desktop`: `hotkeys.test.ts`.
-- Not checked: the keys in Teams, Meet and Zoom, on a real Mac, and beside a driver that rotates the screen.
+- Targeted unit checks: shared hotkeys, held keys, page key mapping, Settings/notice and desktop registration/scoping.
+- Static conflict result: Electron global registration suppresses these accelerators in other apps, so registration is scoped as above. A physical Chrome, Zoom chat, Notepad and Notes pass remains a release smoke check on their respective operating systems.

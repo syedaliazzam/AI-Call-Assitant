@@ -189,8 +189,8 @@ describe('heldAccelerator (ADR-0128)', () => {
 
 describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
   it('shows the table’s rows with no report', () => {
-    expect(rowWords(true, 'prev', null)).toBe('⌘ ⌥ ← / →');
-    expect(rowWords(false, 'prev', null)).toBe('Ctrl+Alt+← / →');
+    expect(rowWords(true, 'prev', null)).toBe('⌘ ← / →');
+    expect(rowWords(false, 'prev', null)).toBe('Ctrl+← / →');
     expect(rowWords(true, 'overlay-row-top', null)).toBe('⌘ ⇧ Arrows');
     expect(rowWords(false, 'overlay-row-top', null)).toBe('Ctrl+Shift+Arrows');
     expect(rowWords(true, 'zoom-in', null)).toBe('⌘ ⌥ ] / [ / ;');

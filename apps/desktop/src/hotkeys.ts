@@ -36,8 +36,10 @@ import {
   ASK_KITE_HOTKEY,
   DEFAULT_GLOBAL_HOTKEYS,
   GLOBAL_HOTKEYS,
+  LEGACY_CONFLICT_HOTKEYS,
   TRANSCRIPT_HOTKEY,
   VOICE_CANCEL_HOTKEY,
+  macKeys,
   type CallHotkey,
   type GlobalHotkey,
   type HotkeyStatus,
@@ -113,7 +115,20 @@ export interface HotkeyController {
    * @returns The keys registered now that were not before (none outside a call).
    */
   retryTaken(): HotkeyStatus[];
+  /**
+   * Holds the text-editing/navigation shortcuts only while the live overlay is fully shown.
+   * Other call shortcuts remain registered, including Show/Hide so a hidden overlay can be restored.
+   */
+  setConflictKeysActive(active: boolean): void;
 }
+
+/** Keys whose normal text/browser behaviour must be restored while the overlay is hidden or collapsed. */
+const CONFLICT_ACTIONS: ReadonlySet<CallHotkey> = new Set([
+  'clear',
+  'clear-transcript',
+  'prev',
+  'next',
+]);
 
 /** Mac 1.8.1: the keys of the two shortcuts outside the call set (ADR-0110 amended 27 Nov 2026; ⌘ from 1.8.3). */
 export interface OwnKeys {
@@ -157,6 +172,7 @@ export function createHotkeys(
   let voiceCancel: HotkeyStatus | null = null;
   /** ADR-0166: the Transcript key, while the page asks for it (Compass on in the call). */
   let transcript: HotkeyStatus | null = null;
+  let conflictKeysActive = true;
 
   /** Releases Escape, if held. */
   const releaseVoiceCancel = () => {
@@ -233,6 +249,9 @@ export function createHotkeys(
     on = true;
     statuses = GLOBAL_HOTKEYS.map((action) => {
       const accelerator = accelerators[action];
+      if (CONFLICT_ACTIONS.has(action) && !conflictKeysActive) {
+        return { action, accelerator, registered: false };
+      }
       let ok = false;
       try {
         ok = globalShortcut.register(accelerator, () => send(action));
@@ -243,6 +262,19 @@ export function createHotkeys(
       if (ok) registered.push(accelerator);
       return { action, accelerator, registered: ok };
     });
+    // Keep the former Ctrl+Alt / Command+Option forms working without listing them in Settings.
+    for (const action of CONFLICT_ACTIONS) {
+      if (!conflictKeysActive) continue;
+      for (const fallback of LEGACY_CONFLICT_HOTKEYS[action] ?? []) {
+        const accelerator = own.askKite.startsWith('Command+') ? macKeys(fallback) : fallback;
+        try {
+          if (globalShortcut.register(accelerator, () => send(action)))
+            registered.push(accelerator);
+        } catch {
+          // A backup being unavailable never changes the primary shortcut's status.
+        }
+      }
+    }
     // ADR-0139 (Mac): Ask AI's key is one of the call's keys (kept apart from statuses, which check() adds it to).
     return askKiteWithCall ? [...statuses, holdAskKite()] : statuses;
   };
@@ -306,8 +338,11 @@ export function createHotkeys(
       // 1.6.4 (ADR-0082): Ctrl+Alt+Enter is one of the call shortcuts, so it is in the statuses.
       if (on) return [...statuses, tryTranscript(), ...always];
       // Outside a call: each key for a moment (on a Mac Ask AI's too, which disable() releases again).
+      const previousConflictState = conflictKeysActive;
+      conflictKeysActive = true;
       const found = enable();
       disable();
+      conflictKeysActive = previousConflictState;
       return [...found, tryTranscript(), ...(askKiteWithCall ? [] : always)];
     },
     retryTaken() {
@@ -335,6 +370,13 @@ export function createHotkeys(
         gained.push(transcript);
       }
       return gained;
+    },
+    setConflictKeysActive(active) {
+      if (conflictKeysActive === active) return;
+      conflictKeysActive = active;
+      // Rebuild only while a call is active. enable() releases this controller's keys before registering
+      // the wanted set, so normal editing keys return immediately on hide/collapse.
+      if (on) enable();
     },
   };
 }

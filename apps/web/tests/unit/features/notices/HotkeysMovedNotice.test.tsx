@@ -10,7 +10,7 @@ import {
   hotkeyAccelerator,
   HOTKEYS_0161,
   HOTKEYS_0162,
-  HOTKEYS_BEFORE_0161,
+  HOTKEYS_0174,
   type HotkeyStatus,
 } from '@kite/shared';
 import { act } from 'react';
@@ -33,15 +33,15 @@ const OLD = { createdAt: HOTKEYS_MOVED_AT - 1 };
 const NEW = { createdAt: HOTKEYS_MOVED_AT + 1 };
 
 /**
- * A desktop app's report of its previous-answer and jump keys.
+ * A desktop app's report of its previous-answer and clear-answer keys.
  *
  * @param prev The previous-answer key.
- * @param jump The jump-left key.
+ * @param clear The clear-answer key.
  * @returns The report.
  */
-const holding = (prev: string, jump: string): HotkeyStatus[] => [
+const holding = (prev: string, clear: string): HotkeyStatus[] => [
   { action: 'prev', accelerator: prev, registered: true },
-  { action: 'overlay-spot-left', accelerator: jump, registered: true },
+  { action: 'clear', accelerator: clear, registered: true },
 ];
 
 describe('hotkeysNoticeDue (ADR-0174)', () => {
@@ -59,13 +59,11 @@ describe('hotkeysNoticeDue (ADR-0174)', () => {
     const desktop = { ...base, desktop: true };
     expect(hotkeysNoticeDue(desktop)).toBe(false);
     // Before ADR-0161, ADR-0161's, ADR-0162's, and today's keys.
-    for (const keys of [HOTKEYS_BEFORE_0161, HOTKEYS_0161, HOTKEYS_0162]) {
-      expect(
-        hotkeysNoticeDue({ ...desktop, held: holding(keys.prev, keys['overlay-spot-left']) }),
-      ).toBe(false);
+    for (const keys of [HOTKEYS_0161, HOTKEYS_0162, HOTKEYS_0174]) {
+      expect(hotkeysNoticeDue({ ...desktop, held: holding(keys.prev, keys.clear) })).toBe(false);
     }
     const final = (mac: boolean) =>
-      holding(hotkeyAccelerator('prev', mac), hotkeyAccelerator('overlay-spot-left', mac));
+      holding(hotkeyAccelerator('prev', mac), hotkeyAccelerator('clear', mac));
     expect(hotkeysNoticeDue({ ...desktop, held: final(false) })).toBe(true);
     expect(hotkeysNoticeDue({ ...desktop, mac: true, held: final(true) })).toBe(true);
   });
@@ -88,8 +86,8 @@ describe('HotkeysMovedNotice', () => {
     expect(container.textContent).toContain('Answer is Ctrl+↵.');
     const rows = [...container.querySelectorAll('[data-moved-row]')].map((row) => row.textContent);
     expect(rows).toEqual([
-      'Previous or next answer: Ctrl+Alt+,, Ctrl+Alt+. → Ctrl+Alt+←, Ctrl+Alt+→',
-      'Move the overlay: Ctrl+Alt+Home, Ctrl+Alt+End, Ctrl+Alt+PgUp, Ctrl+Alt+PgDn → Ctrl+Shift+Arrows',
+      'Previous or next answer: Ctrl+Alt+←, Ctrl+Alt+→ → Ctrl+←, Ctrl+→',
+      'Clear answers: Ctrl+Alt+⌫ → Ctrl+⌫',
     ]);
     // The link opens Settings at its Hotkeys section.
     const open = vi.spyOn(window, 'open').mockReturnValue(null);

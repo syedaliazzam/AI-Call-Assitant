@@ -208,7 +208,8 @@ export const MAC_CLASH_NOTE =
   'On a Mac, macOS may not tell Paramount AI that another app uses the same keys, so a clash may not show here. If a key does nothing during a call, check window tools such as Rectangle or Magnet.';
 
 /**
- * ADR-0139: the note above the list: the keys work only during a call, and are given back when it ends.
+ * ADR-0139 / ADR-0179: the note above the list: keys work only during a call; conflict-prone editing keys
+ * are also released while the overlay is hidden or reduced to its green icon.
  *
  * @param mac     True while the list shows the Mac's set.
  * @param desktop True in the desktop app (false in a browser, which adds when its keys work).
@@ -225,7 +226,10 @@ export function callOnlyNote(mac: boolean, desktop: boolean): string {
   const browser = desktop
     ? ''
     : ' In a browser they work while the Paramount AI tab has the keyboard, except the ones marked “Desktop app only”.';
-  return `Hotkeys work only during a call. When the call ends, Paramount AI lets go of them, so ${examples} work as usual in other apps again.${askAi}${browser}`;
+  const editing = desktop
+    ? ' The answer-navigation and clear keys are also released while the overlay is hidden or reduced to its green icon.'
+    : '';
+  return `Hotkeys work only during a call. When the call ends, Paramount AI lets go of them, so ${examples} work as usual in other apps again.${editing}${askAi}${browser}`;
 }
 
 /**
@@ -407,8 +411,8 @@ export function HotkeyList({ headingLevel = 3 }: HotkeyListProps = {}) {
       {mac !== thisMac && (
         <p className="mb-3 text-[13px] text-ui-muted">
           {mac
-            ? 'These are the keys on a Mac (Mac desktop app 1.8.8 or later, or a browser on a Mac).'
-            : 'These are the keys on Windows (Windows desktop app 1.7.12 or later, or a browser on Windows).'}
+            ? 'These are the keys on a Mac (Mac desktop app 1.8.9 or later, or a browser on a Mac).'
+            : 'These are the keys on Windows (Windows desktop app 1.7.13 or later, or a browser on Windows).'}
         </p>
       )}
       {/* ADR-0139: the browser cannot ask an older Mac app which keys it holds, so this says it. */}

@@ -50,7 +50,7 @@ describe('key-cap chips (spec §4)', () => {
     expect(keycapParts(hotkeyAccelerator('answer'), false)).toEqual(['Ctrl', '↵']);
     expect(keycapParts(hotkeyAccelerator('screenshot'), false)).toEqual(['Ctrl', '⇧', '↵']);
     expect(keycapParts(hotkeyAccelerator('chat'), false)).toEqual(['Ctrl', '⇧', '␣']);
-    expect(keycapParts(hotkeyAccelerator('clear'), false)).toEqual(['Ctrl', 'Alt', '⌫']);
+    expect(keycapParts(hotkeyAccelerator('clear'), false)).toEqual(['Ctrl', '⌫']);
     expect(keycapParts(hotkeyAccelerator('overlay-row-top'), false)).toEqual(['Ctrl', '⇧', '↑']);
     expect(keycapParts('CommandOrControl+Alt+PageUp', false)).toEqual(['Ctrl', 'Alt', 'PgUp']);
   });
@@ -77,9 +77,9 @@ describe('Kite shortcuts', () => {
       screenshot: 'CommandOrControl+Shift+Enter',
       chat: 'CommandOrControl+Shift+Space',
       'screenshot-send': 'CommandOrControl+Alt+Enter',
-      prev: 'CommandOrControl+Alt+Left',
-      next: 'CommandOrControl+Alt+Right',
-      clear: 'CommandOrControl+Alt+Backspace',
+      prev: 'CommandOrControl+Left',
+      next: 'CommandOrControl+Right',
+      clear: 'CommandOrControl+Backspace',
       'clear-transcript': 'CommandOrControl+Shift+Backspace',
       'zoom-in': 'CommandOrControl+Alt+]',
       'zoom-out': 'CommandOrControl+Alt+[',
@@ -183,14 +183,14 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
 
   it('shows ⌘ and ⌥ on a Mac and Ctrl elsewhere, in chips, labels and spoken words', () => {
     expect(keycapParts(hotkeyAccelerator('answer', true), true)).toEqual(['⌘', '↵']);
-    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '⌥', '←']);
+    expect(keycapParts(hotkeyAccelerator('prev', true), true)).toEqual(['⌘', '←']);
     expect(keycapParts(hotkeyAccelerator('overlay-toggle', true), true)).toEqual(['⌘', '⌥', 'Y']);
     expect(hotkeyLabel(hotkeyAccelerator('clear-transcript', true), true)).toBe('⌘ ⇧ ⌫');
     expect(hotkeyLabel(hotkeyAccelerator('ask-kite', true), true)).toBe('⌘ ⌥ K');
-    expect(hotkeyLabel(hotkeyAccelerator('clear'), false)).toBe('Ctrl+Alt+⌫');
+    expect(hotkeyLabel(hotkeyAccelerator('clear'), false)).toBe('Ctrl+⌫');
     expect(hotkeyLabel(hotkeyAccelerator('overlay-row-bottom'), false)).toBe('Ctrl+Shift+↓');
     expect(hotkeyLabel('CommandOrControl+Alt+PageDown', false)).toBe('Ctrl+Alt+PgDn');
-    expect(focusedHotkeys(true).next).toBe('Command+Alt+Right');
+    expect(focusedHotkeys(true).next).toBe('Command+Right');
     expect(focusedHotkeys(false)).toEqual(FOCUSED_HOTKEYS);
     // An older Mac app's ⌃ keys still read as ⌃ (Settings shows what it holds).
     expect(keycapParts('Control+Enter', true)).toEqual(['⌃', '↵']);
@@ -200,7 +200,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const mac = hotkeyRows(true);
     expect(mac.map((row) => row.id)).toEqual(HOTKEY_ROWS.map((row) => row.id));
     const row = (action: string) => mac.find((one) => one.actions.includes(action as never))!;
-    expect(row('prev').keysOverride).toBe('Command+Alt+Left / Right');
+    expect(row('prev').keysOverride).toBe('Command+Left / Right');
     expect(row('zoom-in').keysOverride).toBe('Command+Alt+] / [ / ;');
     expect(row('overlay-row-top').keysOverride).toBe('Command+Shift+Arrows');
     expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Arrows');
@@ -215,7 +215,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     // The Windows rows' group keys are unchanged.
     const windows = (action: string) =>
       HOTKEY_ROWS.find((one) => one.actions.includes(action as never))!;
-    expect(windows('prev').keysOverride).toBe('CommandOrControl+Alt+Left / Right');
+    expect(windows('prev').keysOverride).toBe('CommandOrControl+Left / Right');
     expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+Alt+] / [ / ;');
     expect(windows('overlay-row-top').keysOverride).toBe('CommandOrControl+Shift+Arrows');
   });
@@ -309,9 +309,9 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     chat: ['CommandOrControl+Shift+Space', 'Command+Shift+Space'],
     'screenshot-send': ['CommandOrControl+Alt+Enter', 'Command+Alt+Enter'],
     'clear-transcript': ['CommandOrControl+Shift+Backspace', 'Command+Shift+Backspace'],
-    clear: ['CommandOrControl+Alt+Backspace', 'Command+Alt+Backspace'],
-    prev: ['CommandOrControl+Alt+Left', 'Command+Alt+Left'],
-    next: ['CommandOrControl+Alt+Right', 'Command+Alt+Right'],
+    clear: ['CommandOrControl+Backspace', 'Command+Backspace'],
+    prev: ['CommandOrControl+Left', 'Command+Left'],
+    next: ['CommandOrControl+Right', 'Command+Right'],
     'zoom-in': ['CommandOrControl+Alt+]', 'Command+Alt+]'],
     'zoom-out': ['CommandOrControl+Alt+[', 'Command+Alt+['],
     'zoom-reset': ['CommandOrControl+Alt+;', 'Command+Alt+;'],
@@ -344,9 +344,7 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     const changed = GLOBAL_HOTKEYS.filter(
       (action) => DEFAULT_GLOBAL_HOTKEYS[action] !== HOTKEYS_BEFORE_0161[action],
     );
-    expect([...changed].sort()).toEqual(
-      ['prev', 'next', 'clear', 'zoom-in', 'zoom-out', 'zoom-reset'].sort(),
-    );
+    expect([...changed].sort()).toEqual(['zoom-in', 'zoom-out', 'zoom-reset'].sort());
     expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_BEFORE_0161['ask-kite']);
   });
 
@@ -356,6 +354,7 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     );
     expect([...changed].sort()).toEqual(
       [
+        'clear',
         'prev',
         'next',
         'overlay-spot-left',
@@ -371,8 +370,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     /** The defaults that share a key with Teams, Meet or Zoom, kept on purpose (ADR-0162, ADR-0174: prev, next). */
     const KEPT = {
       windows: [
-        'prev',
-        'next',
         'answer',
         'screenshot',
         'chat',
@@ -386,7 +383,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
       ],
       mac: [
         'prev',
-        'next',
         'answer',
         'screenshot',
         'chat',
@@ -411,7 +407,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
             : HOTKEYS_BEFORE_0161[action as 'answer'])
         )
           continue;
-        if (action === 'prev' || action === 'next') continue;
         expect(keyClashes(accelerator, mac), action).toEqual([]);
       }
     }
@@ -421,17 +416,17 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     const owners = (action: 'prev' | 'next' | 'overlay-spot-left', mac: boolean) =>
       keyClashes(hotkeyAccelerator(action, mac), mac).map((clash) => clash.owner);
     for (const action of ['prev', 'next'] as const) {
-      expect(owners(action, false)).toEqual(['Microsoft Teams', 'Windows']);
-      expect(owners(action, true)).toEqual(['Microsoft Teams', 'Chrome and Edge']);
+      expect(owners(action, false)).toEqual(['Windows']);
+      expect(owners(action, true)).toContain('Chrome and Edge');
     }
     expect(owners('overlay-spot-left', false)).toEqual(['Windows']);
     expect(owners('overlay-spot-left', true)).toEqual(['macOS']);
     const notes = (mac: boolean) =>
       Object.fromEntries(hotkeyRows(mac).flatMap((row) => (row.note ? [[row.id, row.note]] : [])));
-    expect(Object.keys(notes(false))).toEqual(['prev-next', 'move']);
-    expect(Object.keys(notes(true))).toEqual(['prev-next', 'move']);
-    expect(notes(false)['prev-next']).toContain('rotate the screen');
-    expect(notes(true)['prev-next']).toContain('switch tabs');
+    expect(Object.keys(notes(false))).toEqual(['prev-next', 'clear', 'move', 'clear-transcript']);
+    expect(Object.keys(notes(true))).toEqual(['prev-next', 'clear', 'move', 'clear-transcript']);
+    expect(notes(false)['prev-next']).toContain('jump by word');
+    expect(notes(true)['prev-next']).toContain('line edge');
     expect(notes(false).move).toContain('Ctrl+Shift + arrows select text');
     expect(notes(true).move).toContain('⌘ ⇧ + arrows select text');
   });
@@ -458,16 +453,14 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
         ),
       );
     expect(was(false)).toEqual({
-      'prev-next': 'Ctrl+Alt+, / .',
-      clear: 'Ctrl+⌫',
+      'prev-next': 'Ctrl+Alt+← / →',
+      clear: 'Ctrl+Alt+⌫',
       zoom: 'Ctrl+= / - / 0',
-      move: 'Ctrl+Alt+Home / End / PgUp / PgDn',
     });
     expect(was(true)).toEqual({
-      'prev-next': '⌘ ⌥ , / .',
-      clear: '⌘ ⌫',
+      'prev-next': '⌘ ⌥ ← / →',
+      clear: '⌘ ⌥ ⌫',
       zoom: '⌘ = / - / 0',
-      move: '⌘ ⌥ Home / End / PgUp / PgDn',
     });
   });
 

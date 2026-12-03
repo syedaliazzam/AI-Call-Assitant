@@ -23,8 +23,8 @@ import {
   ZOOM_RANGE,
   type ThemeChoice,
 } from '@/core/storage/appearancePrefs';
-import { OVERLAY_OPACITY } from '@/core/storage/overlayPrefs';
-import { MenuBlock, MenuStepper, MenuTheme } from '@/ui/PanelMenu';
+import { OVERLAY_OPACITY, type OverlayControlStyle } from '@/core/storage/overlayPrefs';
+import { MenuBlock, MenuList, MenuStepper, MenuTheme } from '@/ui/PanelMenu';
 import { BUTTON } from './parts';
 
 /** How much + and − change the opacity. */
@@ -42,6 +42,10 @@ export interface DisplaySheetProps {
   opacity?: number | undefined;
   /** Sets the opacity. */
   onOpacity?: ((value: number) => void) | undefined;
+  /** The stable control-bar presentation. */
+  controlStyle?: OverlayControlStyle;
+  /** Changes the control-bar presentation. */
+  onControlStyle?: (value: OverlayControlStyle) => void;
   /** Goes back to the menu. */
   onBack: () => void;
 }
@@ -55,7 +59,7 @@ export interface DisplaySheetProps {
  * Rendered by: CompactView.tsx
  */
 export const DisplaySheet = forwardRef<HTMLDivElement, DisplaySheetProps>(function DisplaySheet(
-  { theme, zoom, fontScale, opacity, onOpacity, onBack },
+  { theme, zoom, fontScale, opacity, onOpacity, controlStyle = 'icons', onControlStyle, onBack },
   ref,
 ) {
   return (
@@ -85,24 +89,32 @@ export const DisplaySheet = forwardRef<HTMLDivElement, DisplaySheetProps>(functi
         />
         <MenuTheme value={theme} onChange={(choice) => setTheme(choice, 'call')} />
         {opacity !== undefined && onOpacity && (
-          <MenuStepper
-            label="Opacity"
-            value={`${Math.round(opacity * 100)}%`}
-            canMore={opacity < OVERLAY_OPACITY.max}
-            canLess={opacity > OVERLAY_OPACITY.min}
-            onMore={() =>
-              onOpacity(
-                Math.min(OVERLAY_OPACITY.max, Math.round((opacity + OPACITY_STEP) * 100) / 100),
-              )
-            }
-            onLess={() =>
-              onOpacity(
-                Math.max(OVERLAY_OPACITY.min, Math.round((opacity - OPACITY_STEP) * 100) / 100),
-              )
-            }
-            onReset={() => onOpacity(OVERLAY_OPACITY.default)}
-          />
+          <label className="flex min-h-10 items-center gap-3 px-3 text-input text-ui-text">
+            <span>Opacity</span>
+            <input
+              aria-label="Overlay opacity"
+              className="min-w-0 flex-1 accent-ui-primary"
+              type="range"
+              min={OVERLAY_OPACITY.min}
+              max={OVERLAY_OPACITY.max}
+              step={OPACITY_STEP}
+              value={opacity}
+              onChange={(event) => onOpacity(Number(event.currentTarget.value))}
+            />
+            <span className="w-10 text-right text-[12px] tabular-nums text-ui-muted">
+              {Math.round(opacity * 100)}%
+            </span>
+          </label>
         )}
+        <MenuList
+          label="Control style"
+          value={controlStyle}
+          options={[
+            { value: 'icons', label: 'Icon only' },
+            { value: 'labels', label: 'Labelled' },
+          ]}
+          onChange={(value) => onControlStyle?.(value)}
+        />
         <MenuStepper
           label="Answer text size"
           value={`${Math.round(fontScale * 100)}%`}
