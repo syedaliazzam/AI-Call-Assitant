@@ -91,6 +91,8 @@ function menu(state: CompactState): string {
       onCommand={() => undefined}
       protection={{ supported: true, on: true }}
       onDisplay={() => undefined}
+      opacity={0.9}
+      onOpacity={() => undefined}
       onCallWindow={() => undefined}
       onPreferences={() => undefined}
       onModel={() => undefined}
@@ -230,10 +232,11 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
     expect(menu(older)).not.toContain('data-menu-row="model"');
   });
 
-  it('keeps Zoom, Theme, Opacity and Answer text size in the Display sheet, not the menu', () => {
+  it('keeps Opacity in the root menu and Zoom, Theme and text size in Display', () => {
     const html = menu(STATE);
     expect(html).toContain('Display');
-    for (const moved of ['Zoom', 'Opacity', 'Answer text size', 'aria-label="Theme"']) {
+    expect(html).toContain('Opacity');
+    for (const moved of ['Zoom', 'Answer text size', 'aria-label="Theme"']) {
       expect(html).not.toContain(moved);
     }
     const sheet = renderToString(
@@ -241,18 +244,13 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
         theme="dark"
         zoom={1}
         fontScale={1}
-        opacity={0.9}
-        onOpacity={() => undefined}
         onBack={() => undefined}
       />,
     );
-    for (const row of ['Back', 'Zoom', 'aria-label="Theme"', 'Opacity', 'Answer text size']) {
+    for (const row of ['Back', 'Zoom', 'aria-label="Theme"', 'Answer text size']) {
       expect(sheet).toContain(row);
     }
-    // No opacity where the window cannot do it (a browser's picture-in-picture window).
-    expect(
-      renderToString(<DisplaySheet theme="dark" zoom={1} fontScale={1} onBack={() => undefined} />),
-    ).not.toContain('Opacity');
+    expect(sheet).not.toContain('Opacity');
   });
 });
 
