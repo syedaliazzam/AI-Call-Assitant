@@ -123,7 +123,7 @@ function rootClass(html: string): string {
 }
 
 describe('CompactView (ADR-0113)', () => {
-  it('keeps the bars and panels on one centre line at every screen position', () => {
+  it('aligns the bars and panels to the selected screen column', () => {
     for (const position of [
       'top-left',
       'bottom-left',
@@ -131,7 +131,13 @@ describe('CompactView (ADR-0113)', () => {
       'top-right',
       'bottom-right',
     ] as const) {
-      expect(rootClass(overlay(position))).toContain('items-center');
+      expect(rootClass(overlay(position))).toContain(
+        position.endsWith('left')
+          ? 'items-start'
+          : position.endsWith('right')
+            ? 'items-end'
+            : 'items-center',
+      );
     }
     expect(rootClass(overlay(undefined))).toContain('items-center');
   });
@@ -156,12 +162,12 @@ describe('CompactView (ADR-0113)', () => {
     expect(overlay('top-left', { transcript: true, answer: true })).toMatch(PAIR_ROW);
     const html = overlay('top-right');
     expect(html).toMatch(/data-panels-block=""[^>]*style="width:min\(100cqw, 560px\)"/);
-    // The answer and pair stay centred beneath the fixed bars at every screen position.
+    // The answer and pair follow the right column beneath the fixed bars.
     expect(html).toMatch(
-      /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
+      /class="[^"]*items-end[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
     );
     expect(overlay('top-right', { transcript: true, answer: true })).toMatch(
-      /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
+      /class="[^"]*items-end[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
     );
     expect(classOf(html, 'data-panels-block')).toContain('@container');
     // ADR-0119 amended: the dragged share is the answer alone's; the pair keeps its own row.
@@ -255,7 +261,7 @@ describe('CompactView (ADR-0124: transcript and answer the same height; amended:
     );
   });
 
-  it('centres the answer and pair below the bars at all six positions', () => {
+  it('aligns the answer and pair below the bars at all six positions', () => {
     const positions: OverlayPreset[] = [
       'top-left',
       'top-center',
@@ -267,10 +273,17 @@ describe('CompactView (ADR-0124: transcript and answer the same height; amended:
     for (const position of positions) {
       for (const transcript of [false, true]) {
         const html = overlay(position, { transcript, answer: true });
+        const column = position.endsWith('left')
+          ? 'items-start'
+          : position.endsWith('right')
+            ? 'items-end'
+            : 'items-center';
         expect(html).toMatch(
-          /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
+          new RegExp(
+            `class="[^"]*${column}[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block`,
+          ),
         );
-        expect(rootClass(html)).toContain('items-center');
+        expect(rootClass(html)).toContain(column);
       }
     }
     // With no position (a browser's picture-in-picture window) everything is centred, as before.

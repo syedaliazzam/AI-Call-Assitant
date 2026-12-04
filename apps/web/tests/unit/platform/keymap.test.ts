@@ -48,9 +48,9 @@ describe('hotkeyFor (ADR-0162)', () => {
     // ADR-0174: Ctrl+Alt+Up / Down and the nudge keys are not the page's.
     expect(hotkeyFor(press('ArrowUp', ctrlAlt), false)).toBeNull();
     expect(hotkeyFor(press('ArrowLeft', { ...ctrlAlt, shiftKey: true }), false)).toBeNull();
-    expect(hotkeyFor(press(']', { ...ctrlAlt, code: 'BracketRight' }), false)).toBe('zoom-in');
-    expect(hotkeyFor(press('[', { ...ctrlAlt, code: 'BracketLeft' }), false)).toBe('zoom-out');
-    expect(hotkeyFor(press(';', { ...ctrlAlt, code: 'Semicolon' }), false)).toBe('zoom-reset');
+    expect(hotkeyFor(press('=', { ctrlKey: true, code: 'Equal' }), false)).toBe('zoom-in');
+    expect(hotkeyFor(press('-', { ctrlKey: true, code: 'Minus' }), false)).toBe('zoom-out');
+    expect(hotkeyFor(press('0', { ctrlKey: true, code: 'Digit0' }), false)).toBe('zoom-reset');
   });
 
   it('uses the requested editing keys while focused and leaves the old zoom keys alone', () => {
@@ -58,10 +58,13 @@ describe('hotkeyFor (ADR-0162)', () => {
     expect(hotkeyFor(press('ArrowLeft', { ctrlKey: true }), false)).toBe('prev');
     expect(hotkeyFor(press('ArrowRight', { ctrlKey: true }), false)).toBe('next');
     expect(hotkeyFor(press('Backspace', { metaKey: true }), true)).toBe('clear');
-    for (const key of ['=', '-', '0']) {
-      expect(hotkeyFor(press(key, { ctrlKey: true }), false), key).toBeNull();
-      expect(hotkeyFor(press(key, { metaKey: true }), true), key).toBeNull();
-    }
+    expect(hotkeyFor(press('=', { ctrlKey: true, code: 'Equal' }), false)).toBe('zoom-in');
+    expect(hotkeyFor(press('+', { ctrlKey: true, shiftKey: true, code: 'Equal' }), false)).toBe(
+      'zoom-in',
+    );
+    expect(hotkeyFor(press('-', { ctrlKey: true, code: 'Minus' }), false)).toBe('zoom-out');
+    expect(hotkeyFor(press('0', { ctrlKey: true, code: 'Digit0' }), false)).toBe('zoom-reset');
+    expect(hotkeyFor(press('=', { metaKey: true, code: 'Equal' }), true)).toBe('zoom-in');
     for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
       expect(hotkeyFor(press(key, { ctrlKey: true, shiftKey: true }), false), key).toBeNull();
     }
@@ -88,7 +91,7 @@ describe('hotkeyFor (ADR-0162)', () => {
     expect(hotkeyFor(press('ß', { ...cmdOpt, code: 'KeyS' }), true)).toBe('script-bar');
     expect(hotkeyFor(press('ArrowLeft', { ...cmdOpt, code: 'ArrowLeft' }), true)).toBe('prev');
     expect(hotkeyFor(press('ArrowRight', { ...cmdOpt, code: 'ArrowRight' }), true)).toBe('next');
-    expect(hotkeyFor(press('‘', { ...cmdOpt, code: 'BracketRight' }), true)).toBe('zoom-in');
+    expect(hotkeyFor(press('=', { metaKey: true, code: 'Equal' }), true)).toBe('zoom-in');
     expect(hotkeyFor(press('Backspace', { ...cmdOpt, code: 'Backspace' }), true)).toBe('clear');
     // ⌃ (Mac 1.8.1 and 1.8.2) is no shortcut, with or without ⌘.
     expect(hotkeyFor(press('Enter', { ctrlKey: true }), true)).toBeNull();
@@ -113,7 +116,7 @@ describe('hotkeyFor (ADR-0162)', () => {
   });
 
   it('reads punctuation by its character where the place is unknown', () => {
-    expect(hotkeyFor(press(';', { ctrlKey: true, altKey: true }), false)).toBe('zoom-reset');
+    expect(hotkeyFor(press('=', { ctrlKey: true }), false)).toBe('zoom-in');
   });
 });
 

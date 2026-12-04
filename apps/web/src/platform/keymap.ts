@@ -118,6 +118,8 @@ const PAGE_KEYS = [
 
 /** The place (e.code) of each punctuation key the table uses, and the character Shift types on a US keyboard. */
 const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> = {
+  '=': { code: 'Equal', shifted: '+' },
+  '-': { code: 'Minus', shifted: '_' },
   ';': { code: 'Semicolon', shifted: ':' },
   '[': { code: 'BracketLeft', shifted: '{' },
   ']': { code: 'BracketRight', shifted: '}' },
@@ -134,6 +136,13 @@ const LEGACY_FOCUSED: Readonly<Partial<Record<FocusedHotkey, string>>> = {
   next: 'CommandOrControl+Alt+Right',
 };
 
+/** Ctrl+/Command zoom aliases retained alongside the desktop accelerator during migration. */
+const ZOOM_ALIASES: Readonly<Partial<Record<HotkeyAction, string>>> = {
+  'zoom-in': 'CommandOrControl+=',
+  'zoom-out': 'CommandOrControl+-',
+  'zoom-reset': 'CommandOrControl+0',
+};
+
 /**
  * Whether a key press is a combination of the table.
  *
@@ -146,11 +155,15 @@ function isCombination(press: KeyPress, accelerator: string): boolean {
   // Ctrl with the Windows key (⌘ with ⌃ on a Mac) is never a shortcut.
   if (!press.ctrlKey || press.metaKey) return false;
   const parts = accelerator.split('+');
-  if (press.altKey !== parts.includes('Alt') || press.shiftKey !== parts.includes('Shift')) {
-    return false;
-  }
   const key = parts.at(-1)!;
   const mark = PUNCTUATION[key];
+  const shiftedPunctuation = Boolean(mark && press.shiftKey && press.key === mark.shifted);
+  if (
+    press.altKey !== parts.includes('Alt') ||
+    (press.shiftKey !== parts.includes('Shift') && !shiftedPunctuation)
+  ) {
+    return false;
+  }
   // Punctuation by its place, so Shift and other layouts change nothing; by character where the place is unknown.
   if (mark) return press.code ? press.code === mark.code : [key, mark.shifted].includes(press.key);
   // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that letter in the
@@ -174,7 +187,9 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
     PAGE_KEYS.find(
       (one) =>
         isCombination(press, hotkeyAccelerator(one)) ||
-        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')),
+        (one in LEGACY_FOCUSED &&
+          isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')) ||
+        (one in ZOOM_ALIASES && isCombination(press, ZOOM_ALIASES[one] ?? '')),
     ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
   return action === 'chat' || action === 'screenshot-send' ? action : null;

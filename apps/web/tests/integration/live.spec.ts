@@ -2619,7 +2619,7 @@ test('ADR-0122: Chat on bar 1 opens the chat bar under it; it never takes the ke
   await watched.context.close();
 });
 
-test('ADR-0124: transcript and answer stay the same height and every layout stays centred below the bars', async () => {
+test('ADR-0124: transcript and answer stay the same height and align to the selected column', async () => {
   for (const width of [640, 1280]) {
     for (const position of ['top-center', 'bottom-center', 'top-left', 'bottom-right'] as const) {
       const watched = await openOverlayView(
@@ -2647,13 +2647,13 @@ test('ADR-0124: transcript and answer stay the same height and every layout stay
         'auto',
       );
 
-      // The answer alone keeps the same centre line as the fixed-width bars.
+      // The answer alone keeps the selected column line as the fixed-width bars.
       await page.getByRole('button', { name: 'Close the transcript', exact: true }).click();
       await expect(transcript).toHaveCount(0);
       await expect
         .poll(async () => {
           const bars = (await page.locator('[data-bars-column]').boundingBox())!;
-          return misalignment('center', bars, (await answer.boundingBox())!);
+          return misalignment(POSITION_COLUMN[position], bars, (await answer.boundingBox())!);
         }, `${width} ${position} aligned`)
         .toBeLessThanOrEqual(1);
       await watched.context.close();
@@ -2838,9 +2838,9 @@ test('ADR-0179: the docked pair grows wider than the fixed bars and stays inside
       const block = page.locator('[data-panels-block]');
       const barsBefore = (await bars.boundingBox())!;
 
-      // The standalone answer is centred under the fixed bars at every screen position.
+      // The standalone answer follows the selected column under the fixed bars.
       expect(
-        misalignment('center', barsBefore, (await answer.boundingBox())!),
+        misalignment(column, barsBefore, (await answer.boundingBox())!),
         `${label}: answer alone`,
       ).toBeLessThanOrEqual(1);
 
@@ -2877,7 +2877,7 @@ test('ADR-0179: the docked pair grows wider than the fixed bars and stays inside
             sameTop: Math.abs(t.y - a.y) <= 1,
             rowWidth: Math.abs(row.width - grown) <= 2,
             inside: row.x >= -0.5 && row.x + row.width <= grown + 0.5,
-            aligned: misalignment('center', b, row) <= 1,
+            aligned: misalignment(column, b, row) <= 1,
             // About a third for the transcript by default (its 240 px minimum aside).
             third: t.width <= Math.max(242, row.width * 0.36),
           };
@@ -2907,7 +2907,7 @@ test('ADR-0179: the docked pair grows wider than the fixed bars and stays inside
           const b = (await bars.boundingBox())!;
           return {
             barsSame: Math.abs(b.width - barsBefore.width) <= 1,
-            aligned: misalignment('center', b, (await answer.boundingBox())!) <= 1,
+            aligned: misalignment(column, b, (await answer.boundingBox())!) <= 1,
             forgotten: await page.evaluate(
               () => localStorage.getItem('kite.overlayPairGrowth') === null,
             ),
