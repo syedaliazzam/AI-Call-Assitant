@@ -181,7 +181,13 @@ import {
 import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
 import { clampDockedSplit, PanelSplit } from './overlay/PanelSplit';
-import { gripSide, PAIR_ROW_MIN, panelsShare, panelsWidthStyle } from './overlay/panelWidth';
+import {
+  gripSide,
+  overlayColumn,
+  PAIR_ROW_MIN,
+  panelsShare,
+  panelsWidthStyle,
+} from './overlay/panelWidth';
 import { ownResizeObserver, pieceClass, type LevelStore } from './overlay/parts';
 import { PanelResizeGrips } from './overlay/ResizeGrips';
 import { ScriptBar } from './overlay/ScriptBar';
@@ -669,8 +675,8 @@ export function CompactView(props: CompactViewProps) {
   };
   // ADR-0056: the bottom row mirrors the overlay, so it grows upward from the bars.
   const up = props.position ? overlayRow(props.position) === 'bottom' : false;
-  // The bars and every panel layout share one centre line, independent of content and open state.
-  const column = 'center' as const;
+  // Native growth follows the screen position, while the visible bars and panels stay centred in that window.
+  const column = overlayColumn(props.position);
   // ADR-0166: Compass, when it is in the call: its width and collapse (per device), and whether the screen has room
   // for Compass, the transcript and the answer side by side.
   const compass = props.compass ?? NO_COMPASS;
@@ -873,20 +879,13 @@ export function CompactView(props: CompactViewProps) {
   // grows for their row (about 1.4 × bar 1) on the side its position allows, and narrows back when they close; the
   // bars are held at their width meanwhile, so they never move. Only where the shell takes resize steps.
   usePairWindow({
-    shown: panels.answer || panels.transcript,
+    shown: panels.answer && panels.transcript,
     full: mode === 'full',
     column,
     onResize: props.onResize,
     root,
     bar1: barsBlock,
-    rowMin: Math.max(
-      OVERLAY_BARS_WIDTH,
-      panels.answer && panels.transcript
-        ? Math.max(pairWindowSize?.width ?? 1000, pairRowMin ?? 0)
-        : panels.answer
-          ? (answerWindowSize?.width ?? 560)
-          : (transcriptWindowSize?.width ?? 400),
-    ),
+    rowMin: Math.max(pairWindowSize?.width ?? 1000, pairRowMin ?? 0),
   });
 
   /**
