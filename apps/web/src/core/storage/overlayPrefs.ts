@@ -77,6 +77,13 @@ export const OVERLAY_WINDOW_SIZE_KEYS = {
   /** Transcript window size key. */
   transcript: 'kite.overlayTranscriptWindowSize',
 } as const;
+/** Reset the invalid sizes written by the first independent-panel implementation once per device. */
+const PANEL_SIZE_MIGRATION_KEY = 'kite.overlayPanelSizesV2';
+const PAIR_HEIGHT_KEY = 'kite.overlayPairHeightV2';
+const PANEL_SIZE_DEFAULTS = {
+  answer: { width: 560, height: 340 },
+  transcript: { width: 360, height: 340 },
+} as const;
 
 /** One independently resized overlay window. */
 export interface OverlayWindowSize {
@@ -84,6 +91,24 @@ export interface OverlayWindowSize {
   width: number;
   /** CSS pixel height. */
   height: number;
+}
+
+/**
+ * The docked pair has its own remembered height.
+ * @returns A valid saved height, or the default.
+ */
+export function getOverlayPairHeight(): number {
+  const value = Number(read(PAIR_HEIGHT_KEY));
+  return Number.isFinite(value) && value >= 200 && value <= 900 ? value : 340;
+}
+
+/**
+ * Save the docked pair's height after a drag.
+ * @param height The height in CSS pixels.
+ */
+export function setOverlayPairHeight(height: number): void {
+  if (Number.isFinite(height))
+    write(PAIR_HEIGHT_KEY, String(Math.round(Math.max(200, Math.min(900, height)))));
 }
 
 /**
@@ -95,18 +120,27 @@ export interface OverlayWindowSize {
 export function getOverlayWindowSize(
   window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
 ): OverlayWindowSize | null {
+  if (read(PANEL_SIZE_MIGRATION_KEY) !== 'done') {
+    remove(OVERLAY_WINDOW_SIZE_KEYS.answer);
+    remove(OVERLAY_WINDOW_SIZE_KEYS.transcript);
+    remove(OVERLAY_PAIR_GROWTH_KEY);
+    write(PANEL_SIZE_MIGRATION_KEY, 'done');
+  }
   const raw = read(OVERLAY_WINDOW_SIZE_KEYS[window]);
-  if (raw === null) return null;
+  if (raw === null) return { ...PANEL_SIZE_DEFAULTS[window] };
   try {
     const value = JSON.parse(raw) as Partial<OverlayWindowSize>;
+    const minimum = window === 'answer' ? 360 : 240;
     return Number.isFinite(value.width) &&
       Number.isFinite(value.height) &&
-      (value.width ?? 0) > 0 &&
-      (value.height ?? 0) > 0
+      (value.width ?? 0) >= minimum &&
+      (value.width ?? 0) <= 1200 &&
+      (value.height ?? 0) >= 200 &&
+      (value.height ?? 0) <= 900
       ? { width: Number(value.width), height: Number(value.height) }
-      : null;
+      : { ...PANEL_SIZE_DEFAULTS[window] };
   } catch {
-    return null;
+    return { ...PANEL_SIZE_DEFAULTS[window] };
   }
 }
 

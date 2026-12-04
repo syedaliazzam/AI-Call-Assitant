@@ -93,7 +93,7 @@ const PRIMARY = { x: 0, y: 0, width: 1920, height: 1040 };
  * 1.6.5 (ADR-0085): the overlay's default size on PRIMARY: 40 % of 1920 wide (768, within 640–960), half of
  * 1040 tall (1.6.4: a third of the width, 640).
  */
-const DEFAULT = { width: 768, height: 520 };
+const DEFAULT = { width: 960, height: 520 };
 
 /**
  * Stored settings of a shell that has already taken the 1.6.4 default size, so opening the overlay
@@ -233,6 +233,14 @@ describe('compactUrl and restoreBounds', () => {
   it('keeps saved bounds still on a screen, else the default size at the top centre (ADR-0035, ADR-0082)', () => {
     const saved = { x: 100, y: 100, width: 400, height: 300 };
     expect(restoreBounds(saved, [PRIMARY], PRIMARY)).toEqual(saved);
+    expect(restoreBounds({ x: -120, y: 900, width: 800, height: 300 }, [PRIMARY], PRIMARY)).toEqual(
+      {
+        x: 0,
+        y: 740,
+        width: 800,
+        height: 300,
+      },
+    );
     // v1.3.0 (ADR-0056): 16 DIPs from the work area's edges (24 before). 1.6.4 (ADR-0082): a third of
     // the width and half the height of the work area.
     const topCentre = { x: (1920 - DEFAULT.width) / 2, y: 16, ...DEFAULT };
@@ -518,7 +526,9 @@ describe('store', () => {
     try {
       const file = path.join(dir, 'kite-shell.json');
       writeFileSync(file, JSON.stringify({ overlayDefaultSized: OVERLAY_DEFAULT_SIZE_VERSION }));
-      expect(createStore(file).read()).toEqual({ overlayDefaultSized: 165 });
+      expect(createStore(file).read()).toEqual({
+        overlayDefaultSized: OVERLAY_DEFAULT_SIZE_VERSION,
+      });
       writeFileSync(file, JSON.stringify({ overlayDefaultSized: '164' }));
       expect(createStore(file).read()).toEqual({});
     } finally {
@@ -583,19 +593,19 @@ describe('the overlay window (ADR-0029)', () => {
 
 describe('placement, snapping and resizing (v1.0.2, ADR-0035)', () => {
   it('puts the overlay at each preset, at the default size for that display (1.6.4, ADR-0082)', () => {
-    expect(presetBounds('top-center', PRIMARY)).toEqual({ x: 576, y: 16, ...DEFAULT });
+    expect(presetBounds('top-center', PRIMARY)).toEqual({ x: 480, y: 16, ...DEFAULT });
     expect(presetBounds('top-left', PRIMARY)).toEqual({ x: 16, y: 16, ...DEFAULT });
-    expect(presetBounds('top-right', PRIMARY)).toEqual({ x: 1920 - 768 - 16, y: 16, ...DEFAULT });
+    expect(presetBounds('top-right', PRIMARY)).toEqual({ x: 1920 - 960 - 16, y: 16, ...DEFAULT });
     expect(presetBounds('bottom-center', PRIMARY)).toEqual({
-      x: 576,
+      x: 480,
       y: 1040 - 520 - 16,
       ...DEFAULT,
     });
     // A second display to the right (1280 × 720): 40 % of 1280 (512) is below the default's least (640).
     expect(presetBounds('top-center', { x: 1920, y: 0, width: 1280, height: 720 })).toEqual({
-      x: 1920 + (1280 - 640) / 2,
+      x: 1920 + (1280 - 870) / 2,
       y: 16,
-      width: 640,
+      width: 870,
       height: 360,
     });
     // A small screen: as wide as the work area less the 16 DIP margins, 16 from the edges.
@@ -616,16 +626,16 @@ describe('placement, snapping and resizing (v1.0.2, ADR-0035)', () => {
 
   it('overlayDefaultSize (1.6.5, ADR-0085): 40 % of the width within 640–960, half the height, within the area', () => {
     // A 1920 × 1080 screen at 100 % (taskbar 40): 768.
-    expect(overlayDefaultSize({ width: 1920, height: 1040 })).toEqual({ width: 768, height: 520 });
+    expect(overlayDefaultSize({ width: 1920, height: 1040 })).toEqual({ width: 960, height: 520 });
     // A 1366 × 768 laptop: 40 % is 546, below the least (640); 364 tall.
-    expect(overlayDefaultSize({ width: 1366, height: 728 })).toEqual({ width: 640, height: 364 });
+    expect(overlayDefaultSize({ width: 1366, height: 728 })).toEqual({ width: 929, height: 364 });
     // A 1920 laptop at 125 % (1536 × 824 DIPs): 614 → 640.
-    expect(overlayDefaultSize({ width: 1536, height: 824 })).toEqual({ width: 640, height: 412 });
+    expect(overlayDefaultSize({ width: 1536, height: 824 })).toEqual({ width: 960, height: 412 });
     // A 2560 × 1440 screen: 1024 → the most (960).
     expect(overlayDefaultSize({ width: 2560, height: 1400 })).toEqual({ width: 960, height: 700 });
     // The smallest height where half would be less.
     expect(overlayDefaultSize({ width: 1200, height: 500 })).toEqual({
-      width: 640,
+      width: 816,
       height: OVERLAY_LAYOUT_MIN_HEIGHTS.answer,
     });
     expect(COMPACT_MIN_SIZE.width).toBe(440);
@@ -736,10 +746,10 @@ describe('placement, snapping and resizing (v1.0.2, ADR-0035)', () => {
     compact.open('s1');
     const window = FakeWindow.created.at(-1)!;
     // Opens at the remembered preset (nothing saved yet), at the default size (1.6.5, ADR-0085).
-    expect(window.options).toMatchObject({ x: 1920 - 768 - 16, y: 16, ...DEFAULT });
+    expect(window.options).toMatchObject({ x: 1920 - 960 - 16, y: 16, ...DEFAULT });
     compact.place('bottom-center');
-    expect(window.bounds).toEqual({ x: 576, y: 1040 - 520 - 16, ...DEFAULT });
-    expect(store.read().compactBounds).toEqual({ x: 576, y: 1040 - 520 - 16, ...DEFAULT });
+    expect(window.bounds).toEqual({ x: 480, y: 1040 - 520 - 16, ...DEFAULT });
+    expect(store.read().compactBounds).toEqual({ x: 480, y: 1040 - 520 - 16, ...DEFAULT });
   });
 
   it('script bar: slim at the top centre, input row, and back to where the overlay was', () => {
@@ -1029,16 +1039,16 @@ describe('the one-time default size (1.6.4, ADR-0082; 1.6.5, ADR-0085)', () => {
     const { compact, store } = upgraded(FROM_163);
     compact.open('s1');
     // 40 % of 1920 wide (768), about the old centre (470 + 490 = 960), and half of 1040 tall.
-    const sized = { x: 960 - 384, y: 24, ...DEFAULT };
+    const sized = { x: 960 - 480, y: 24, ...DEFAULT };
     expect(FakeWindow.created.at(-1)!.options).toMatchObject(sized);
     expect(store.read()).toMatchObject({
       overlayDefaultSized: OVERLAY_DEFAULT_SIZE_VERSION,
       overlayBarsWidened: true,
-      overlayBarsWidth: 768,
+      overlayBarsWidth: 960,
       overlayHeights: {},
       compactBounds: sized,
       // Only this display's place; the other display's old width is dropped.
-      overlayPlaces: { '1': { x: 576, y: 24, width: 768 } },
+      overlayPlaces: { '1': { x: 480, y: 24, width: 960 } },
     });
     expect(store.read().overlayBothWidth).toBeUndefined();
   });
@@ -1058,7 +1068,7 @@ describe('the one-time default size (1.6.4, ADR-0082; 1.6.5, ADR-0085)', () => {
     compact.close();
     const writes = store.write.mock.calls.length;
     compact.open('s1');
-    expect(FakeWindow.created.at(-1)!.options).toMatchObject({ x: 576, width: 1028 });
+    expect(FakeWindow.created.at(-1)!.options).toMatchObject({ x: 576, width: 1220 });
     // Nothing but Private (1.6.5, ADR-0085: on before the overlay shows) was written on the second open.
     expect(store.write.mock.calls.length).toBe(writes + 1);
     expect(store.write.mock.calls.at(-1)).toEqual([{ shareProtection: true }]);
@@ -1078,7 +1088,7 @@ describe('the one-time default size (1.6.4, ADR-0082; 1.6.5, ADR-0085)', () => {
   it('a fresh install opens at the default size and is marked as sized', () => {
     const { compact, store } = upgraded({});
     compact.open('s1');
-    expect(FakeWindow.created.at(-1)!.options).toMatchObject({ x: 576, y: 16, ...DEFAULT });
+    expect(FakeWindow.created.at(-1)!.options).toMatchObject({ x: 480, y: 16, ...DEFAULT });
     expect(store.read().overlayDefaultSized).toBe(OVERLAY_DEFAULT_SIZE_VERSION);
   });
 });

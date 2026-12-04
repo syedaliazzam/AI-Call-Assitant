@@ -2,12 +2,11 @@
 'use client';
 
 import { hotkeyLabel } from '@kite/shared';
-import { MessageSquareText } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import type { CompactChip, CompactState } from '@/core/live/liveChannel';
 import { ExpandIcon } from '@/ui/icons';
 import { shownAccelerator, useHeldHotkeys } from '@/ui/shownKeys';
-import { ICON_BUTTON, tipShortcut } from './parts';
+import { ICON_BUTTON, LevelBars, tipShortcut, type LevelStore } from './parts';
 
 /** Inputs for the compact status row. */
 export interface StatusBarProps {
@@ -27,6 +26,8 @@ export interface StatusBarProps {
   leftSide?: boolean;
   /** Whether Mac shortcut names should be shown. */
   mac: boolean;
+  /** Live audio levels for the waveform. */
+  levels?: LevelStore;
 }
 
 /** Maximum live phrases kept in the row. */
@@ -110,6 +111,17 @@ export function StatusBar(props: StatusBarProps) {
       aria-label="Status bar"
       className="relative flex h-11 shrink-0 items-center gap-1 px-1.5 [-webkit-app-region:drag]"
     >
+      <button
+        type="button"
+        className={`${ICON_BUTTON} bg-ui-pill ${transcriptOpen ? 'ring-2 ring-ui-indicator' : ''}`}
+        aria-label={`${transcriptOpen ? 'Close' : 'Open'} ${leftWords}`}
+        aria-pressed={transcriptOpen}
+        aria-keyshortcuts={hotkeyLabel(transcriptKey, mac)}
+        data-tip={`${transcriptOpen ? 'Close' : 'Open'} ${leftWords} (${tipShortcut(transcriptKey, mac)})`}
+        onClick={() => props.onTranscript(!transcriptOpen)}
+      >
+        <LevelBars on={state?.audio.them ?? false} levels={props.levels} />
+      </button>
       <span className="mx-1 flex min-w-0 flex-1 items-center rounded-control bg-ui-overlay-button px-2 py-0.5 [-webkit-app-region:no-drag]">
         <span
           className={`mr-2 shrink-0 text-[12px] font-semibold ${latestSpeaker === 'you' ? 'text-ui-you' : 'text-ui-muted'}`}
@@ -120,18 +132,7 @@ export function StatusBar(props: StatusBarProps) {
       </span>
       <button
         type="button"
-        className={ICON_BUTTON}
-        aria-label={`${transcriptOpen ? 'Close' : 'Open'} ${leftWords}`}
-        aria-pressed={transcriptOpen}
-        aria-keyshortcuts={hotkeyLabel(transcriptKey, mac)}
-        data-tip={`${transcriptOpen ? 'Close' : 'Open'} ${leftWords} (${tipShortcut(transcriptKey, mac)})`}
-        onClick={() => props.onTranscript(!transcriptOpen)}
-      >
-        <MessageSquareText aria-hidden="true" size={15} />
-      </button>
-      <button
-        type="button"
-        className={ICON_BUTTON}
+        className={`${ICON_BUTTON} ${props.answerOpen ? 'ring-2 ring-ui-indicator' : ''}`}
         aria-label={props.answerOpen ? 'Close the answer window' : 'Open the answer window'}
         aria-pressed={props.answerOpen}
         aria-keyshortcuts={hotkeyLabel(answerKey, mac)}

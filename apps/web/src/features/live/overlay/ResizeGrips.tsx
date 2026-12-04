@@ -51,6 +51,8 @@ function useGripDrag(onResize: (step: OverlayResizeStep) => void) {
   };
   return (edge: OverlayEdge) => ({
     onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       start.current = { x: event.screenX, y: event.screenY, edge };
       step(event, 'start');
@@ -105,9 +107,13 @@ export function PanelResizeGrips({ onResize }: { onResize: (step: OverlayResizeS
           key={edge}
           aria-hidden="true"
           data-panel-grip={edge}
-          className={`absolute z-30 [-webkit-app-region:no-drag] ${className}`}
+          className={`absolute z-30 touch-none [-webkit-app-region:no-drag] ${edge === 'se' ? 'bottom-0 right-0 flex size-6 cursor-nwse-resize items-center justify-center rounded-control bg-ui-pill text-ui-text' : edge === 'sw' ? 'bottom-0 left-0 flex size-6 cursor-nesw-resize items-center justify-center rounded-control bg-ui-pill text-ui-text' : className}`}
           {...handlers(edge)}
-        />
+        >
+          {(edge === 'se' || edge === 'sw') && (
+            <MoveDiagonal2 size={14} className={edge === 'sw' ? '-scale-x-100' : ''} />
+          )}
+        </span>
       ))}
     </>
   );
