@@ -1121,15 +1121,15 @@ test('S15: the panels sit side by side when wide, stack when narrow; bubbles and
   await expect(next.locator('kbd')).toHaveCount(0);
   // ADR-0085: no title (a native tooltip is a separate window Private does not cover); the same words
   // are the buttons' description.
-  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Alt+Left)');
-  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Alt+Right)');
+  await expect(previous).toHaveAttribute('aria-description', 'Previous answer (Ctrl+Left)');
+  await expect(next).toHaveAttribute('aria-description', 'Next answer (Ctrl+Right)');
   await expect(previous).not.toHaveAttribute('title');
   await expect(answer.getByRole('button', { name: /^Auto answer / })).toHaveCount(0);
   await expect(answer.getByRole('switch', { name: 'Auto answer' })).toHaveCount(0);
   // ADR-0082: Clear clears the answers (Ctrl+Backspace); it sends 'clear' to the live page.
   const clear = answer.getByRole('button', { name: 'Clear answers' });
   await expect(clear.locator('kbd')).toContainText('⌫');
-  await expect(clear).toHaveAttribute('aria-description', 'Clear answers (Ctrl+Alt+Backspace)');
+  await expect(clear).toHaveAttribute('aria-description', 'Clear answers (Ctrl+Backspace)');
   // The card: the question with a 2 px accent bar, then the bold line. ADR-0115: a muted "Question:" label
   // starts the question (it had none from the call UI's rebuild until ADR-0115), lighter than the question.
   const question = answer.getByLabel('Question', { exact: true });
@@ -1152,7 +1152,7 @@ test('S15: the panels sit side by side when wide, stack when narrow; bubbles and
   expect(up.x).toBeLessThan(down.x);
   expect(down.x).toBeLessThan(when.x);
   // The grip at the bottom right.
-  const grip = page.locator('[data-grip="corner"]');
+  const grip = page.locator('[data-answer-panel] [data-panel-grip="se"]');
   await expect(grip).toBeVisible();
   const gripBox = (await grip.boundingBox())!;
   expect(gripBox.x + gripBox.width).toBeGreaterThan(right.x + right.width - 16);
