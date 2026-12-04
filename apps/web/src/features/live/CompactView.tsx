@@ -124,10 +124,14 @@ import {
 } from '@/core/storage/appearancePrefs';
 import {
   getOverlayPanelsWidth,
+  getOverlayPairHeight,
+  getOverlaySplit,
   getOverlayWindowSize,
   OVERLAY_OPACITY,
   OVERLAY_PANELS_WIDTH,
   setOverlayWindowSize,
+  setOverlayPairHeight,
+  setOverlaySplit,
   type OverlayPanels,
   type OverlayControlStyle,
   type OverlayWindowSize,
@@ -179,6 +183,7 @@ import {
 } from './overlay/ModelChoice';
 import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
+import { clampDockedSplit, PanelSplit } from './overlay/PanelSplit';
 import {
   columnAlignClass,
   gripSide,
@@ -399,6 +404,10 @@ export function popupExtentOf(element: HTMLElement, up: boolean, height: number)
  * Called from: CompactView
  */
 function naturalExtentOf(panel: HTMLElement, up: boolean, height: number): number {
+  if (panel.hasAttribute('data-fixed-panel')) {
+    const before = up ? height - topOf(panel) - panel.offsetHeight : topOf(panel);
+    return before + panel.offsetHeight;
+  }
   const hidden = [...panel.querySelectorAll<HTMLElement>('[data-scroll]')].reduce(
     (sum, scroller) => sum + Math.max(0, scroller.scrollHeight - scroller.clientHeight),
     0,
@@ -531,6 +540,20 @@ export function CompactView(props: CompactViewProps) {
   const [transcriptWindowSize, setTranscriptWindowSize] = useState<OverlayWindowSize | null>(() =>
     getOverlayWindowSize('transcript'),
   );
+  const [pairSplit, setPairSplit] = useState(getOverlaySplit);
+  const [barsWidth, setBarsWidth] = useState(640);
+  const dockedSplit = clampDockedSplit(pairSplit, barsWidth);
+  useLayoutEffect(() => {
+    const element = barsColumn.current;
+    if (!element) return;
+    const update = () => setBarsWidth(element.clientWidth);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const [pairHeight, setPairHeight] = useState(getOverlayPairHeight);
   const panelResizeStart = useRef<Partial<Record<'answer' | 'transcript', OverlayWindowSize>>>({});
   // ADR-0113: the grip's drag while it runs: where it started, the width then, and its limits.
   const popupElement = useRef<HTMLDivElement>(null);
@@ -559,16 +582,56 @@ export function CompactView(props: CompactViewProps) {
         width: element.getBoundingClientRect().width,
         height: element.getBoundingClientRect().height,
       };
+      if (props.onResize) {
+        if (panels.answer && panels.transcript) {
+          if (step.edge.includes('s') || step.edge.includes('n'))
+            props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
+        } else props.onResize(step);
+      }
       return;
     }
     const start = panelResizeStart.current[which];
     if (!start) return;
     const horizontal = step.edge.includes('e') ? step.dx : step.edge.includes('w') ? -step.dx : 0;
     const vertical = step.edge.includes('s') ? step.dy : step.edge.includes('n') ? -step.dy : 0;
+    const page = root.current;
+    const widthLimit = Math.max(360, page?.clientWidth ?? 900);
+    const heightLimit = Math.max(
+      200,
+      (page?.ownerDocument.defaultView?.screen?.availHeight ?? 768) - 140,
+    );
     const size = {
-      width: Math.max(which === 'answer' ? 340 : 240, Math.min(900, start.width + horizontal)),
-      height: Math.max(160, Math.min(900, start.height + vertical)),
+      width: Math.max(
+        which === 'answer' ? 360 : 240,
+        Math.min(widthLimit, start.width + horizontal),
+      ),
+      height: Math.max(200, Math.min(heightLimit, start.height + vertical)),
     };
+    if (panels.answer && panels.transcript) {
+      const total = panelsArea.current?.clientWidth ?? widthLimit;
+      if (vertical && props.onResize)
+        props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
+      if (horizontal)
+        setPairSplit(
+          clampDockedSplit(
+            (which === 'transcript' ? size.width : total - size.width) / total,
+            total,
+          ),
+        );
+      if (vertical) setPairHeight(size.height);
+      if (step.phase === 'end') {
+        setOverlaySplit(
+          clampDockedSplit(
+            (which === 'transcript' ? size.width : total - size.width) / total,
+            total,
+          ),
+        );
+        setOverlayPairHeight(size.height);
+        delete panelResizeStart.current[which];
+      }
+      return;
+    }
+    props.onResize?.(step);
     if (which === 'answer') setAnswerWindowSize(size);
     else setTranscriptWindowSize(size);
     if (step.phase === 'end') {
@@ -768,10 +831,6 @@ export function CompactView(props: CompactViewProps) {
       : collapsed
         ? 'collapsed'
         : 'full';
-  const independentRowMin = Math.max(
-    pairRowMin ?? 0,
-    (transcriptWindowSize?.width ?? 300) + (answerWindowSize?.width ?? 420) + 6,
-  );
   const onModeRef = useRef(props.onMode);
   const onLayout = useRef(props.onLayout);
   useEffect(() => {
@@ -786,13 +845,13 @@ export function CompactView(props: CompactViewProps) {
   // grows for their row (about 1.4 × bar 1) on the side its position allows, and narrows back when they close; the
   // bars are held at their width meanwhile, so they never move. Only where the shell takes resize steps.
   usePairWindow({
-    shown: sideOpen && panels.answer && mode === 'full' && !state?.ended,
+    shown: false,
     full: mode === 'full',
     column,
     onResize: props.onResize,
     root,
     bar1: barsBlock,
-    ...(!sideOpen || !panels.answer ? {} : { rowMin: independentRowMin }),
+    ...(pairRowMin === undefined ? {} : { rowMin: pairRowMin }),
   });
 
   /**
@@ -924,6 +983,10 @@ export function CompactView(props: CompactViewProps) {
   }, [
     state,
     panels,
+    answerWindowSize,
+    transcriptWindowSize,
+    pairHeight,
+    pairSplit,
     zoom,
     zoomPass,
     up,
@@ -1151,17 +1214,16 @@ export function CompactView(props: CompactViewProps) {
   }
 
   const both = sideOpen && panels.answer;
-  const independentPairWidth =
-    (transcriptWindowSize?.width ?? 300) + (answerWindowSize?.width ?? 420) + 6;
   // ADR-0166: the transcript beside the answer keeps its divider (the split) also with Compass.
   // ADR-0105: the answer panel's default height, while an answer shows (none for the empty panel). ADR-0124:
   // and with the transcript open beside it, so the pair (the transcript is as tall as the answer) is never
   // shorter than a typical answer, even before the first one.
   // ADR-0171: beside Compass at least the card's own height, so its question, Say this and heads-up all show.
-  const answerMin =
-    state?.answer || both
-      ? Math.max(answerPanelMinHeight(fontScale), compassOpen ? COMPASS_ALONE_HEIGHT : 0)
-      : null;
+  // The docked panels own their explicit height (including the 200 px resize minimum). The older
+  // answer content minimum of 380 px would override the pair's 340 px height and break alignment.
+  const answerMin = compassOpen
+    ? Math.max(answerPanelMinHeight(fontScale), COMPASS_ALONE_HEIGHT)
+    : null;
 
   // ADR-0118: bar 2, the transcript bar: always the live words, with the level, Clear and expand buttons.
   const statusBar = (
@@ -1175,6 +1237,7 @@ export function CompactView(props: CompactViewProps) {
       onAnswer={(open) => onPanels({ ...panels, answer: open })}
       leftSide={compassIn}
       mac={mac}
+      levels={levels}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it
@@ -1219,7 +1282,7 @@ export function CompactView(props: CompactViewProps) {
         ref={barsColumn}
         {...{ [GAP_ATTRIBUTE]: '' }}
         data-bars-column=""
-        className={`flex min-h-0 w-fit max-w-full flex-1 ${up ? 'flex-col-reverse' : 'flex-col'} gap-1.5`}
+        className={`flex min-h-0 w-full max-w-full flex-1 ${up ? 'flex-col-reverse' : 'flex-col'} gap-1.5`}
       >
         {/* Bar 1's lists float from its own edges, so they stay under their buttons in a wide window. */}
         <div ref={barsBlock} {...{ [GAP_ATTRIBUTE]: '' }} className="relative shrink-0">
@@ -1486,12 +1549,12 @@ export function CompactView(props: CompactViewProps) {
                     // ADR-0115: the user's width, else 62 % for the answer alone (panelsShare()); never under the
                     // button strip. The transcript alone fills the bars' width.
                     width: both
-                      ? `min(100cqw, ${independentPairWidth}px)`
+                      ? '100%'
                       : panels.answer
                         ? // ADR-0166: beside the collapsed strip the answer keeps its own width.
                           stripOpen
                           ? `calc(${panelsWidthStyle(Math.max(panelsShare(panelsWidth, false), stripShare))} + ${COMPASS_STRIP_WIDTH + 6}px)`
-                          : panelsWidthStyle(Math.max(panelsShare(panelsWidth, false), stripShare))
+                          : '100%'
                         : compassOpen && !panels.transcript
                           ? `${compassWidth}px`
                           : stripOpen && !panels.transcript
@@ -1503,7 +1566,7 @@ export function CompactView(props: CompactViewProps) {
                     ref={panelsArea}
                     {...{ [GAP_ATTRIBUTE]: '' }}
                     data-panels-area=""
-                    className={`flex min-h-0 flex-1 gap-1.5 ${panelsLayout(both, up)}`}
+                    className={`flex min-h-0 flex-1 ${both ? 'gap-0' : 'gap-1.5'} ${panelsLayout(both, up)}`}
                     {...(compassIn ? { 'data-compass': '' } : {})}
                   >
                     {stripOpen && (
@@ -1551,22 +1614,17 @@ export function CompactView(props: CompactViewProps) {
                         ref={transcriptPanel}
                         data-panel=""
                         data-transcript-panel=""
-                        style={
-                          transcriptWindowSize
-                            ? {
-                                width: transcriptWindowSize.width,
-                                height: transcriptWindowSize.height,
-                              }
-                            : both
-                              ? { width: 300 }
-                              : undefined
-                        }
+                        data-fixed-panel=""
+                        style={{
+                          width: both ? `${dockedSplit * 100}%` : '100%',
+                          height: both ? pairHeight : (transcriptWindowSize?.height ?? 340),
+                        }}
                         // ADR-0085: side by side its width is the split (at least 240); alone it fills the width. A
                         // container of its own, so its header's key-caps follow the panel's width, not the window's.
                         // ADR-0124 (like ParakeetAI): side by side it is exactly as tall as the answer panel
                         // (--k-pair-height, kept equal to the answer's height below) and scrolls inside itself, with
                         // "Scroll to bottom" when scrolled up; its own length never makes the window taller.
-                        className={`${piece} @container relative flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both ? '@min-[600px]/overlay:w-[300px] @min-[600px]/overlay:min-w-[240px] @min-[600px]/overlay:grow-0 @min-[600px]/overlay:shrink-0' : ''}`}
+                        className={`${piece} @container relative flex min-h-0 shrink-0 flex-col overflow-hidden`}
                       >
                         {tabsOnTranscript && (
                           <LeftTabs
@@ -1586,11 +1644,21 @@ export function CompactView(props: CompactViewProps) {
                         <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
                       </div>
                     )}
+                    {panels.transcript && panels.answer && (
+                      <PanelSplit
+                        ratio={dockedSplit}
+                        area={panelsArea}
+                        onMove={setPairSplit}
+                        onCommit={setOverlaySplit}
+                        up={up}
+                      />
+                    )}
                     {panels.answer && (
                       <div
                         ref={answerPanel}
                         data-panel=""
                         data-answer-panel=""
+                        data-fixed-panel=""
                         // ADR-0105: with an answer shown, at least the default height (a typical answer, no
                         // scrolling), but never taller than the window allows (100 %): longer answers grow it.
                         {...(answerMin === null ? {} : { 'data-min-height': answerMin })}
@@ -1602,18 +1670,12 @@ export function CompactView(props: CompactViewProps) {
                             : {
                                 minHeight: `min(${answerMin}px, calc(100% - var(--k-stack-reserve, 0px)))`,
                               }),
-                          ...(answerWindowSize
-                            ? {
-                                width: answerWindowSize.width,
-                                height: answerWindowSize.height,
-                              }
-                            : both
-                              ? { width: 420 }
-                              : {}),
+                          width: both ? `${(1 - dockedSplit) * 100}%` : '100%',
+                          height: both ? pairHeight : (answerWindowSize?.height ?? 340),
                         }}
                         // ADR-0085: side by side it takes the rest, at least 340. ADR-0113: otherwise never narrower
                         // than its button strip (min-w-max: the text below the strip is size-contained).
-                        className={`${piece} relative flex max-h-full min-h-0 min-w-max flex-1 flex-col overflow-hidden ${both ? `[--k-stack-reserve:7.5rem] ${compassIn ? '@min-[600px]/overlay:min-w-[420px]' : '@min-[600px]/overlay:min-w-[340px]'} @min-[600px]/overlay:grow-0 @min-[600px]/overlay:[--k-stack-reserve:0px]` : ''}`}
+                        className={`${piece} relative flex min-h-0 shrink-0 flex-col overflow-hidden`}
                       >
                         {tabsOnTranscript && (
                           // ADR-0166: the question stays in view while the transcript has the left side.

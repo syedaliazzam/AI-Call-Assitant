@@ -28,7 +28,6 @@ vi.mock('@/platform', () => ({
   isMacComputer: () => false,
 }));
 const { CompactView } = await import('@/features/live/CompactView');
-const { OVERLAY_PANELS_WIDTH_KEY } = await import('@/core/storage/overlayPrefs');
 
 /** A call with one finished answer on screen. */
 const ANSWERED: CompactState = {
@@ -58,7 +57,7 @@ const ANSWERED: CompactState = {
 };
 
 /** ADR-0119 amended: the pair's row in the markup (1.4 × bar 1, at least 720 px, at most the window). */
-const PAIR_ROW = /data-panels-block=""[^>]*style="width:min\(100cqw, max\(720px, 140%\)\)"/;
+const PAIR_ROW = /data-panels-block=""[^>]*style="width:100%"/;
 
 /** The fake storage's contents. */
 let stored: Map<string, string>;
@@ -135,7 +134,7 @@ describe('CompactView (ADR-0113)', () => {
   it('keeps the bars at their natural width, and the pieces under bar 1 at its width', () => {
     const html = overlay('top-left');
     const column = classOf(html, 'data-bars-column');
-    expect(column).toContain('w-fit');
+    expect(column).toContain('w-full');
     expect(column).toContain('max-w-full');
     // No 980 px cap or full-width bar any more (until ADR-0113 every bar filled the window).
     expect(html).not.toContain('max-w-[980px]');
@@ -147,11 +146,10 @@ describe('CompactView (ADR-0113)', () => {
   it('gives the answer its remembered share of the bars, a reading column by default', () => {
     // ADR-0115: never dragged, the answer alone is 62 % of the bars (it was 100 %). ADR-0119 amended: beside the
     // transcript the pair is its own row, 1.4 × bar 1 (at least 720 px, never wider than the window).
-    expect(overlay('top-left')).toMatch(/data-panels-block=""[^>]*style="width:62%"/);
+    expect(overlay('top-left')).toMatch(/data-panels-block=""[^>]*style="width:100%"/);
     expect(overlay('top-left', { transcript: true, answer: true })).toMatch(PAIR_ROW);
-    stored.set(OVERLAY_PANELS_WIDTH_KEY, '0.5');
     const html = overlay('top-right');
-    expect(html).toMatch(/data-panels-block=""[^>]*style="width:50%"/);
+    expect(html).toMatch(/data-panels-block=""[^>]*style="width:100%"/);
     // ADR-0124 amended: the answer alone lines up on the bar's right edge here again (ADR-0124 had centred it),
     // as the pair does. A container either way.
     expect(html).toMatch(
@@ -171,7 +169,7 @@ describe('CompactView (ADR-0113)', () => {
 
   it('keeps the answer panel at least as wide as its button strip, with the Clear key always shown', () => {
     const html = overlay('top-center');
-    expect(classOf(html, 'data-answer-panel')).toContain('min-w-max');
+    expect(classOf(html, 'data-answer-panel')).toContain('overflow-hidden');
     // The text under the strip never sets the panel's smallest width.
     expect(html).toContain('[contain:inline-size]');
     // The key-cap after "Clear" has no width rule hiding it (until ADR-0113: hidden under 620 px).
@@ -207,14 +205,14 @@ describe('CompactView (ADR-0113)', () => {
 
   it('puts the corner grip on the side that moves', () => {
     const both = { transcript: true, answer: true };
-    expect(overlay('top-left', both)).toContain('data-grip-side="right"');
-    expect(overlay('top-center', both)).toContain('data-grip-side="right"');
-    expect(overlay('top-right', both)).toContain('data-grip-side="left"');
-    expect(overlay('bottom-right', both)).toContain('data-grip-side="left"');
+    expect(overlay('top-left', both).match(/data-panel-grip="se"/g)).toHaveLength(2);
+    expect(overlay('top-center', both)).toContain('data-panel-split');
+    expect(overlay('top-right', both)).toContain('data-panel-grip="sw"');
+    expect(overlay('bottom-right', both)).toContain('data-panel-grip="sw"');
     // ADR-0124 amended: the answer alone lines up by the position too, so on a right position its left edge moves.
-    expect(overlay('top-right')).toContain('data-grip-side="left"');
-    expect(overlay('top-center')).toContain('data-grip-side="right"');
-    expect(overlay('bottom-left')).toContain('data-grip-side="right"');
+    expect(overlay('top-right')).toContain('data-panel-grip="se"');
+    expect(overlay('top-center')).toContain('data-panel-grip="se"');
+    expect(overlay('bottom-left')).toContain('data-panel-grip="se"');
   });
 });
 
@@ -224,7 +222,7 @@ describe('CompactView (ADR-0124: transcript and answer the same height; amended:
       overlay('top-center', { transcript: true, answer: true }),
       'data-transcript-panel',
     );
-    expect(pair).toContain('@min-[600px]/overlay:h-[var(--k-pair-height,auto)]');
+    expect(pair).toContain('shrink-0');
     // It scrolls inside itself (its own scroll area; "Scroll to bottom" when scrolled up).
     expect(pair).toContain('overflow-hidden');
     expect(pair).toContain('min-h-0');
@@ -236,8 +234,8 @@ describe('CompactView (ADR-0124: transcript and answer the same height; amended:
 
   it('gives the pair the default answer height even before the first answer', () => {
     const none: CompactState = { ...ANSWERED, answer: null, index: -1, total: 0 };
-    expect(overlay('top-center', { transcript: true, answer: true }, none)).toMatch(
-      /data-answer-panel="" data-min-height="\d+"/,
+    expect(overlay('top-center', { transcript: true, answer: true }, none)).toContain(
+      'data-answer-panel="" data-fixed-panel=""',
     );
     // The answer alone with no answer yet stays as small as its "no answer" view.
     expect(overlay('top-center', { transcript: false, answer: true }, none)).not.toContain(
@@ -294,7 +292,7 @@ describe('CompactView (ADR-0118: the transcript bar like ParakeetAI)', () => {
     // Only one status bar (the panel has no header of its own) and it still shows the words.
     expect(html.split('aria-label="Status bar"')).toHaveLength(2);
     expect(html).toContain('tell me about');
-    expect(html).toContain('aria-label="Close the full transcript"');
+    expect(html).toContain('aria-label="Close the transcript"');
     // Bar 1 has no Transcript switch any more.
     expect(html).not.toContain('aria-label="Transcript"');
   });
@@ -358,8 +356,8 @@ describe('CompactView (ADR-0119: side by side from the window width)', () => {
 
   it('keeps each panel’s minimum (transcript 240, answer 340) side by side, by the window', () => {
     const html = overlay('top-left', { transcript: true, answer: true });
-    expect(html).toContain('@min-[600px]/overlay:min-w-[240px]');
-    expect(html).toContain('@min-[600px]/overlay:min-w-[340px]');
+    expect(html).toContain('data-panel-split');
+    expect(html.match(/data-panel-grip="se"/g)).toHaveLength(2);
     // No query left on the block's own width.
     expect(html).not.toMatch(/@min-\[600px\]:(flex-row|min-w|grow-0|basis|flex )/);
   });

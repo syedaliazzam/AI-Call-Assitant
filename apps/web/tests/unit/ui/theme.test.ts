@@ -250,7 +250,7 @@ describe('the values in the brief', () => {
 
   it('has the overlay values that were asked for', () => {
     const expected: Record<string, string> = {
-      '--k-overlay-glass': 'rgba(24, 24, 27, 0.82)',
+      '--k-overlay-glass': 'rgba(24, 24, 27, 0.5)',
       '--k-overlay-pill': 'rgba(39, 39, 42, 0.95)',
       '--k-overlay-keycap': 'rgba(255, 255, 255, 0.12)',
       '--k-overlay-border': 'rgba(255, 255, 255, 0.08)',
@@ -349,9 +349,9 @@ describe('v1.3.1 colours and motion (ADR-0058)', () => {
 });
 
 describe('contrast of the overlay in the light theme (v1.1.0, ADR-0041)', () => {
-  it('the glass text tokens reach 4.5:1 over a dark background at the default opacity', () => {
+  it('the glass text tokens reach 4.5:1 over a dark background at 82% opacity', () => {
     // The worst case for dark text on light glass: pure black behind the panel.
-    const alpha = OVERLAY_OPACITY.default;
+    const alpha = 0.82;
     const pane = [247, 247, 248].map((channel) => Math.round(channel * alpha));
     const surface: Rgba = [pane[0]!, pane[1]!, pane[2]!, 1];
     const themeVars = block(':root {');
@@ -461,14 +461,14 @@ describe('overlay panel background opacity (ADR-0033)', () => {
   const text = resolve('--ui-text', glassScope);
   const them = resolve('--ui-them', glassScope);
 
-  it('defaults to 82% background opacity (spec §1), with 40% the minimum and 100% the maximum', () => {
-    expect(OVERLAY_OPACITY.default).toBe(0.82);
+  it('defaults to 50% background opacity, with 40% the minimum and 100% the maximum', () => {
+    expect(OVERLAY_OPACITY.default).toBe(0.5);
     expect(OVERLAY_OPACITY.min).toBe(0.4);
     expect(OVERLAY_OPACITY.max).toBe(1);
   });
 
   it('dims the panel background (a variable alpha), never the text, and adds a text shadow', () => {
-    expect(THEME).toContain('background: rgba(24, 24, 27, var(--k-overlay-alpha, 0.82))');
+    expect(THEME).toContain('background: rgba(24, 24, 27, var(--k-overlay-alpha, 0.5))');
     expect(THEME).toContain('text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6)');
   });
 

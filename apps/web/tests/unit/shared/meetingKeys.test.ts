@@ -102,10 +102,8 @@ describe('the hotkey migration (ADR-0162, ADR-0174)', () => {
     expect(migrateHotkey('overlay-row-bottom', 'Command+Alt+PageDown', true)).toBe(
       'Command+Shift+Down',
     );
-    expect(migrateHotkey('prev', 'CommandOrControl+Alt+,', false)).toBe(
-      'CommandOrControl+Alt+Left',
-    );
-    expect(migrateHotkey('next', 'Command+Alt+.', true)).toBe('Command+Alt+Right');
+    expect(migrateHotkey('prev', 'CommandOrControl+Alt+,', false)).toBe('CommandOrControl+Left');
+    expect(migrateHotkey('next', 'Command+Alt+.', true)).toBe('Command+Right');
   });
 
   it('keeps a key the user chose, also one that is another shortcut’s earlier default', () => {
@@ -122,22 +120,18 @@ describe('the hotkey migration (ADR-0162, ADR-0174)', () => {
 
   it('lists only the two changes for the notice, against ADR-0162’s keys', () => {
     expect(movedHotkeys(false).map((row) => [row.id, row.from, row.to])).toEqual([
-      ['prev-next', 'CommandOrControl+Alt+, / .', 'CommandOrControl+Alt+Left / Right'],
-      [
-        'move',
-        'CommandOrControl+Alt+Home / End / PageUp / PageDown',
-        'CommandOrControl+Shift+Arrows',
-      ],
+      ['prev-next', 'CommandOrControl+Alt+Left / Right', 'CommandOrControl+Left / Right'],
+      ['clear', 'CommandOrControl+Alt+Backspace', 'CommandOrControl+Backspace'],
     ]);
     expect(movedHotkeys(true).map((row) => [row.id, row.from, row.to])).toEqual([
-      ['prev-next', 'Command+Alt+, / .', 'Command+Alt+Left / Right'],
-      ['move', 'Command+Alt+Home / End / PageUp / PageDown', 'Command+Shift+Arrows'],
+      ['prev-next', 'Command+Alt+Left / Right', 'Command+Left / Right'],
+      ['clear', 'Command+Alt+Backspace', 'Command+Backspace'],
     ]);
   });
 
   it('leaves out a row whose keys the user chose', () => {
     const chosen = { prev: 'CommandOrControl+Alt+J', next: 'CommandOrControl+Alt+L' };
-    expect(movedHotkeys(false, chosen).map((row) => row.id)).toEqual(['move']);
+    expect(movedHotkeys(false, chosen).map((row) => row.id)).toEqual(['clear']);
   });
 
   it('writes a group by its shared modifiers, and in full when they differ', () => {

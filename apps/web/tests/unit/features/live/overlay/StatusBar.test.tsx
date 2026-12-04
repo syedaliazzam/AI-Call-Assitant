@@ -78,7 +78,7 @@ function warning(state: CompactState): string {
 }
 
 describe('StatusBar (ADR-0118: the transcript bar)', () => {
-  it('is one row with the level button, the live words, Clear and the expand button; no collapse', () => {
+  it('puts the waveform transcript toggle before the live words and answer toggle', () => {
     const html = bar(QUIET);
     // ADR-0085: no answer-language control in the compact view.
     expect(html).not.toContain('Answer language');
@@ -90,6 +90,14 @@ describe('StatusBar (ADR-0118: the transcript bar)', () => {
     expect(html).not.toContain('aria-label="Clear transcript"');
     expect(html).toContain('aria-label="Open the transcript"');
     expect(html).toContain('aria-label="Open the answer window"');
+    expect(html.indexOf('aria-label="Open the transcript"')).toBeLessThan(
+      html.indexOf('>Them</span>'),
+    );
+    expect(html.indexOf('>Them</span>')).toBeLessThan(
+      html.indexOf('aria-label="Open the answer window"'),
+    );
+    expect(html).toContain('data-tip="Open the transcript (');
+    expect(html).not.toContain('lucide-message-square-text');
     expect(html).not.toContain('Close transcript and answer windows');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('Hide the status bar');

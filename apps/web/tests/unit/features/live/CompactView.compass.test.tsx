@@ -255,10 +255,12 @@ describe('the left side', () => {
     draw();
     show(PANEL);
     press('Transcript');
-    expect(panels).toEqual({ transcript: true, answer: true });
+    expect(panels).toEqual({ transcript: true, answer: false });
     draw();
     expect(host.querySelector('[data-transcript-panel]')).not.toBeNull();
     expect(host.querySelector('[data-compass-panel]')).toBeNull();
+    press('Open the answer window');
+    draw();
     const answer = host.querySelector('[data-answer-panel]')!;
     expect(answer.textContent).toContain('When would you like to start?');
     press('Compass');
@@ -298,9 +300,9 @@ describe('the left side', () => {
   it('the green transcript button does the same, and says so', () => {
     draw();
     show(PANEL);
-    press('Hide Compass and the transcript');
+    press('Close Compass and the transcript');
     expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
-    press('Show Compass and the transcript');
+    press('Open Compass and the transcript');
     expect(host.querySelector('[data-compass-panel]')).not.toBeNull();
   });
 

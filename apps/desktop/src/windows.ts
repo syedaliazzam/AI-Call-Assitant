@@ -104,7 +104,7 @@ export const COMPACT_DEFAULT_SIZE = { width: 980, height: 480 };
  * the width. 1.6.5 (ADR-0085): 40 %, within OVERLAY_DEFAULT_WIDTH, so the transcript and the answer fit
  * side by side (the page puts them side by side from 600 CSS px).
  */
-export const OVERLAY_DEFAULT_SHARE = { width: 0.4, height: 1 / 2 };
+export const OVERLAY_DEFAULT_SHARE = { width: 0.68, height: 1 / 2 };
 
 /**
  * 1.6.5 (ADR-0085): the default width's limits, in DIPs: at least 640 (two readable panels side by side on
@@ -116,7 +116,7 @@ export const OVERLAY_DEFAULT_WIDTH = { min: 640, max: 960 };
  * The version of the default size; a store with a lower one takes it once. 1.6.4: 164 (a third of the
  * width); 1.6.5: 165 (ADR-0085: 40 %, 640–960).
  */
-export const OVERLAY_DEFAULT_SIZE_VERSION = 165;
+export const OVERLAY_DEFAULT_SIZE_VERSION = 180;
 
 /** v1.2.0 (spec S15): the window's width with both panels open, side by side, in DIPs. */
 export const OVERLAY_BOTH_WIDTH = 1080;
@@ -487,7 +487,24 @@ export function restoreBounds(
         Math.min(saved.y + saved.height, area.y + area.height) - Math.max(saved.y, area.y);
       return width >= 80 && height >= 40;
     });
-    if (visible) return saved;
+    if (visible) {
+      const area =
+        workAreas.find(
+          (candidate) =>
+            saved.x < candidate.x + candidate.width &&
+            saved.x + saved.width > candidate.x &&
+            saved.y < candidate.y + candidate.height &&
+            saved.y + saved.height > candidate.y,
+        ) ?? primary;
+      const width = Math.min(saved.width, area.width);
+      const height = Math.min(saved.height, area.height);
+      return {
+        x: Math.max(area.x, Math.min(saved.x, area.x + area.width - width)),
+        y: Math.max(area.y, Math.min(saved.y, area.y + area.height - height)),
+        width,
+        height,
+      };
+    }
   }
   return presetBounds(preset, primary);
 }
@@ -1353,7 +1370,17 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
                   ? { ...bounds, y: bounds.y + bounds.height - full.height, height: full.height }
                   : { ...bounds, height: full.height }
                 : full;
-      apply(target, { width: minWidthAt(scale, area), height: COMPACT_MIN_SIZE.height });
+      const fittedWidth = Math.min(target.width, area.width);
+      const fittedHeight = Math.min(target.height, area.height);
+      apply(
+        {
+          x: Math.max(area.x, Math.min(target.x, area.x + area.width - fittedWidth)),
+          y: Math.max(area.y, Math.min(target.y, area.y + area.height - fittedHeight)),
+          width: fittedWidth,
+          height: fittedHeight,
+        },
+        { width: minWidthAt(scale, area), height: COMPACT_MIN_SIZE.height },
+      );
       applyLayout();
       refreshWindowState();
       return;
@@ -1504,6 +1531,19 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       // v1.1.0: the place last used on this display, if any (its height follows the panels).
       const place = settings.overlayPlaces?.[String(deps.screen.getDisplayMatching(bounds)?.id)];
       if (place) Object.assign(bounds, place);
+      const openingArea =
+        deps.screen.getDisplayMatching(bounds)?.workArea ??
+        deps.screen.getPrimaryDisplay().workArea;
+      bounds.width = Math.min(bounds.width, openingArea.width);
+      bounds.height = Math.min(bounds.height, openingArea.height);
+      bounds.x = Math.max(
+        openingArea.x,
+        Math.min(bounds.x, openingArea.x + openingArea.width - bounds.width),
+      );
+      bounds.y = Math.max(
+        openingArea.y,
+        Math.min(bounds.y, openingArea.y + openingArea.height - bounds.height),
+      );
       // 1.6.5 (ADR-0085): once, the overlay takes the new default size on the display it opens on (40 % of
       // the width within 640–960, OVERLAY_DEFAULT_SIZE_VERSION 165); 1.6.4 (ADR-0082) did the same with a
       // third of the width, about its centre, and the panels' heights and the both-panels width chosen before are
@@ -1610,6 +1650,18 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       window.on('hide', refreshWindowState);
       window.on('restore', refreshWindowState);
       const displayChanged = () => {
+        if (current && !current.isDestroyed()) {
+          const bounds = current.getBounds();
+          const area = areaFor(bounds);
+          const width = Math.min(bounds.width, area.width);
+          const height = Math.min(bounds.height, area.height);
+          current.setBounds({
+            x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)),
+            y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)),
+            width,
+            height,
+          });
+        }
         applyLayout();
         refreshWindowState();
       };
