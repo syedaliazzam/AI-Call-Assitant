@@ -81,9 +81,9 @@ describe('Kite shortcuts', () => {
       next: 'CommandOrControl+Right',
       clear: 'CommandOrControl+Backspace',
       'clear-transcript': 'CommandOrControl+Shift+Backspace',
-      'zoom-in': 'CommandOrControl+=',
-      'zoom-out': 'CommandOrControl+-',
-      'zoom-reset': 'CommandOrControl+0',
+      'zoom-in': 'CommandOrControl+Alt+]',
+      'zoom-out': 'CommandOrControl+Alt+[',
+      'zoom-reset': 'CommandOrControl+Alt+;',
       record: 'CommandOrControl+Alt+R',
       'click-through': 'CommandOrControl+Alt+X',
       'overlay-toggle': 'CommandOrControl+Alt+Y',
@@ -201,7 +201,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     expect(mac.map((row) => row.id)).toEqual(HOTKEY_ROWS.map((row) => row.id));
     const row = (action: string) => mac.find((one) => one.actions.includes(action as never))!;
     expect(row('prev').keysOverride).toBe('Command+Left / Right');
-    expect(row('zoom-in').keysOverride).toBe('Command+= / - / 0');
+    expect(row('zoom-in').keysOverride).toBe('Command+Alt+] / [ / ;');
     expect(row('overlay-row-top').keysOverride).toBe('Command+Shift+Arrows');
     expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Arrows');
     expect(row('answer').accelerator).toBe('Command+Enter');
@@ -216,7 +216,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const windows = (action: string) =>
       HOTKEY_ROWS.find((one) => one.actions.includes(action as never))!;
     expect(windows('prev').keysOverride).toBe('CommandOrControl+Left / Right');
-    expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+= / - / 0');
+    expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+Alt+] / [ / ;');
     expect(windows('overlay-row-top').keysOverride).toBe('CommandOrControl+Shift+Arrows');
   });
 
@@ -270,10 +270,10 @@ describe('Settings rows by purpose (ADR-0139)', () => {
 
   it('splits a group of keys into combinations sharing the first one’s modifiers', () => {
     expect(keyCombos('Command+Left / Right')).toEqual(['Command+Left', 'Command+Right']);
-    expect(keyCombos('CommandOrControl+= / - / 0')).toEqual([
-      'CommandOrControl+=',
-      'CommandOrControl+-',
-      'CommandOrControl+0',
+    expect(keyCombos('CommandOrControl+Alt+] / [ / ;')).toEqual([
+      'CommandOrControl+Alt+]',
+      'CommandOrControl+Alt+[',
+      'CommandOrControl+Alt+;',
     ]);
     expect(keyCombos('CommandOrControl+Alt+, / .')).toEqual([
       'CommandOrControl+Alt+,',
@@ -312,9 +312,9 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     clear: ['CommandOrControl+Backspace', 'Command+Backspace'],
     prev: ['CommandOrControl+Left', 'Command+Left'],
     next: ['CommandOrControl+Right', 'Command+Right'],
-    'zoom-in': ['CommandOrControl+=', 'Command+='],
-    'zoom-out': ['CommandOrControl+-', 'Command+-'],
-    'zoom-reset': ['CommandOrControl+0', 'Command+0'],
+    'zoom-in': ['CommandOrControl+Alt+]', 'Command+Alt+]'],
+    'zoom-out': ['CommandOrControl+Alt+[', 'Command+Alt+['],
+    'zoom-reset': ['CommandOrControl+Alt+;', 'Command+Alt+;'],
     'overlay-toggle': ['CommandOrControl+Alt+Y', 'Command+Alt+Y'],
     'script-bar': ['CommandOrControl+Alt+S', 'Command+Alt+S'],
     'click-through': ['CommandOrControl+Alt+X', 'Command+Alt+X'],
@@ -344,7 +344,7 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     const changed = GLOBAL_HOTKEYS.filter(
       (action) => DEFAULT_GLOBAL_HOTKEYS[action] !== HOTKEYS_BEFORE_0161[action],
     );
-    expect([...changed].sort()).toEqual([]);
+    expect([...changed].sort()).toEqual(['zoom-in', 'zoom-out', 'zoom-reset'].sort());
     expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_BEFORE_0161['ask-kite']);
   });
 
@@ -361,9 +361,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
         'overlay-spot-right',
         'overlay-row-top',
         'overlay-row-bottom',
-        'zoom-in',
-        'zoom-out',
-        'zoom-reset',
       ].sort(),
     );
     expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_0162['ask-kite']);
@@ -383,9 +380,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
         'overlay-up',
         'overlay-down',
         'ask-kite',
-        'zoom-in',
-        'zoom-out',
-        'zoom-reset',
       ],
       mac: [
         'prev',
@@ -397,9 +391,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
         'script-bar',
         'record',
         'ask-kite',
-        'zoom-in',
-        'zoom-out',
-        'zoom-reset',
       ],
     };
     for (const mac of [false, true]) {
@@ -454,7 +445,7 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     }
   });
 
-  it.skip('marks the changed rows with what they last were, and no other (ADR-0162, ADR-0174)', () => {
+  it('marks the changed rows with what they last were, and no other (ADR-0162, ADR-0174)', () => {
     const was = (mac: boolean) =>
       Object.fromEntries(
         hotkeyRows(mac).flatMap((row) =>
@@ -464,7 +455,7 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     expect(was(false)).toEqual({
       'prev-next': 'Ctrl+Alt+← / →',
       clear: 'Ctrl+Alt+⌫',
-      zoom: 'Ctrl+Alt+] / [ / ;',
+      zoom: 'Ctrl+= / - / 0',
     });
     expect(was(true)).toEqual({
       'prev-next': '⌘ ⌥ ← / →',
