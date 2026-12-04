@@ -1649,7 +1649,11 @@ export function CompactView(props: CompactViewProps) {
                         data-transcript-panel=""
                         data-fixed-panel=""
                         style={{
-                          width: both ? `${dockedSplit * 100}%` : '100%',
+                          // Keep the 1 px visual separation inside the row at narrow no-shell widths: the
+                          // percentage shares otherwise sum to 100% and the gap would overflow the window.
+                          width: both
+                            ? `calc(${dockedSplit * 100}% - ${dockedSplit * 2}px)`
+                            : '100%',
                           height: both
                             ? (pairWindowSize?.height ?? PANEL_HEIGHT.default)
                             : (transcriptWindowSize?.height ?? PANEL_HEIGHT.default),
@@ -1705,7 +1709,9 @@ export function CompactView(props: CompactViewProps) {
                             : {
                                 minHeight: `min(${answerMin}px, calc(100% - var(--k-stack-reserve, 0px)))`,
                               }),
-                          width: both ? `${(1 - dockedSplit) * 100}%` : '100%',
+                          width: both
+                            ? `calc(${(1 - dockedSplit) * 100}% - ${(1 - dockedSplit) * 2}px)`
+                            : '100%',
                           height: both
                             ? (pairWindowSize?.height ?? PANEL_HEIGHT.default)
                             : (answerWindowSize?.height ?? PANEL_HEIGHT.default),
