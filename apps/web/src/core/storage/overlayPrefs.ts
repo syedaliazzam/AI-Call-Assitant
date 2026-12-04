@@ -70,22 +70,24 @@ export const OVERLAY_SPLIT = { min: 0.2, max: 0.7, default: 0.34 } as const;
 /** ADR-0113: the key for the panels' own width, as a share of the bars' width. */
 export const OVERLAY_PANELS_WIDTH_KEY = 'kite.overlayPanelsWidth';
 
-/** Independent remembered sizes for the two movable overlay windows. */
+/** Remembered sizes for each visible panel layout. */
 export const OVERLAY_WINDOW_SIZE_KEYS = {
+  /** Docked transcript-and-answer block size key. */
+  both: 'kite.overlayBothWindowSizeV3',
   /** Answer window size key. */
-  answer: 'kite.overlayAnswerWindowSize',
+  answer: 'kite.overlayAnswerWindowSizeV3',
   /** Transcript window size key. */
-  transcript: 'kite.overlayTranscriptWindowSize',
+  transcript: 'kite.overlayTranscriptWindowSizeV3',
 } as const;
-/** Reset the invalid sizes written by the first independent-panel implementation once per device. */
-const PANEL_SIZE_MIGRATION_KEY = 'kite.overlayPanelSizesV2';
-const PAIR_HEIGHT_KEY = 'kite.overlayPairHeightV2';
+/** Reset sizes from the old full-width layout once per device. */
+const PANEL_SIZE_MIGRATION_KEY = 'kite.overlayPanelSizesV3';
 const PANEL_SIZE_DEFAULTS = {
-  answer: { width: 560, height: 340 },
-  transcript: { width: 360, height: 340 },
+  both: { width: 1000, height: 330 },
+  answer: { width: 560, height: 330 },
+  transcript: { width: 400, height: 330 },
 } as const;
 
-/** One independently resized overlay window. */
+/** One remembered overlay panel layout. */
 export interface OverlayWindowSize {
   /** CSS pixel width. */
   width: number;
@@ -94,27 +96,7 @@ export interface OverlayWindowSize {
 }
 
 /**
- * The docked pair has its own remembered height.
- * @returns A valid saved height, or the default.
- * Called from: CompactView.tsx
- */
-export function getOverlayPairHeight(): number {
-  const value = Number(read(PAIR_HEIGHT_KEY));
-  return Number.isFinite(value) && value >= 200 && value <= 900 ? value : 340;
-}
-
-/**
- * Save the docked pair's height after a drag.
- * @param height The height in CSS pixels.
- * Called from: CompactView.tsx
- */
-export function setOverlayPairHeight(height: number): void {
-  if (Number.isFinite(height))
-    write(PAIR_HEIGHT_KEY, String(Math.round(Math.max(200, Math.min(900, height)))));
-}
-
-/**
- * Reads one remembered overlay-window size.
+ * Reads one remembered overlay layout size.
  *
  * @param window Window to read.
  * @returns Its size, or null when unset or invalid.
@@ -124,6 +106,10 @@ export function getOverlayWindowSize(
   window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
 ): OverlayWindowSize | null {
   if (read(PANEL_SIZE_MIGRATION_KEY) !== 'done') {
+    remove('kite.overlayAnswerWindowSize');
+    remove('kite.overlayTranscriptWindowSize');
+    remove('kite.overlayPairHeightV2');
+    remove(OVERLAY_WINDOW_SIZE_KEYS.both);
     remove(OVERLAY_WINDOW_SIZE_KEYS.answer);
     remove(OVERLAY_WINDOW_SIZE_KEYS.transcript);
     remove(OVERLAY_PAIR_GROWTH_KEY);
@@ -133,7 +119,7 @@ export function getOverlayWindowSize(
   if (raw === null) return { ...PANEL_SIZE_DEFAULTS[window] };
   try {
     const value = JSON.parse(raw) as Partial<OverlayWindowSize>;
-    const minimum = window === 'answer' ? 360 : 240;
+    const minimum = window === 'both' ? 600 : window === 'answer' ? 360 : 240;
     return Number.isFinite(value.width) &&
       Number.isFinite(value.height) &&
       (value.width ?? 0) >= minimum &&
@@ -148,7 +134,7 @@ export function getOverlayWindowSize(
 }
 
 /**
- * Remembers one overlay-window size.
+ * Remembers one overlay layout size.
  *
  * @param window Window to store.
  * @param size   Size in CSS pixels.

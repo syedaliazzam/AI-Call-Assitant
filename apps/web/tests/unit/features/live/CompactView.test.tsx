@@ -27,7 +27,8 @@ vi.mock('@/platform', () => ({
   // ADR-0120 §4: the recording warning asks whether this is a Mac (useIsMac); here it is not.
   isMacComputer: () => false,
 }));
-const { CompactView } = await import('@/features/live/CompactView');
+const { clampPanelHeight, CompactView, OVERLAY_BARS_WIDTH } =
+  await import('@/features/live/CompactView');
 
 /** A call with one finished answer on screen. */
 const ANSWERED: CompactState = {
@@ -57,7 +58,7 @@ const ANSWERED: CompactState = {
 };
 
 /** ADR-0119 amended: the pair's row in the markup (1.4 × bar 1, at least 720 px, at most the window). */
-const PAIR_ROW = /data-panels-block=""[^>]*style="width:100%"/;
+const PAIR_ROW = /data-panels-block=""[^>]*style="width:min\(100cqw, 1000px\)"/;
 
 /** The fake storage's contents. */
 let stored: Map<string, string>;
@@ -122,49 +123,60 @@ function rootClass(html: string): string {
 }
 
 describe('CompactView (ADR-0113)', () => {
-  it('lines the bars up by the position column, centred with no position', () => {
-    expect(rootClass(overlay('top-left'))).toContain('items-start');
-    expect(rootClass(overlay('bottom-left'))).toContain('items-start');
-    expect(rootClass(overlay('top-center'))).toContain('items-center');
-    expect(rootClass(overlay('top-right'))).toContain('items-end');
-    expect(rootClass(overlay('bottom-right'))).toContain('items-end');
+  it('keeps the bars and panels on one centre line at every screen position', () => {
+    for (const position of [
+      'top-left',
+      'bottom-left',
+      'top-center',
+      'top-right',
+      'bottom-right',
+    ] as const) {
+      expect(rootClass(overlay(position))).toContain('items-center');
+    }
     expect(rootClass(overlay(undefined))).toContain('items-center');
   });
 
-  it('keeps the bars at their natural width, and the pieces under bar 1 at its width', () => {
+  it('keeps every bar at the same fixed 700 px width, and the pieces under bar 1 at its width', () => {
     const html = overlay('top-left');
     const column = classOf(html, 'data-bars-column');
     expect(column).toContain('w-full');
-    expect(column).toContain('max-w-full');
-    // No 980 px cap or full-width bar any more (until ADR-0113 every bar filled the window).
-    expect(html).not.toContain('max-w-[980px]');
+    expect(column).toContain('max-w-[700px]');
+    expect(OVERLAY_BARS_WIDTH).toBe(700);
     expect(html).toContain('w-0 min-w-full');
     // Mirrored on the bottom row, as the page was.
     expect(classOf(overlay('bottom-left'), 'data-bars-column')).toContain('flex-col-reverse');
   });
 
-  it('gives the answer its remembered share of the bars, a reading column by default', () => {
+  it('gives each layout its independent default width', () => {
     // ADR-0115: never dragged, the answer alone is 62 % of the bars (it was 100 %). ADR-0119 amended: beside the
     // transcript the pair is its own row, 1.4 × bar 1 (at least 720 px, never wider than the window).
-    expect(overlay('top-left')).toMatch(/data-panels-block=""[^>]*style="width:100%"/);
+    expect(overlay('top-left')).toMatch(
+      /data-panels-block=""[^>]*style="width:min\(100cqw, 560px\)"/,
+    );
     expect(overlay('top-left', { transcript: true, answer: true })).toMatch(PAIR_ROW);
     const html = overlay('top-right');
-    expect(html).toMatch(/data-panels-block=""[^>]*style="width:100%"/);
-    // ADR-0124 amended: the answer alone lines up on the bar's right edge here again (ADR-0124 had centred it),
-    // as the pair does. A container either way.
+    expect(html).toMatch(/data-panels-block=""[^>]*style="width:min\(100cqw, 560px\)"/);
+    // The answer and pair stay centred beneath the fixed bars at every screen position.
     expect(html).toMatch(
-      /class="[^"]*items-end[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
+      /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
     );
     expect(overlay('top-right', { transcript: true, answer: true })).toMatch(
-      /class="[^"]*items-end[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
+      /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
     );
     expect(classOf(html, 'data-panels-block')).toContain('@container');
     // ADR-0119 amended: the dragged share is the answer alone's; the pair keeps its own row.
     expect(overlay('top-right', { transcript: true, answer: true })).toMatch(PAIR_ROW);
     // The transcript alone still fills the bars' width.
     expect(overlay('top-right', { transcript: true, answer: false })).toMatch(
-      /data-panels-block=""[^>]*style="width:100%"/,
+      /data-panels-block=""[^>]*style="width:min\(100cqw, 400px\)"/,
     );
+  });
+
+  it('uses a 330 px default height and reduces it on short displays', () => {
+    expect(clampPanelHeight(330, 900)).toBe(330);
+    expect(clampPanelHeight(330, 420)).toBe(270);
+    expect(clampPanelHeight(900, 1000)).toBe(700);
+    expect(clampPanelHeight(100, 900)).toBe(200);
   });
 
   it('keeps the answer panel at least as wide as its button strip, with the Clear key always shown', () => {
@@ -243,25 +255,22 @@ describe('CompactView (ADR-0124: transcript and answer the same height; amended:
     );
   });
 
-  it('lines the answer and the pair up by the position on all six positions, transcript open and closed', () => {
-    const expected = {
-      'top-left': 'items-start',
-      'top-center': 'items-center',
-      'top-right': 'items-end',
-      'bottom-left': 'items-start',
-      'bottom-center': 'items-center',
-      'bottom-right': 'items-end',
-    } as const;
-    for (const [position, align] of Object.entries(expected) as [OverlayPreset, string][]) {
+  it('centres the answer and pair below the bars at all six positions', () => {
+    const positions: OverlayPreset[] = [
+      'top-left',
+      'top-center',
+      'top-right',
+      'bottom-left',
+      'bottom-center',
+      'bottom-right',
+    ];
+    for (const position of positions) {
       for (const transcript of [false, true]) {
         const html = overlay(position, { transcript, answer: true });
         expect(html).toMatch(
-          new RegExp(
-            `class="[^"]*${align}[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block`,
-          ),
+          /class="[^"]*items-center[^"]*w-0 min-w-full[^"]*"><div data-gap="" data-panels-block/,
         );
-        // The bars line up the same way (ADR-0113).
-        expect(rootClass(html)).toContain(align);
+        expect(rootClass(html)).toContain('items-center');
       }
     }
     // With no position (a browser's picture-in-picture window) everything is centred, as before.
@@ -348,7 +357,7 @@ describe('CompactView (ADR-0119: side by side from the window width)', () => {
     expect(classOf(overlay('top-center'), 'data-panels-block')).toContain('max-w-full');
     expect(overlay('top-center')).not.toMatch(/data-panels-block=""[^>]*140%/);
     expect(overlay('top-center', { transcript: true, answer: false })).toMatch(
-      /data-panels-block=""[^>]*style="width:100%"/,
+      /data-panels-block=""[^>]*style="width:min\(100cqw, 400px\)"/,
     );
     // No hold on the bars in the markup: the page writes it only while the window is grown (usePairWindow).
     expect(html).not.toMatch(/data-bars-column=""[^>]*style=/);

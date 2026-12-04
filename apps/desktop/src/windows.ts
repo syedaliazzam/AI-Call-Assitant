@@ -207,7 +207,7 @@ export const COMPACT_COLLAPSED_HEIGHT = 56;
  * The script bar (v1.0.2, ADR-0035): a slim bar with the answer line, and the height its one-line
  * input adds. `minWidth` is as narrow as it may be resized.
  */
-export const SCRIPT_BAR_SIZE = { width: 640, height: 64, inputHeight: 48, minWidth: 360 };
+export const SCRIPT_BAR_SIZE = { width: 700, height: 64, inputHeight: 48, minWidth: 360 };
 
 /** Distance from the top of the screen of the script bar, in DIPs: close to the camera. */
 const SCRIPT_BAR_TOP = 8;
