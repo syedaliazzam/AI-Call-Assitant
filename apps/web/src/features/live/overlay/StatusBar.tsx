@@ -1,4 +1,10 @@
-/** The compact overlay's live status row and its one transcript/answer toggle each. */
+/**
+ * File: apps/web/src/features/live/overlay/StatusBar.tsx
+ * Purpose: Show the compact overlay's live words and the transcript and answer window toggles.
+ * Used by: CompactView.tsx
+ * Depends on: @kite/shared, React, liveChannel, shownKeys, parts
+ * Architecture: ADR-0179
+ */
 'use client';
 
 import { hotkeyLabel } from '@kite/shared';
@@ -96,6 +102,7 @@ function WordsLine({
  *
  * @param props Status-row state and window toggles.
  * @returns The status row.
+ * Rendered by: CompactView.tsx
  */
 export function StatusBar(props: StatusBarProps) {
   const { state, mac, transcriptOpen } = props;

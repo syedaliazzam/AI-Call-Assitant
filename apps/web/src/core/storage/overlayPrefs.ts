@@ -96,6 +96,7 @@ export interface OverlayWindowSize {
 /**
  * The docked pair has its own remembered height.
  * @returns A valid saved height, or the default.
+ * Called from: CompactView.tsx
  */
 export function getOverlayPairHeight(): number {
   const value = Number(read(PAIR_HEIGHT_KEY));
@@ -105,6 +106,7 @@ export function getOverlayPairHeight(): number {
 /**
  * Save the docked pair's height after a drag.
  * @param height The height in CSS pixels.
+ * Called from: CompactView.tsx
  */
 export function setOverlayPairHeight(height: number): void {
   if (Number.isFinite(height))
@@ -116,6 +118,7 @@ export function setOverlayPairHeight(height: number): void {
  *
  * @param window Window to read.
  * @returns Its size, or null when unset or invalid.
+ * Called from: CompactView.tsx
  */
 export function getOverlayWindowSize(
   window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
@@ -150,6 +153,7 @@ export function getOverlayWindowSize(
  * @param window Window to store.
  * @param size   Size in CSS pixels.
  * @returns Nothing.
+ * Called from: CompactView.tsx
  */
 export function setOverlayWindowSize(
   window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
@@ -458,6 +462,7 @@ export function setOverlayOpacityPref(value: number): void {
  * Reads the explicit control-bar presentation.
  *
  * @returns The stored style, defaulting to icon-only.
+ * Called from: CompactView.tsx
  */
 export function getOverlayControlStyle(): OverlayControlStyle {
   return read(OVERLAY_CONTROL_STYLE_KEY) === 'labels' ? 'labels' : 'icons';
@@ -468,6 +473,7 @@ export function getOverlayControlStyle(): OverlayControlStyle {
  *
  * @param value Style to store.
  * @returns Nothing.
+ * Called from: CompactView.tsx
  */
 export function setOverlayControlStyle(value: OverlayControlStyle): void {
   write(OVERLAY_CONTROL_STYLE_KEY, value);

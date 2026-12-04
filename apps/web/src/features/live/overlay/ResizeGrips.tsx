@@ -97,6 +97,7 @@ export function ResizeGrips({
  *
  * @param props.onResize Receives panel-relative resize steps.
  * @returns The eight invisible grips.
+ * Rendered by: CompactView.tsx
  */
 export function PanelResizeGrips({ onResize }: { onResize: (step: OverlayResizeStep) => void }) {
   const handlers = useGripDrag(onResize);
