@@ -475,7 +475,7 @@ function ensureSingleInstance(): boolean {
  * @param throttle False for the window that runs a call: its timers must keep their normal speed
  *                 while it is minimised.
  * @param show     How it appears once painted: 'show'; 'minimize' (v1.3.0: a call started from the home panel's
- *                 Connect card; the window is in the taskbar, out of the way); or 'not-yet' (ADR-0160: opened ahead
+ *                 Connect card; the window is minimized out of the way); or 'not-yet' (ADR-0160: opened ahead
  *                 of Connect, which shows it minimised).
  * @returns The new window.
  * Called from: createMainWindow(), openPages(), prepareCallWindow()
@@ -490,7 +490,9 @@ function createPagesWindow(
     width: 1280,
     height: 820,
     title: APP_NAME,
-    // The company logo mark (UI U4): the title bar and taskbar icon on Windows.
+    // Keep the desktop app tray-only: the window remains available through the tray/menu,
+    // but it must not create a taskbar button (or Dock icon on macOS).
+    skipTaskbar: true,
     icon: appIconPath(__dirname),
     show: false,
     backgroundColor: '#f8fafc',
@@ -500,7 +502,7 @@ function createPagesWindow(
     },
   });
   protection?.attach(window);
-  // Minimised, it still shows in the taskbar (never hidden: CLAUDE.md).
+  // A minimized call window remains available through the tray/menu.
   if (show !== 'not-yet') {
     window.once('ready-to-show', () => (show === 'minimize' ? window.minimize() : window.show()));
   }
