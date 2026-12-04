@@ -194,9 +194,9 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   prev: 'CommandOrControl+Left',
   next: 'CommandOrControl+Right',
   // ADR-0162: Ctrl+= / - / 0 (⌘) zoom Teams, Zoom's chat and the browser Meet runs in.
-  'zoom-in': 'CommandOrControl+Alt+]',
-  'zoom-out': 'CommandOrControl+Alt+[',
-  'zoom-reset': 'CommandOrControl+Alt+;',
+  'zoom-in': 'CommandOrControl+=',
+  'zoom-out': 'CommandOrControl+-',
+  'zoom-reset': 'CommandOrControl+0',
   // ADR-0127: on the French (Standard AZERTY) layout AltGr+Y types a character.
   'overlay-toggle': 'CommandOrControl+Alt+Y',
   // v1.0.2 (ADR-0035).

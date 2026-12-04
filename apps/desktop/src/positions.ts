@@ -2,7 +2,7 @@
  * File: apps/desktop/src/positions.ts
  * Purpose: The overlay's six positions (v1.3.0, ADR-0056): a 2 × 3 grid on the work area of the display
  *          the overlay is on (the taskbar or Dock is already outside the work area, on whichever side
- *          it is), 16 DIPs from its edges. Where a window of a given size sits at each position, which
+ *          it is), flush with its edges. Where a window of a given size sits at each position, which
  *          position is nearest to where it is, and where a jump shortcut takes it. Pure maths in DIPs,
  *          so it works the same at any display scale and on any monitor.
  * Used by: src/windows.ts (jumps, the ⋮ grid, remembering a position per display),
@@ -20,7 +20,7 @@ import {
 import type { Rectangle } from 'electron';
 
 /** The space between the overlay and the work area's edges at every position, in DIPs. */
-export const POSITION_MARGIN = 16;
+export const POSITION_MARGIN = 0;
 
 /**
  * One coordinate of a position along one axis: start (left or top), middle or end (right or bottom),

@@ -182,6 +182,7 @@ import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
 import { clampDockedSplit, PanelSplit } from './overlay/PanelSplit';
 import {
+  columnAlignClass,
   gripSide,
   overlayColumn,
   PAIR_ROW_MIN,
@@ -1305,7 +1306,7 @@ export function CompactView(props: CompactViewProps) {
       // ADR-0113: the bars' column lines up by the position's column (columnAlignClass), not always centred.
       // ADR-0055 (amended 26 Nov 2026): k-pass-all while the whole overlay passes clicks (theme.css).
       data-click-through={passAll ? (keepBars ? 'bars' : 'all') : 'off'}
-      className={`${themeClass} k-overlay-root k-zoom-screen @container/overlay relative flex flex-col items-center ${up ? 'k-overlay-up' : ''} ${popup !== null ? 'k-popup-open' : ''} ${inertPointer ? 'k-pass-all' : ''} overflow-hidden text-[16px] text-ui-text`}
+      className={`${themeClass} k-overlay-root k-zoom-screen @container/overlay relative flex flex-col ${columnAlignClass(column)} ${up ? 'k-overlay-up' : ''} ${popup !== null ? 'k-popup-open' : ''} ${inertPointer ? 'k-pass-all' : ''} overflow-hidden text-[16px] text-ui-text`}
       style={rootStyle}
     >
       {/* ADR-0113: the bars' column: as wide as bar 1 needs (w-fit), never wider than the window; everything
@@ -1566,7 +1567,7 @@ export function CompactView(props: CompactViewProps) {
               // column (left positions on bar 1's left edge, right ones on its right edge, centred in the middle).
               <div
                 {...{ [GAP_ATTRIBUTE]: '' }}
-                className={`flex min-h-0 flex-1 flex-col items-center ${UNDER_BAR}`}
+                className={`flex min-h-0 flex-1 flex-col ${columnAlignClass(column)} ${UNDER_BAR}`}
               >
                 <div
                   {...{ [GAP_ATTRIBUTE]: '' }}
@@ -1598,7 +1599,7 @@ export function CompactView(props: CompactViewProps) {
                     ref={panelsArea}
                     {...{ [GAP_ATTRIBUTE]: '' }}
                     data-panels-area=""
-                    className={`flex min-h-0 flex-1 ${both ? 'gap-0' : 'gap-1.5'} ${panelsLayout(both, up)}`}
+                    className={`flex min-h-0 flex-1 ${both ? 'gap-px' : 'gap-1.5'} ${panelsLayout(both, up)}`}
                     {...(compassIn ? { 'data-compass': '' } : {})}
                   >
                     {stripOpen && (
@@ -1658,7 +1659,7 @@ export function CompactView(props: CompactViewProps) {
                         // ADR-0124 (like ParakeetAI): side by side it is exactly as tall as the answer panel
                         // (--k-pair-height, kept equal to the answer's height below) and scrolls inside itself, with
                         // "Scroll to bottom" when scrolled up; its own length never makes the window taller.
-                        className={`${piece} @container relative flex min-h-0 shrink-0 flex-col overflow-hidden`}
+                        className={`${piece} @container relative flex min-h-0 max-h-full shrink-0 flex-col overflow-hidden`}
                       >
                         {tabsOnTranscript && (
                           <LeftTabs
@@ -1711,7 +1712,7 @@ export function CompactView(props: CompactViewProps) {
                         }}
                         // ADR-0085: side by side it takes the rest, at least 340. ADR-0113: otherwise never narrower
                         // than its button strip (min-w-max: the text below the strip is size-contained).
-                        className={`${piece} relative flex min-h-0 shrink-0 flex-col overflow-hidden`}
+                        className={`${piece} relative flex min-h-0 max-h-full shrink-0 flex-col overflow-hidden`}
                       >
                         {tabsOnTranscript && (
                           // ADR-0166: the question stays in view while the transcript has the left side.
