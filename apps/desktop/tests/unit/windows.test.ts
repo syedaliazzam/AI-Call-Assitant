@@ -288,13 +288,13 @@ describe('compactUrl and restoreBounds', () => {
     expect(other.backgroundMaterial).toBeUndefined();
   });
 
-  it('options: frameless, on top, resizable, in the taskbar, hidden until shown, secure', () => {
+  it('options: frameless, on top, resizable, tray-only, hidden until shown, secure', () => {
     const options = compactWindowOptions({ x: 1, y: 2, width: 380, height: 320 }, '/p.js', '1');
     expect(options).toMatchObject({
       frame: false,
       alwaysOnTop: true,
       resizable: true,
-      skipTaskbar: false,
+      skipTaskbar: true,
       show: false,
       x: 1,
       y: 2,

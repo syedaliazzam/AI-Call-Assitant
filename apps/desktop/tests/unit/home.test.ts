@@ -140,7 +140,7 @@ describe('where it opens', () => {
 });
 
 describe('homeWindowOptions', () => {
-  it('is frameless and resizable, in the taskbar, with the secure preferences', () => {
+  it('is frameless and resizable, tray-only, with the secure preferences', () => {
     const options = homeWindowOptions({ x: 1, y: 2, width: 400, height: 560 }, '/p.js', '1.1.0');
     expect(options).toMatchObject({
       x: 1,
@@ -151,7 +151,7 @@ describe('homeWindowOptions', () => {
       minHeight: HOME_MIN_SIZE.height,
       frame: false,
       resizable: true,
-      skipTaskbar: false,
+      skipTaskbar: true,
       show: false,
     });
     expect(options.webPreferences).toMatchObject({
