@@ -35,7 +35,8 @@ describe('PanelSplit', () => {
     expect(html).toContain('aria-valuenow="40"');
     expect(html).toContain('tabindex="0"');
     // ADR-0119: shown from 600 CSS px of the window (the root container "overlay").
-    expect(html).toMatch(/class="[^"]*hidden[^"]*@min-\[600px\]\/overlay:flex/);
+    expect(html).toMatch(/class="[^"]*hidden[^"]*@min-\[600px\]\/overlay:block/);
+    expect(html).toContain('w-0');
     // Not one of the bars, not a gap: see the file's header.
     expect(html).not.toContain('data-bars');
     expect(html).not.toContain('data-gap');
