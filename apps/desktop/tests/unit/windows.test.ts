@@ -761,12 +761,12 @@ describe('placement, snapping and resizing (v1.0.2, ADR-0035)', () => {
     window.bounds = { ...full };
     compact.setMode('script');
     expect(compact.mode()).toBe('script');
-    expect(window.bounds).toEqual({ x: 640, y: 8, width: 640, height: SCRIPT_BAR_SIZE.height });
+    expect(window.bounds).toEqual({ x: 610, y: 8, width: 700, height: SCRIPT_BAR_SIZE.height });
     compact.setMode('script-input');
     expect(window.bounds).toEqual({
-      x: 640,
+      x: 610,
       y: 8,
-      width: 640,
+      width: 700,
       height: SCRIPT_BAR_SIZE.height + SCRIPT_BAR_SIZE.inputHeight,
     });
     // The old collapse call never leaves the script bar.

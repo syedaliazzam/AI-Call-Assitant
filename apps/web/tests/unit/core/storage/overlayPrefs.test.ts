@@ -19,7 +19,6 @@ import {
   getOverlayOpacity,
   getOverlayPanels,
   getOverlayPanelsWidth,
-  getOverlayPairHeight,
   getOverlayWindowSize,
   getOverlaySplit,
   getPairGrowth,
@@ -29,7 +28,6 @@ import {
   OVERLAY_PANELS_WIDTH,
   OVERLAY_PANELS_WIDTH_KEY,
   setOverlayPanelsWidth,
-  setOverlayPairHeight,
   setOverlayWindowSize,
   OVERLAY_PANELS_KEY,
   OVERLAY_SPLIT,
@@ -66,14 +64,17 @@ describe('overlayPrefs', () => {
   it('resets old panel sizes once and remembers valid solo and pair sizes', () => {
     stored.set('kite.overlayAnswerWindowSize', JSON.stringify({ width: 120, height: 170 }));
     stored.set('kite.overlayTranscriptWindowSize', JSON.stringify({ width: 360, height: 140 }));
-    expect(getOverlayWindowSize('answer')).toEqual({ width: 560, height: 340 });
-    expect(getOverlayWindowSize('transcript')).toEqual({ width: 360, height: 340 });
+    stored.set('kite.overlayPairHeightV2', '410');
+    expect(getOverlayWindowSize('answer')).toEqual({ width: 560, height: 330 });
+    expect(getOverlayWindowSize('transcript')).toEqual({ width: 400, height: 330 });
+    expect(getOverlayWindowSize('both')).toEqual({ width: 1000, height: 330 });
     setOverlayWindowSize('answer', { width: 600, height: 400 });
     setOverlayWindowSize('transcript', { width: 370, height: 350 });
-    setOverlayPairHeight(410);
+    setOverlayWindowSize('both', { width: 960, height: 410 });
     expect(getOverlayWindowSize('answer')).toEqual({ width: 600, height: 400 });
     expect(getOverlayWindowSize('transcript')).toEqual({ width: 370, height: 350 });
-    expect(getOverlayPairHeight()).toBe(410);
+    expect(getOverlayWindowSize('both')).toEqual({ width: 960, height: 410 });
+    expect(stored.has('kite.overlayPairHeightV2')).toBe(false);
   });
 
   it('starts calls in the overlay unless turned off', () => {

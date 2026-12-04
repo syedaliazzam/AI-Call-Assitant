@@ -2619,7 +2619,7 @@ test('ADR-0122: Chat on bar 1 opens the chat bar under it; it never takes the ke
   await watched.context.close();
 });
 
-test('ADR-0124: transcript and answer always the same height side by side; amended: the answer alone lines up by the position', async () => {
+test('ADR-0124: transcript and answer stay the same height and every layout stays centred below the bars', async () => {
   for (const width of [640, 1280]) {
     for (const position of ['top-center', 'bottom-center', 'top-left', 'bottom-right'] as const) {
       const watched = await openOverlayView(
@@ -2647,13 +2647,13 @@ test('ADR-0124: transcript and answer always the same height side by side; amend
         'auto',
       );
 
-      // ADR-0124 amended (27 Nov 2026): the answer alone lines up by the position's column (it was centred).
+      // The answer alone keeps the same centre line as the fixed-width bars.
       await page.getByRole('button', { name: 'Close the transcript', exact: true }).click();
       await expect(transcript).toHaveCount(0);
       await expect
         .poll(async () => {
           const bars = (await page.locator('[data-bars-column]').boundingBox())!;
-          return misalignment(POSITION_COLUMN[position], bars, (await answer.boundingBox())!);
+          return misalignment('center', bars, (await answer.boundingBox())!);
         }, `${width} ${position} aligned`)
         .toBeLessThanOrEqual(1);
       await watched.context.close();
@@ -2798,7 +2798,7 @@ async function logLength(target: Page | Frame): Promise<number> {
   return target.evaluate(() => (window as unknown as { overlayLog: unknown[] }).overlayLog.length);
 }
 
-test('ADR-0179: the docked pair fills the bars width without growing the window', async () => {
+test('ADR-0179: the docked pair grows wider than the fixed bars and stays inside the display', async () => {
   test.setTimeout(400_000);
   // Every screen and position as the harness draws bar 1 (it fits a 640 window), and three positions with the
   // Rec pill and the Click-through switch on bar 1, which squeeze it in a 640 window as in the real app.
@@ -2838,26 +2838,30 @@ test('ADR-0179: the docked pair fills the bars width without growing the window'
       const block = page.locator('[data-panels-block]');
       const barsBefore = (await bars.boundingBox())!;
 
-      // Fix 1: the answer alone lines up by the position (ADR-0124 had centred it everywhere).
+      // The standalone answer is centred under the fixed bars at every screen position.
       expect(
-        misalignment(column, barsBefore, (await answer.boundingBox())!),
+        misalignment('center', barsBefore, (await answer.boundingBox())!),
         `${label}: answer alone`,
       ).toBeLessThanOrEqual(1);
 
-      // Opening the transcript docks it beside the answer inside the existing bars width.
+      // Opening the transcript grows the native window to the pair's 1000 px default, within the display.
       const beforeOpen = await logLength(page);
       await page.getByRole('button', { name: 'Open the transcript', exact: true }).click();
       await expect(transcript).toBeVisible();
       await expect(answer).toBeVisible();
       const grow = await resizesSince(page, beforeOpen);
-      expect(grow.delta, `${label}: opening does not resize the native window`).toBe(0);
+      const grown = Math.min(1000, screen - 32);
+      expect(grow.delta, `${label}: opening grows to the pair width`).toBe(grown - base);
       expect(grow.ends).toBe(0);
       expect(
         await page.evaluate(() => localStorage.getItem('kite.overlayPairGrowth') !== null),
-      ).toBe(false);
+      ).toBe(true);
+      expect(grow.edges).toEqual(
+        column === 'start' ? ['e'] : column === 'end' ? ['w'] : ['w', 'e'],
+      );
 
       // Play the shell: the window widens by what was asked.
-      const grown = base;
+      await page.setViewportSize({ width: grown, height: 620 });
       await expect
         .poll(async () => {
           const b = (await bars.boundingBox())!;
@@ -2871,9 +2875,9 @@ test('ADR-0179: the docked pair fills the bars width without growing the window'
             sideBySide: t.x + t.width <= a.x + 1,
             sameHeight: Math.abs(t.height - a.height) <= 1,
             sameTop: Math.abs(t.y - a.y) <= 1,
-            rowWidth: Math.abs(row.width - b.width) <= 2,
+            rowWidth: Math.abs(row.width - grown) <= 2,
             inside: row.x >= -0.5 && row.x + row.width <= grown + 0.5,
-            aligned: misalignment(column, b, row) <= 1,
+            aligned: misalignment('center', b, row) <= 1,
             // About a third for the transcript by default (its 240 px minimum aside).
             third: t.width <= Math.max(242, row.width * 0.36),
           };
@@ -2890,12 +2894,12 @@ test('ADR-0179: the docked pair fills the bars width without growing the window'
           third: true,
         });
 
-      // Closing the transcript leaves the native window width and answer alignment alone.
+      // Closing the transcript returns to the standalone window without changing the answer's saved size.
       const beforeClose = await logLength(page);
       await page.getByRole('button', { name: 'Close the transcript', exact: true }).click();
       await expect(transcript).toHaveCount(0);
       const shrink = await resizesSince(page, beforeClose);
-      expect(shrink.delta, `${label}: unchanged width`).toBe(0);
+      expect(shrink.delta, `${label}: returns to the standalone width`).toBe(base - grown);
       expect(shrink.ends).toBe(0);
       await page.setViewportSize({ width: base, height: 620 });
       await expect
@@ -2903,7 +2907,7 @@ test('ADR-0179: the docked pair fills the bars width without growing the window'
           const b = (await bars.boundingBox())!;
           return {
             barsSame: Math.abs(b.width - barsBefore.width) <= 1,
-            aligned: misalignment(column, b, (await answer.boundingBox())!) <= 1,
+            aligned: misalignment('center', b, (await answer.boundingBox())!) <= 1,
             forgotten: await page.evaluate(
               () => localStorage.getItem('kite.overlayPairGrowth') === null,
             ),
