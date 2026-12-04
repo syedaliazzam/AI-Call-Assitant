@@ -651,16 +651,19 @@ function openCallWindow(config: DesktopConfig, sessionId: string): void {
     const ready = prepared.take(sessionId);
     if (ready) {
       mainWindow = adoptMainWindow(ready);
-      mainWindow.minimize();
+      mainWindow.hide();
       return;
     }
     mainWindow = createMainWindow(config, page, true);
+    // Calls are presented by the protected overlay; keep the full desktop page hidden so it
+    // cannot create a taskbar button or expose the call to screen sharing.
+    mainWindow.hide();
     return;
   }
   prepared.release();
   // ADR-0160: a window opened ahead has the same page with a query: it is not loaded again (Try again).
   if (!samePage(mainWindow.webContents.getURL(), url)) void mainWindow.loadURL(url);
-  if (!mainWindow.isMinimized()) mainWindow.minimize();
+  mainWindow.hide();
 }
 
 /**
@@ -1202,7 +1205,12 @@ function start(): void {
       drive?.setCallActive(next);
       // 1.7.2 (ADR-0106): the call's page reports its upload in a moment; an exit meanwhile waits for it.
       if (!next) exitControl?.callEnded();
-      if (next) home?.hide();
+      if (next) {
+        home?.hide();
+        // The live page is the background renderer for the call, not a second surface for the user.
+        // Keep it hidden while the overlay is active so the taskbar/Dock stays clear.
+        mainWindow?.hide();
+      }
       else home?.showInactive();
     });
 
