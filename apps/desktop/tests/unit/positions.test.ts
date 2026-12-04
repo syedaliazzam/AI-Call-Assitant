@@ -38,44 +38,44 @@ function places(area: { x: number; y: number; width: number; height: number }) {
 }
 
 describe('positionPlace', () => {
-  it('puts the six positions flush with the work-area edges (taskbar at the bottom)', () => {
-    expect(POSITION_MARGIN).toBe(0);
+  it('puts the six positions 16 DIPs from the edges of a 1920 × 1040 work area (taskbar at the bottom)', () => {
+    expect(POSITION_MARGIN).toBe(16);
     expect(places({ x: 0, y: 0, width: 1920, height: 1040 })).toEqual({
-      'top-left': { x: 0, y: 0 },
-      'top-center': { x: 510, y: 0 },
-      'top-right': { x: 1020, y: 0 },
-      'bottom-left': { x: 0, y: 904 },
-      'bottom-center': { x: 510, y: 904 },
-      'bottom-right': { x: 1020, y: 904 },
+      'top-left': { x: 16, y: 16 },
+      'top-center': { x: 510, y: 16 },
+      'top-right': { x: 1004, y: 16 },
+      'bottom-left': { x: 16, y: 888 },
+      'bottom-center': { x: 510, y: 888 },
+      'bottom-right': { x: 1004, y: 888 },
     });
   });
 
   it('keeps clear of a taskbar at the top, on the left or on the right', () => {
     // Top: the work area starts 40 down.
     const top = places({ x: 0, y: 40, width: 1920, height: 1040 });
-    expect(top['top-left']).toEqual({ x: 0, y: 40 });
-    expect(top['bottom-right']).toEqual({ x: 1920 - W, y: 40 + 1040 - H });
+    expect(top['top-left']).toEqual({ x: 16, y: 56 });
+    expect(top['bottom-right']).toEqual({ x: 1004, y: 40 + 1040 - H - 16 });
     // Left: the work area starts 48 across.
     const left = places({ x: 48, y: 0, width: 1872, height: 1080 });
-    expect(left['top-left']).toEqual({ x: 48, y: 0 });
-    expect(left['bottom-center']).toEqual({ x: 48 + (1872 - W) / 2, y: 1080 - H });
+    expect(left['top-left']).toEqual({ x: 64, y: 16 });
+    expect(left['bottom-center']).toEqual({ x: 48 + (1872 - W) / 2, y: 1080 - H - 16 });
     // Right: the work area ends 48 short.
     const right = places({ x: 0, y: 0, width: 1872, height: 1080 });
-    expect(right['top-right']).toEqual({ x: 1872 - W, y: 0 });
+    expect(right['top-right']).toEqual({ x: 1872 - W - 16, y: 16 });
   });
 
   it('works on a second monitor to the right, to the left (negative x) and above (negative y)', () => {
     expect(places({ x: 1920, y: 0, width: 2560, height: 1400 })['bottom-right']).toEqual({
-      x: 1920 + 2560 - W,
-      y: 1400 - H,
+      x: 1920 + 2560 - W - 16,
+      y: 1400 - H - 16,
     });
     expect(places({ x: -1280, y: 0, width: 1280, height: 984 })['top-left']).toEqual({
-      x: -1280,
-      y: 0,
+      x: -1264,
+      y: 16,
     });
     expect(places({ x: 0, y: -1080, width: 1920, height: 1040 })['bottom-center']).toEqual({
       x: 510,
-      y: -1080 + 1040 - H,
+      y: -1080 + 1040 - H - 16,
     });
   });
 
@@ -99,10 +99,10 @@ describe('positionPlace', () => {
     const small = { x: 100, y: 50, width: 800, height: 120 };
     expect(positionPlace('top-right', small, W, H)).toEqual({ x: 100, y: 50 });
     expect(positionPlace('bottom-left', small, W, H)).toEqual({ x: 100, y: 50 });
-    // When the window is larger than its work area it remains anchored at the edge.
+    // Only a little room: the margin shrinks before the window leaves the area.
     expect(positionPlace('top-left', { x: 0, y: 0, width: 910, height: 140 }, W, H)).toEqual({
-      x: 0,
-      y: 0,
+      x: 10,
+      y: 4,
     });
   });
 });
