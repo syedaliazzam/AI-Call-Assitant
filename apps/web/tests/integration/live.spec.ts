@@ -1231,7 +1231,7 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
     'Dashboard',
     'Get help',
     'Private',
-    // 17 Nov 2026: Zoom, Theme, Opacity and Answer text size are in the Display sheet.
+    // Zoom, Theme and Answer text size are in Display; Opacity is at the menu root.
     'Display',
     // ADR-0085: no Answer language in the compact view.
     // ADR-0094: the Model row (its group, and one row naming the model; its choices open in place).
@@ -1252,7 +1252,8 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
   await menu.getByRole('button', { name: 'Model: Claude Haiku (Recommended)' }).click();
   await expect(menu.getByRole('radiogroup', { name: 'Answer model' })).toBeHidden();
 
-  // Display: Zoom, Theme, Opacity and Answer text size, with Back to the menu.
+  await expect(menu.getByRole('slider', { name: 'Overlay opacity' })).toBeVisible();
+  // Display: Zoom, Theme and Answer text size, with Back to the menu.
   await menu.getByRole('button', { name: 'Display', exact: true }).click();
   const display = page.getByRole('group', { name: 'Display' });
   for (const name of ['Zoom', 'Theme', 'Answer text size']) {
@@ -1976,21 +1977,17 @@ test('1.6.3: the Opacity setting changes the panels’ background (40–100 %, a
         ),
       ),
     ]);
-  expect(await backgrounds()).toEqual(['rgba(24, 24, 27, 0.82)']);
+  expect(await backgrounds()).toEqual(['rgba(24, 24, 27, 0.5)']);
   await page.getByRole('button', { name: 'Overlay menu' }).click();
-  // 17 Nov 2026: Opacity is in the ⋮ menu's Display sheet.
-  await page
+  const slider = page
     .getByRole('group', { name: 'Overlay settings' })
-    .getByRole('button', { name: 'Display', exact: true })
-    .click();
-  const display = page.getByRole('group', { name: 'Display' });
-  const less = display.getByRole('button', { name: 'Opacity: less' });
-  const more = display.getByRole('button', { name: 'Opacity: more' });
+    .getByRole('slider', { name: 'Overlay opacity' });
   // Down to the minimum: the panels are 40 % opaque.
-  while (await less.isEnabled()) await less.click();
+  await slider.focus();
+  await page.keyboard.press('Home');
   await expect.poll(backgrounds).toEqual(['rgba(24, 24, 27, 0.4)']);
   // Up to the maximum: solid.
-  while (await more.isEnabled()) await more.click();
+  await page.keyboard.press('End');
   await expect.poll(backgrounds).toEqual(['rgb(24, 24, 27)']);
   await watched.context.close();
 });

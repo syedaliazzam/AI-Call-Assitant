@@ -203,6 +203,7 @@ function setup(initial: ShellSettings = {}) {
     kiteUrl: KITE,
     preloadPath: '/app/preload.js',
     appVersion: '0.1.0',
+    platform: 'win32',
     store,
     protection,
   });
