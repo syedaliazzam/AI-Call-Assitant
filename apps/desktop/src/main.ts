@@ -1210,8 +1210,7 @@ function start(): void {
         // The live page is the background renderer for the call, not a second surface for the user.
         // Keep it hidden while the overlay is active so the taskbar/Dock stays clear.
         mainWindow?.hide();
-      }
-      else home?.showInactive();
+      } else home?.showInactive();
     });
 
     home = createHomeWindow({
