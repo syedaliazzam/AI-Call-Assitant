@@ -32,3 +32,5 @@ The status row contains the live speaker/words and one toggle each for transcrip
 ## Amendment: docked panel regression fix (4 Dec 2026)
 
 Restore the waveform transcript toggle at the left of the status row; the answer toggle stays at the right. The two panels dock flush below the bars: transcript left, answer right, with a draggable split. Their corner grips change the split and their common height when both are open. Each panel has its own remembered height when opened alone, and the pair has a separate remembered height. A one-time migration discards sizes saved by the broken independent layout; native overlay bounds are reset once and clamped to the display work area on restore and display changes. Click-through behavior, Private/content protection, taskbar/Dock presence and shortcut registration remain unchanged.
+
+The split has an overlaid hit area and takes no width from the docked row. Explicit panel heights replace the older answer content minimum, which made the answer 40 px taller than the transcript at the new default size.

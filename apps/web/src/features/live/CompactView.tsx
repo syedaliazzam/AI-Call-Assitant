@@ -1207,10 +1207,11 @@ export function CompactView(props: CompactViewProps) {
   // and with the transcript open beside it, so the pair (the transcript is as tall as the answer) is never
   // shorter than a typical answer, even before the first one.
   // ADR-0171: beside Compass at least the card's own height, so its question, Say this and heads-up all show.
-  const answerMin =
-    state?.answer || both
-      ? Math.max(answerPanelMinHeight(fontScale), compassOpen ? COMPASS_ALONE_HEIGHT : 0)
-      : null;
+  // The docked panels own their explicit height (including the 200 px resize minimum). The older
+  // answer content minimum of 380 px would override the pair's 340 px height and break alignment.
+  const answerMin = compassOpen
+    ? Math.max(answerPanelMinHeight(fontScale), COMPASS_ALONE_HEIGHT)
+    : null;
 
   // ADR-0118: bar 2, the transcript bar: always the live words, with the level, Clear and expand buttons.
   const statusBar = (

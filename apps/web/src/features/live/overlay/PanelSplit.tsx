@@ -96,9 +96,9 @@ export function PanelSplit({ ratio, area, onMove, onCommit, up }: PanelSplitProp
       {...{ 'aria-description': 'Drag, or use the arrow keys. Double-click to reset.' }}
       tabIndex={0}
       data-panel-split=""
-      // 12 px to grab, sitting in the 6 px gap between the panels (its margins take back 18 px: the two
-      // flex gaps, 12, and 6 of its own), so the panels stay 6 px apart as before.
-      className={`group relative z-10 -mx-[9px] hidden w-3 shrink-0 cursor-col-resize self-stretch touch-none @min-[600px]/overlay:flex ${up ? 'items-end pb-3' : 'items-start pt-3'} justify-center rounded-control focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] [-webkit-app-region:no-drag]`}
+      // Keep the divider out of flex sizing so the two panel boxes meet exactly. Its child supplies
+      // the 12 px hit area across their shared edge.
+      className="group relative z-10 hidden w-0 shrink-0 cursor-col-resize self-stretch touch-none @min-[600px]/overlay:block focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)] [-webkit-app-region:no-drag]"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
@@ -134,8 +134,10 @@ export function PanelSplit({ ratio, area, onMove, onCommit, up }: PanelSplitProp
       {/* The grip: a short bar near the bars, brighter under the pointer or while focused. */}
       <span
         aria-hidden="true"
-        className="h-8 w-1 rounded-full bg-ui-border opacity-70 transition-opacity duration-(--k-dur) group-hover:bg-ui-muted group-hover:opacity-100 group-focus-visible:opacity-100"
-      />
+        className={`absolute -left-1.5 flex h-full w-3 justify-center ${up ? 'items-end pb-3' : 'items-start pt-3'}`}
+      >
+        <span className="h-8 w-1 rounded-full bg-ui-border opacity-70 transition-opacity duration-(--k-dur) group-hover:bg-ui-muted group-hover:opacity-100 group-focus-visible:opacity-100" />
+      </span>
     </div>
   );
 }
