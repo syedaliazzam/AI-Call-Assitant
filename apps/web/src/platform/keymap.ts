@@ -136,6 +136,13 @@ const LEGACY_FOCUSED: Readonly<Partial<Record<FocusedHotkey, string>>> = {
   next: 'CommandOrControl+Alt+Right',
 };
 
+/** Ctrl+/Command zoom aliases retained alongside the desktop accelerator during migration. */
+const ZOOM_ALIASES: Readonly<Partial<Record<HotkeyAction, string>>> = {
+  'zoom-in': 'CommandOrControl+=',
+  'zoom-out': 'CommandOrControl+-',
+  'zoom-reset': 'CommandOrControl+0',
+};
+
 /**
  * Whether a key press is a combination of the table.
  *
@@ -180,7 +187,8 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
     PAGE_KEYS.find(
       (one) =>
         isCombination(press, hotkeyAccelerator(one)) ||
-        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')),
+        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')) ||
+        (one in ZOOM_ALIASES && isCombination(press, ZOOM_ALIASES[one] ?? '')),
     ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
   return action === 'chat' || action === 'screenshot-send' ? action : null;
