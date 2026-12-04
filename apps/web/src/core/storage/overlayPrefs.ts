@@ -70,6 +70,66 @@ export const OVERLAY_SPLIT = { min: 0.2, max: 0.7, default: 0.34 } as const;
 /** ADR-0113: the key for the panels' own width, as a share of the bars' width. */
 export const OVERLAY_PANELS_WIDTH_KEY = 'kite.overlayPanelsWidth';
 
+/** Independent remembered sizes for the two movable overlay windows. */
+export const OVERLAY_WINDOW_SIZE_KEYS = {
+  /** Answer window size key. */
+  answer: 'kite.overlayAnswerWindowSize',
+  /** Transcript window size key. */
+  transcript: 'kite.overlayTranscriptWindowSize',
+} as const;
+
+/** One independently resized overlay window. */
+export interface OverlayWindowSize {
+  /** CSS pixel width. */
+  width: number;
+  /** CSS pixel height. */
+  height: number;
+}
+
+/**
+ * Reads one remembered overlay-window size.
+ *
+ * @param window Window to read.
+ * @returns Its size, or null when unset or invalid.
+ */
+export function getOverlayWindowSize(
+  window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
+): OverlayWindowSize | null {
+  const raw = read(OVERLAY_WINDOW_SIZE_KEYS[window]);
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<OverlayWindowSize>;
+    return Number.isFinite(value.width) &&
+      Number.isFinite(value.height) &&
+      (value.width ?? 0) > 0 &&
+      (value.height ?? 0) > 0
+      ? { width: Number(value.width), height: Number(value.height) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remembers one overlay-window size.
+ *
+ * @param window Window to store.
+ * @param size   Size in CSS pixels.
+ * @returns Nothing.
+ */
+export function setOverlayWindowSize(
+  window: keyof typeof OVERLAY_WINDOW_SIZE_KEYS,
+  size: OverlayWindowSize,
+): void {
+  write(
+    OVERLAY_WINDOW_SIZE_KEYS[window],
+    JSON.stringify({
+      width: Math.round(size.width),
+      height: Math.round(size.height),
+    }),
+  );
+}
+
 /**
  * ADR-0113: the panels' width (the answer panel, or the transcript and the answer as one block) as a share
  * of the bars' width: never wider than the bars (ADR-0113 keeps the answer within the bar, so the window
@@ -97,7 +157,7 @@ export const FADE_AWAY_FACTOR = 0.6;
 // tests/unit/ui/theme.test.ts). The minimum stays 0.4 — at that setting over a bright background the
 // nominal text contrast is low (~2.4:1) and the text shadow carries legibility; the developer chose
 // not to raise it.
-export const OVERLAY_OPACITY = { min: 0.4, max: 1, default: 0.82 };
+export const OVERLAY_OPACITY = { min: 0.4, max: 1, default: 0.5 };
 
 /**
  * Reads a stored value.
@@ -360,12 +420,21 @@ export function setOverlayOpacityPref(value: number): void {
   write(OVERLAY_PANEL_ALPHA_KEY, String(clampOpacity(value)));
 }
 
-/** Reads the explicit control-bar presentation. Icon-only is the stable compact default. */
+/**
+ * Reads the explicit control-bar presentation.
+ *
+ * @returns The stored style, defaulting to icon-only.
+ */
 export function getOverlayControlStyle(): OverlayControlStyle {
   return read(OVERLAY_CONTROL_STYLE_KEY) === 'labels' ? 'labels' : 'icons';
 }
 
-/** Remembers whether the control bar uses labels or icons. */
+/**
+ * Remembers whether the control bar uses labels or icons.
+ *
+ * @param value Style to store.
+ * @returns Nothing.
+ */
 export function setOverlayControlStyle(value: OverlayControlStyle): void {
   write(OVERLAY_CONTROL_STYLE_KEY, value);
 }

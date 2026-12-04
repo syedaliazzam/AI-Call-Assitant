@@ -91,6 +91,29 @@ export function ResizeGrips({
 }
 
 /**
+ * Eight independent resize targets placed around one overlay panel.
+ *
+ * @param props.onResize Receives panel-relative resize steps.
+ * @returns The eight invisible grips.
+ */
+export function PanelResizeGrips({ onResize }: { onResize: (step: OverlayResizeStep) => void }) {
+  const handlers = useGripDrag(onResize);
+  return (
+    <>
+      {GRIPS.map(({ edge, className }) => (
+        <span
+          key={edge}
+          aria-hidden="true"
+          data-panel-grip={edge}
+          className={`absolute z-30 [-webkit-app-region:no-drag] ${className}`}
+          {...handlers(edge)}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
  * ADR-0113: one step of a sideways drag of the answer panel's corner grip, in the page's client
  * coordinates (the page changes the panels' own width; the window's width never changes).
  */

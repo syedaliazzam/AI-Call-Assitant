@@ -47,6 +47,7 @@ import { flushSync } from 'react-dom';
 import { callClock } from '@/features/live/callClock';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import type { OverlayControlStyle } from '@/core/storage/overlayPrefs';
+import { clickThroughHint } from './clickThroughHint';
 import {
   ChatIcon,
   ChevronDownIcon,
@@ -59,7 +60,6 @@ import {
 } from '@/ui/icons';
 import { shownAccelerator, useHeldHotkeys } from '@/ui/shownKeys';
 import { BarTooltip } from './BarTooltip';
-import { clickThroughHint } from './clickThroughHint';
 import { ModelChip, modelOf } from './ModelChoice';
 import {
   BUTTON_BASE,
@@ -363,15 +363,17 @@ function ClickThroughToggle({
       aria-checked={on}
       aria-label="Click-through"
       aria-keyshortcuts={hotkeyLabel(CLICK_THROUGH_ACCELERATOR(mac), mac)}
-      data-tip={tipText(
+      data-tip={
         on
-          ? 'Click-through: On (clicks go to the app behind)'
-          : 'Click-through: Off (turn on to click the app behind the overlay)',
-        CLICK_THROUGH_ACCELERATOR(mac),
-        mac,
-      )}
+          ? `${clickThroughHint(mac)}`
+          : tipText(
+              'Click-through: Off (turn on to click the app behind the overlay)',
+              CLICK_THROUGH_ACCELERATOR(mac),
+              mac,
+            )
+      }
       data-click-through={on ? 'on' : 'off'}
-      className={`${wide ? `${PILL} gap-1.5` : `${ICON_BUTTON} relative`} ${on ? 'text-ui-text ring-1 ring-inset ring-ui-accent-fill' : 'text-ui-muted'}`}
+      className={`${wide ? `${PILL} gap-1.5` : `${ICON_BUTTON} relative`} ${on ? 'text-ui-text' : 'text-ui-muted'}`}
       onClick={onToggle}
       disabled={disabled}
     >
@@ -382,7 +384,7 @@ function ClickThroughToggle({
       </span>
       <span
         aria-hidden="true"
-        className={`size-1.5 shrink-0 rounded-full ${wide ? '' : 'absolute right-1 top-1'} ${on ? 'bg-ui-accent-fill' : 'bg-ui-muted opacity-60'}`}
+        className={`size-1.5 shrink-0 rounded-full ${wide ? '' : 'absolute right-1 top-1'} ${on ? 'ring-2 ring-ui-accent-fill' : 'bg-ui-muted opacity-60'}`}
       />
     </button>
   );
@@ -397,23 +399,6 @@ function ClickThroughToggle({
  * @returns The hint.
  * Rendered by: ControlBar
  */
-function ClickThroughHint({
-  mac,
-}: {
-  /** True on macOS. */
-  mac: boolean;
-}) {
-  return (
-    <p
-      role="status"
-      data-click-through-hint=""
-      className="min-w-0 truncate rounded-control px-2 text-[13px] font-medium text-ui-accent"
-    >
-      {clickThroughHint(mac)}
-    </p>
-  );
-}
-
 /**
  * The call's time so far, short ("0:33").
  *
@@ -720,16 +705,16 @@ export function ControlBar(props: ControlBarProps) {
       {/* 1.6.3: the rest may give way; it never pushes the pinned controls out of the window. Full height,
           so the focus rings are not clipped. */}
       <div ref={room} className="flex min-w-0 flex-1 items-center self-stretch overflow-hidden">
-        {props.passAll && <ClickThroughHint mac={mac} />}
         <div
           ref={content}
           data-fit-step={step}
           data-fit-key={fitKey}
-          className="flex shrink-0 items-center gap-1 pr-0.5"
+          className={`flex shrink-0 items-center gap-1 pr-0.5 ${props.passAll ? 'opacity-60' : ''}`}
+          aria-disabled={props.passAll || undefined}
         >
           {/* ADR-0055 (amended 26 Nov 2026): none of these can be pressed while the whole overlay passes
               clicks, so the hint stands in for them (the content box stays, empty, for the fitting). */}
-          {!props.passAll && props.onChat && (
+          {props.onChat && (
             // ADR-0122: first in the part that gives way, so the pinned controls never leave the window.
             <ChatButton
               open={props.chatOpen ?? false}
@@ -740,15 +725,13 @@ export function ControlBar(props: ControlBarProps) {
               onToggle={props.onChat}
             />
           )}
-          {!props.passAll && (
-            <AutoAnswerToggle
-              on={autoOn}
-              disabled={!state}
-              wide={step < FIT.iconAuto}
-              onToggle={() => onCommand({ type: 'auto-answer', on: !autoOn })}
-            />
-          )}
-          {!props.passAll && modelChoice && props.onModel && (
+          <AutoAnswerToggle
+            on={autoOn}
+            disabled={!state}
+            wide={step < FIT.iconAuto}
+            onToggle={() => onCommand({ type: 'auto-answer', on: !autoOn })}
+          />
+          {modelChoice && props.onModel && (
             // ADR-0094: next to Auto; it gives way to its icon with Auto, and never pushes the pinned
             // controls out (it is inside the part that gives way).
             <ModelChip
@@ -760,7 +743,7 @@ export function ControlBar(props: ControlBarProps) {
               onToggle={props.onModel}
             />
           )}
-          {!props.passAll && props.onClickThrough && step < FIT.noClickThrough && (
+          {props.onClickThrough && step < FIT.noClickThrough && (
             <ClickThroughToggle
               on={clickThroughOn}
               disabled={!state}
