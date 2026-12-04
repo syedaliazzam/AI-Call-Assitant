@@ -187,7 +187,8 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
     PAGE_KEYS.find(
       (one) =>
         isCombination(press, hotkeyAccelerator(one)) ||
-        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')) ||
+        (one in LEGACY_FOCUSED &&
+          isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')) ||
         (one in ZOOM_ALIASES && isCombination(press, ZOOM_ALIASES[one] ?? '')),
     ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
