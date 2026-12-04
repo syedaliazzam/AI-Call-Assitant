@@ -240,12 +240,7 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
       expect(html).not.toContain(moved);
     }
     const sheet = renderToString(
-      <DisplaySheet
-        theme="dark"
-        zoom={1}
-        fontScale={1}
-        onBack={() => undefined}
-      />,
+      <DisplaySheet theme="dark" zoom={1} fontScale={1} onBack={() => undefined} />,
     );
     for (const row of ['Back', 'Zoom', 'aria-label="Theme"', 'Answer text size']) {
       expect(sheet).toContain(row);

@@ -491,7 +491,7 @@ test('overlay: three bars, the answer in full, one scroll area, at default and s
     await expect(page.getByRole('toolbar', { name: 'Overlay controls' })).toBeVisible();
     // ADR-0082: bar 2 is the one status bar.
     await expect(page.getByRole('group', { name: 'Status bar' })).toBeVisible();
-    await expect(page.getByLabel('Latest words')).toContainText('the Professional plan');
+    await expect(page.locator('[data-words-line]')).toContainText('the Professional plan');
     await expect(page.getByLabel('Question', { exact: true })).toContainText('Professional plan');
     await expect(page.getByRole('heading', { name: 'Answer line' })).toContainText(
       'Forty seats cost 2,080 dollars a month.',
@@ -510,18 +510,15 @@ test('overlay: three bars, the answer in full, one scroll area, at default and s
 
     // The live words sit on bar 2 as phrase chips, the question's too (ADR-0118: no separate question line;
     // v1.1.0: not on the answer).
-    await expect(page.getByLabel(/^Latest words/)).toContainText('Professional plan');
+    await expect(page.locator('[data-words-line]')).toContainText('Professional plan');
     // Collapse leaves only the controls.
     await page.getByRole('button', { name: 'Collapse the overlay' }).click();
     await expect(page.getByRole('region', { name: 'Latest answer' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Open the overlay' }).click();
     await expect(page.getByRole('region', { name: 'Latest answer' })).toBeVisible();
-    // The status bar's Clear hides the words on screen; the answer stays (v1.1.0).
-    await page
-      .getByRole('group', { name: 'Status bar' })
-      .getByRole('button', { name: 'Clear transcript' })
-      .click();
-    await expect(page.getByLabel('Latest words')).not.toContainText('the Professional plan');
+    // The transcript clear hotkey still clears words while the answer remains.
+    await page.keyboard.press('Control+Shift+Backspace');
+    await expect(page.locator('[data-words-line]')).not.toContainText('the Professional plan');
     await expect(page.getByRole('heading', { name: 'Answer line' })).toBeVisible();
     // The menu: Private and the full call window live here (v1.1.0).
     await page.getByRole('button', { name: 'Overlay menu' }).click();
@@ -875,12 +872,7 @@ test('S13 (ADR-0118): bar 2 is the transcript bar, under bar 1; the level and ex
   const names = await region.evaluate((element) =>
     [...element.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
   );
-  expect(names).toEqual([
-    'Show the transcript',
-    'Latest words: open the full transcript',
-    'Clear transcript',
-    'Open the full transcript',
-  ]);
+  expect(names).toEqual(['Open the transcript', 'Open the answer window']);
   // ADR-0118: bar 1 has no Transcript switch any more.
   await expect(
     page
@@ -888,10 +880,7 @@ test('S13 (ADR-0118): bar 2 is the transcript bar, under bar 1; the level and ex
       .getByRole('switch', { name: 'Transcript' }),
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Answer language/ })).toHaveCount(0);
-  await expect(
-    region.getByRole('button', { name: 'Clear transcript' }).locator('kbd'),
-  ).toContainText('⌫');
-  await expect(region.getByRole('button', { name: 'Clear transcript' })).toContainText('Clear');
+  await expect(region.getByRole('button', { name: 'Clear transcript' })).toHaveCount(0);
   // 1.6.3 (ADR-0075): no floating Auto answer pill beside it; the toggle is on bar 1, and toggles.
   await expect(page.getByRole('button', { name: /^Auto answer / })).toHaveCount(0);
   const toggle = page
@@ -905,24 +894,23 @@ test('S13 (ADR-0118): bar 2 is the transcript bar, under bar 1; the level and ex
     .filter(isLoggedLayout)
     .map((entry) => entry.layout.popupHeight);
   expect(heights.at(-1)).toBeGreaterThanOrEqual(bar2.y + bar2.height);
-  await region.getByRole('button', { name: 'Show the transcript' }).click();
+  await region.getByRole('button', { name: 'Open the transcript' }).click();
   const panel = page.getByRole('region', { name: 'Transcript panel' });
   await expect(panel).toBeVisible();
   // ADR-0118: bar 2 stays (one on screen), still showing the words, and the panel opens under it.
   await expect(region).toHaveCount(1);
-  await expect(region.getByLabel('Latest words')).toBeVisible();
+  await expect(region.locator('[data-words-line]')).toBeVisible();
   await expect(panel.getByRole('group', { name: 'Status bar' })).toHaveCount(0);
   const panelBox = (await panel.boundingBox())!;
   expect(panelBox.y).toBeGreaterThanOrEqual(bar2.y + bar2.height);
-  await expect(region.getByRole('button', { name: 'Hide the transcript' })).toBeVisible();
-  // The expand button closes it again, and opens it.
-  await region.getByRole('button', { name: 'Close the full transcript', exact: true }).click();
+  await expect(region.getByRole('button', { name: 'Close the transcript' })).toBeVisible();
+  await region.getByRole('button', { name: 'Close the transcript' }).click();
   await expect(panel).toHaveCount(0);
-  await region.getByRole('button', { name: 'Open the full transcript', exact: true }).click();
+  await region.getByRole('button', { name: 'Open the transcript' }).click();
   await expect(panel).toBeVisible();
-  await region.getByRole('button', { name: 'Hide the transcript' }).click();
+  await region.getByRole('button', { name: 'Close the transcript' }).click();
   await expect(panel).toHaveCount(0);
-  await expect(region.getByLabel('Latest words')).toBeVisible();
+  await expect(region.locator('[data-words-line]')).toBeVisible();
   await watched.context.close();
 });
 
@@ -1053,7 +1041,7 @@ test('ADR-0118: the current message shows in a slim line under bar 2 with its bu
     // The message has its own line under bar 2; the live words stay on bar 2 (until ADR-0118 they gave way).
     await expect(line, status).toBeVisible();
     await expect(line.getByRole(alert ? 'alert' : 'status'), status).toHaveText(text);
-    await expect(statusBar.getByLabel('Latest words'), status).toBeVisible();
+    await expect(statusBar.locator('[data-words-line]'), status).toBeVisible();
     await expect(statusBar.locator('[data-status]'), status).toHaveCount(0);
     const bar2 = (await statusBar.boundingBox())!;
     expect((await line.boundingBox())!.y, status).toBeGreaterThanOrEqual(bar2.y + bar2.height);
@@ -2667,7 +2655,7 @@ test('ADR-0124: transcript and answer always the same height side by side; amend
       );
 
       // ADR-0124 amended (27 Nov 2026): the answer alone lines up by the position's column (it was centred).
-      await page.getByRole('button', { name: 'Close the full transcript', exact: true }).click();
+      await page.getByRole('button', { name: 'Close the transcript', exact: true }).click();
       await expect(transcript).toHaveCount(0);
       await expect
         .poll(async () => {
@@ -2817,7 +2805,7 @@ async function logLength(target: Page | Frame): Promise<number> {
   return target.evaluate(() => (window as unknown as { overlayLog: unknown[] }).overlayLog.length);
 }
 
-test('ADR-0119 / ADR-0124 amended: the pair is one row 1.4 × bar 1, the window grows for it without moving the bars, and everything lines up by the position', async () => {
+test('ADR-0179: the docked pair fills the bars width without growing the window', async () => {
   test.setTimeout(400_000);
   // Every screen and position as the harness draws bar 1 (it fits a 640 window), and three positions with the
   // Rec pill and the Click-through switch on bar 1, which squeeze it in a 640 window as in the real app.
@@ -2863,32 +2851,20 @@ test('ADR-0119 / ADR-0124 amended: the pair is one row 1.4 × bar 1, the window 
         `${label}: answer alone`,
       ).toBeLessThanOrEqual(1);
 
-      // Opening the transcript opens the pair and asks the shell for a wider window, on the side the position
-      // allows, with no 'end' step (nothing is remembered as the overlay's own width).
+      // Opening the transcript docks it beside the answer inside the existing bars width.
       const beforeOpen = await logLength(page);
-      await page.getByRole('button', { name: 'Open the full transcript', exact: true }).click();
+      await page.getByRole('button', { name: 'Open the transcript', exact: true }).click();
       await expect(transcript).toBeVisible();
       await expect(answer).toBeVisible();
       const grow = await resizesSince(page, beforeOpen);
-      const wanted = Math.min(screen - 32, Math.max(720, Math.ceil(1.4 * barsBefore.width)));
-      expect(
-        Math.abs(grow.delta - Math.max(0, wanted - base)),
-        `${label}: growth`,
-      ).toBeLessThanOrEqual(1);
-      expect(grow.ends, `${label}: no end step`).toBe(0);
-      if (grow.delta > 0) {
-        const edges = column === 'start' ? ['e'] : column === 'end' ? ['w'] : ['w', 'e'];
-        expect(grow.edges, `${label}: edges`).toEqual(edges);
-        if (column === 'center')
-          expect(Math.abs(grow.delta / 2 + grow.left)).toBeLessThanOrEqual(1);
-      }
+      expect(grow.delta, `${label}: opening does not resize the native window`).toBe(0);
+      expect(grow.ends).toBe(0);
       expect(
         await page.evaluate(() => localStorage.getItem('kite.overlayPairGrowth') !== null),
-      ).toBe(grow.delta > 1);
+      ).toBe(false);
 
       // Play the shell: the window widens by what was asked.
-      const grown = base + grow.delta;
-      await page.setViewportSize({ width: grown, height: 620 });
+      const grown = base;
       await expect
         .poll(async () => {
           const b = (await bars.boundingBox())!;
@@ -2902,8 +2878,7 @@ test('ADR-0119 / ADR-0124 amended: the pair is one row 1.4 × bar 1, the window 
             sideBySide: t.x + t.width <= a.x + 1,
             sameHeight: Math.abs(t.height - a.height) <= 1,
             sameTop: Math.abs(t.y - a.y) <= 1,
-            // 1.4 × bar 1 (at least 720), never wider than the window.
-            rowWidth: Math.abs(row.width - Math.min(grown, Math.max(720, 1.4 * b.width))) <= 2,
+            rowWidth: Math.abs(row.width - b.width) <= 2,
             inside: row.x >= -0.5 && row.x + row.width <= grown + 0.5,
             aligned: misalignment(column, b, row) <= 1,
             // About a third for the transcript by default (its 240 px minimum aside).
@@ -2922,12 +2897,12 @@ test('ADR-0119 / ADR-0124 amended: the pair is one row 1.4 × bar 1, the window 
           third: true,
         });
 
-      // Closing the transcript narrows the window back by the same amount, and the answer lines up again.
+      // Closing the transcript leaves the native window width and answer alignment alone.
       const beforeClose = await logLength(page);
-      await page.getByRole('button', { name: 'Close the full transcript', exact: true }).click();
+      await page.getByRole('button', { name: 'Close the transcript', exact: true }).click();
       await expect(transcript).toHaveCount(0);
       const shrink = await resizesSince(page, beforeClose);
-      expect(shrink.delta, `${label}: narrowed back`).toBe(-grow.delta);
+      expect(shrink.delta, `${label}: unchanged width`).toBe(0);
       expect(shrink.ends).toBe(0);
       await page.setViewportSize({ width: base, height: 620 });
       await expect
@@ -2953,7 +2928,7 @@ test('ADR-0119 amended: where the window cannot grow (no shell), the pair fills 
   await page.goto(`${origin}/?view=gate`);
   await page.goto(`${origin}/?view=compact&glass=1&alpha=0.82&panels=answer`);
   await page.getByRole('toolbar', { name: 'Overlay controls' }).waitFor();
-  await page.getByRole('button', { name: 'Open the full transcript', exact: true }).click();
+  await page.getByRole('button', { name: 'Open the transcript', exact: true }).click();
   const transcript = page.locator('[data-transcript-panel]');
   const answer = page.locator('[data-answer-panel]');
   await expect(transcript).toBeVisible();
@@ -3071,7 +3046,7 @@ test('ADR-0119 / ADR-0124 amended pictures: 1280, 1440 and 1920 screens, six pos
       await page.screenshot({ path: path.join(SHOT_DIR!, `${name}-closed.png`) });
 
       const beforeOpen = await logLength(inner);
-      await frame.getByRole('button', { name: 'Open the full transcript', exact: true }).click();
+      await frame.getByRole('button', { name: 'Open the transcript', exact: true }).click();
       await frame.locator('[data-transcript-panel]').waitFor();
       const grow = await resizesSince(inner, beforeOpen);
       // Play the shell: the window grows by the steps (its left edge moves by the 'w' steps).

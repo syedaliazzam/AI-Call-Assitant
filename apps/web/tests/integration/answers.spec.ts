@@ -387,21 +387,19 @@ test('the compact view shows the live answer; its Answer and Clear answers keys 
   // level button, its expand button (⤢) and Ctrl+Alt+T (with the bars focused) each open or close the panel.
   // (Until 25 Nov 2026 this test still used bar 1's Transcript switch, removed on purpose by ADR-0118.)
   const statusBar = compact.getByRole('group', { name: 'Status bar' });
+  const words = statusBar.locator('[data-words-line]');
   const panel = compact.getByRole('region', { name: 'Transcript panel' });
   await expect(bar.getByRole('switch', { name: 'Transcript' })).toHaveCount(0);
   await expect(panel).toBeVisible();
-  await expect(statusBar.getByRole('button', { name: 'Hide the transcript' })).toBeVisible();
-  await expect(
-    statusBar.getByRole('button', { name: 'Close the full transcript', exact: true }),
-  ).toBeVisible();
+  await expect(statusBar.getByRole('button', { name: 'Close the transcript' })).toBeVisible();
   // Nothing has been answered since the reload: the live page says so, on bar 2, with the panel open.
-  await expect(statusBar.getByLabel('Latest words')).toContainText(/forty/i);
+  await expect(words).toContainText(/forty/i);
   // The green level button closes it; bar 2 and its words stay.
-  await statusBar.getByRole('button', { name: 'Hide the transcript' }).click();
+  await statusBar.getByRole('button', { name: 'Close the transcript' }).click();
   await expect(panel).toHaveCount(0);
-  await expect(statusBar.getByLabel('Latest words')).toContainText(/forty/i);
+  await expect(words).toContainText(/forty/i);
   // The expand button opens it again under bar 2.
-  await statusBar.getByRole('button', { name: 'Open the full transcript', exact: true }).click();
+  await statusBar.getByRole('button', { name: 'Open the transcript' }).click();
   await expect(panel).toBeVisible();
   const barBox = (await statusBar.boundingBox())!;
   expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height);
@@ -413,7 +411,7 @@ test('the compact view shows the live answer; its Answer and Clear answers keys 
   await expect(panel).toBeVisible();
   await compact.keyboard.press('Control+Alt+t');
   await expect(panel).toHaveCount(0);
-  await expect(statusBar.getByLabel('Latest words')).toContainText(/forty/i);
+  await expect(words).toContainText(/forty/i);
   // ADR-0082: no Answer or Screenshot buttons on the overlay; the shortcuts do their work. ADR-0122: Chat is
   // back on bar 1, and the message box shows only once it is opened. Ctrl+Enter with the overlay focused asks
   // the live page.

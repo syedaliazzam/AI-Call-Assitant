@@ -378,11 +378,11 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
   // previous / next are held during a call too (until 1.6.3 they never were); Escape never is.
   expect(statuses.map((status) => status.accelerator)).toEqual(
     expect.arrayContaining([
-      // ADR-0162, ADR-0174 (previous / next).
-      'CommandOrControl+Alt+Backspace',
+      // ADR-0174 primary bindings; the older Alt forms remain silent fallbacks.
+      'CommandOrControl+Backspace',
       'CommandOrControl+Shift+Backspace',
-      'CommandOrControl+Alt+Left',
-      'CommandOrControl+Alt+Right',
+      'CommandOrControl+Left',
+      'CommandOrControl+Right',
     ]),
   );
   expect(statuses.map((status) => status.accelerator)).not.toContain('Escape');
@@ -452,6 +452,7 @@ test('screenshot: the Kite page gets a scaled PNG; another origin has no bridge 
 });
 
 test('compact window: opens on top without focus at /compact/[id], and closes on request', async () => {
+  const baseWindows = await windowCount();
   // The default (nothing remembered yet on this test profile is not guaranteed, so set it).
   await page.evaluate(() => window.kiteDesktop!.setShareProtection!(false));
   const windowPromise = app.waitForEvent('window');
@@ -510,15 +511,16 @@ test('compact window: opens on top without focus at /compact/[id], and closes on
   ).toBe('refused');
 
   await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
-  await expect.poll(windowCount).toBe(2);
+  await expect.poll(windowCount).toBe(baseWindows);
 });
 
 test('Private covers every window: panel, main, overlay and side window, each by a capture (ADR-0042)', async () => {
+  const baseWindows = await windowCount();
   const state = await page.evaluate(() => window.kiteDesktop!.setShareProtection!(false));
   expect(state.scope).toBe('all');
   // Each one painted in its own colour, in its own place on the primary screen.
   await page.evaluate(() => window.kiteDesktop!.openCompactView!('smoke-all'));
-  await expect.poll(windowCount).toBe(3);
+  await expect.poll(windowCount).toBe(baseWindows + 1);
   // A call is on: the panel steps aside, and a page opens in the side window, not the main one.
   await page.evaluate(() => window.kiteDesktop!.setCallActive!(true));
   await expect
@@ -535,7 +537,7 @@ test('Private covers every window: panel, main, overlay and side window, each by
   await page.evaluate(() => window.kiteDesktop!.openPagesWindow!('/settings'));
   const side = await sideOpened;
   await side.waitForLoadState();
-  await expect.poll(windowCount).toBe(4);
+  await expect.poll(windowCount).toBe(baseWindows + 2);
   expect(page.url()).toBe(`${kite.origin}/`);
 
   /**
@@ -548,7 +550,7 @@ test('Private covers every window: panel, main, overlay and side window, each by
       BrowserWindow.getAllWindows().map((window) => window.isContentProtected()),
     );
   await page.evaluate(() => window.kiteDesktop!.setShareProtection!(true));
-  await expect.poll(shielded).toEqual([true, true, true, true]);
+  await expect.poll(shielded).toEqual(Array(baseWindows + 2).fill(true));
 
   if (process.platform === 'win32') {
     /**
@@ -652,7 +654,7 @@ test('Private covers every window: panel, main, overlay and side window, each by
       ?.close();
   });
   await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
-  await expect.poll(windowCount).toBe(2);
+  await expect.poll(windowCount).toBe(baseWindows);
   // Back to the tests' starting point: the painted pages are loaded again.
   await page.goto(`${kite.origin}/`);
   await app.evaluate(({ BrowserWindow }) => {
@@ -754,8 +756,9 @@ test('protection (Windows): the compact window is left out of a screen capture, 
 });
 
 test('overlay: opacity, collapse, minimises the main window and brings it back (ADR-0029)', async () => {
+  const baseWindows = await windowCount();
   await page.evaluate(() => window.kiteDesktop!.openCompactView!('smoke-overlay'));
-  await expect.poll(windowCount).toBe(3);
+  await expect.poll(windowCount).toBe(baseWindows + 1);
   // See-through (ADR-0033): the window's own background is clear (Electron reports its colour without
   // the alpha, as black; a solid window is white or the theme's).
   expect(
@@ -853,12 +856,13 @@ test('overlay: opacity, collapse, minimises the main window and brings it back (
   await expect.poll(async () => (await read()).minimized).toBe(true);
   await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
   await expect.poll(async () => (await read()).minimized).toBe(false);
-  expect((await read()).count).toBe(2);
+  expect((await read()).count).toBe(baseWindows);
 });
 
 test('the six positions: 16 from the work area, the bottom row grows upward, the page is told (ADR-0056)', async () => {
+  const baseWindows = await windowCount();
   await page.evaluate(() => window.kiteDesktop!.openCompactView!('smoke-positions'));
-  await expect.poll(windowCount).toBe(3);
+  await expect.poll(windowCount).toBe(baseWindows + 1);
   /**
    * The overlay's bounds and the work area of the display it is on, from the real shell.
    *
@@ -956,7 +960,7 @@ test('the six positions: 16 from the work area, the bottom row grows upward, the
   // Back to the top centre for the tests after this one, then closed.
   await page.evaluate(() => window.kiteDesktop!.setOverlayPosition!('top-center'));
   await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
-  await expect.poll(windowCount).toBe(2);
+  await expect.poll(windowCount).toBe(baseWindows);
 });
 
 test('window icon (Windows): the taskbar icon is the green parrot logo (UI U4, ADR-0060)', async () => {
@@ -1058,6 +1062,7 @@ test('blocks navigation to another origin', async () => {
 });
 
 test('window.open never opens a window; only http(s) would go to the system browser', async () => {
+  const baseWindows = await windowCount();
   await page.evaluate(() => {
     window.open('https://example.com/help', '_blank');
     window.open('file:///C:/Windows/System32/calc.exe', '_blank');
@@ -1065,7 +1070,7 @@ test('window.open never opens a window; only http(s) would go to the system brow
   });
   await page.waitForTimeout(500);
 
-  expect(await windowCount()).toBe(2);
+  expect(await windowCount()).toBe(baseWindows);
 
   // Test mode records instead of calling shell.openExternal, so no real browser opens.
   const recorded = await app.evaluate(

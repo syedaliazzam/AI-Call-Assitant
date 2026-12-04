@@ -556,10 +556,7 @@ test('d) a 40-minute call: hygiene prompts, echo, background speech', async () =
   // The overlay's transcript panel shows the same, under bar 2 (ADR-0118). ADR-0085: it is open on a device's
   // first call (this fresh profile), so bar 2's level button offers to hide it.
   await expect(
-    overlay.getByRole('button', { name: 'Close the full transcript', exact: true }),
-  ).toBeVisible();
-  await expect(
-    overlay.getByRole('button', { name: 'Hide the transcript', exact: true }),
+    overlay.getByRole('button', { name: 'Close the transcript', exact: true }),
   ).toBeVisible();
   const panel = overlay.getByRole('region', { name: 'Transcript panel' });
   await expect(panel.getByLabel('Live transcript')).toContainText('Dana');
@@ -568,7 +565,7 @@ test('d) a 40-minute call: hygiene prompts, echo, background speech', async () =
   // Thirty quiet minutes: pauses, once, with Resume. Until then the call is not lost.
   await context.clock.fastForward('31:00');
   await expect.poll(() => page.evaluate(() => window.kiteSim.pauses())).toBe(1);
-  await overlay.getByRole('button', { name: 'Close the full transcript', exact: true }).click();
+  await overlay.getByRole('button', { name: 'Close the transcript', exact: true }).click();
   await expect(message('paused')).toContainText('Listening is paused');
   await message('paused').getByRole('button', { name: 'Resume' }).click();
   await expect.poll(() => page.evaluate(() => window.kiteSim.resumes())).toBe(1);
@@ -650,7 +647,7 @@ test('the overlay: panels open with an answer, the arrows move, Clear clears the
   await overlay.setViewportSize({ width: 560, height: 700 });
   // ADR-0085: the transcript was open from the start (a device's first call); the answer opened beside it.
   await expect(
-    overlay.getByRole('button', { name: 'Close the full transcript', exact: true }),
+    overlay.getByRole('button', { name: 'Close the transcript', exact: true }),
   ).toBeVisible();
   const transcriptPanel = overlay.getByRole('region', { name: 'Transcript panel' });
   await expect(transcriptPanel).toBeVisible();
@@ -1225,8 +1222,7 @@ test('keyboard pass: every control of the overlay and the panel can be reached a
     'Overlay menu',
     'Exit: end call',
     // ADR-0085: the transcript panel is open on a device's first call, so its level button hides it.
-    'Hide the transcript',
-    'Clear transcript',
+    'Close the transcript',
     'Clear answers',
     'Copy the answer',
     'Good answer',
