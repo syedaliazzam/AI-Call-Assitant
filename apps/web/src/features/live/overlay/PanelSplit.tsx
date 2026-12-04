@@ -21,6 +21,19 @@ import { clampSplit, OVERLAY_SPLIT } from '@/core/storage/overlayPrefs';
 /** How far one arrow key press moves the divider (a share of the width). */
 export const SPLIT_KEY_STEP = 0.02;
 
+/**
+ * Keep both docked panels at their resize minima within the row's measured width.
+ * @param ratio The requested transcript share.
+ * @param width The docked row's width in CSS pixels.
+ * @returns The usable transcript share.
+ */
+export function clampDockedSplit(ratio: number, width: number): number {
+  if (!(width >= 600)) return clampSplit(ratio);
+  const low = Math.max(OVERLAY_SPLIT.min, 240 / width);
+  const high = Math.min(OVERLAY_SPLIT.max, 1 - 360 / width);
+  return Math.max(low, Math.min(high, ratio));
+}
+
 /** Props for PanelSplit. */
 export interface PanelSplitProps {
   /** The transcript's share of the width now. */
@@ -46,7 +59,7 @@ export interface PanelSplitProps {
  */
 export function ratioAt(clientX: number, left: number, width: number): number | null {
   if (!(width > 0)) return null;
-  return clampSplit((clientX - left) / width);
+  return clampDockedSplit((clientX - left) / width, width);
 }
 
 /**
@@ -77,7 +90,7 @@ export function PanelSplit({ ratio, area, onMove, onCommit, up }: PanelSplitProp
       event.key === 'ArrowLeft' ? -SPLIT_KEY_STEP : event.key === 'ArrowRight' ? SPLIT_KEY_STEP : 0;
     if (step === 0) return;
     event.preventDefault();
-    const next = clampSplit(ratio + step);
+    const next = clampDockedSplit(ratio + step, area.current?.getBoundingClientRect().width ?? 0);
     onMove(next);
     onCommit(next);
   };

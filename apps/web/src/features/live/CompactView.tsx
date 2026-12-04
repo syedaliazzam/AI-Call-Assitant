@@ -183,7 +183,7 @@ import {
 } from './overlay/ModelChoice';
 import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
-import { PanelSplit } from './overlay/PanelSplit';
+import { clampDockedSplit, PanelSplit } from './overlay/PanelSplit';
 import {
   columnAlignClass,
   gripSide,
@@ -541,6 +541,18 @@ export function CompactView(props: CompactViewProps) {
     getOverlayWindowSize('transcript'),
   );
   const [pairSplit, setPairSplit] = useState(getOverlaySplit);
+  const [barsWidth, setBarsWidth] = useState(640);
+  const dockedSplit = clampDockedSplit(pairSplit, barsWidth);
+  useLayoutEffect(() => {
+    const element = barsColumn.current;
+    if (!element) return;
+    const update = () => setBarsWidth(element.clientWidth);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [pairHeight, setPairHeight] = useState(getOverlayPairHeight);
   const panelResizeStart = useRef<Partial<Record<'answer' | 'transcript', OverlayWindowSize>>>({});
   // ADR-0113: the grip's drag while it runs: where it started, the width then, and its limits.
@@ -601,17 +613,17 @@ export function CompactView(props: CompactViewProps) {
         props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
       if (horizontal)
         setPairSplit(
-          Math.max(
-            0.2,
-            Math.min(0.7, (which === 'transcript' ? size.width : total - size.width) / total),
+          clampDockedSplit(
+            (which === 'transcript' ? size.width : total - size.width) / total,
+            total,
           ),
         );
       if (vertical) setPairHeight(size.height);
       if (step.phase === 'end') {
         setOverlaySplit(
-          Math.max(
-            0.2,
-            Math.min(0.7, (which === 'transcript' ? size.width : total - size.width) / total),
+          clampDockedSplit(
+            (which === 'transcript' ? size.width : total - size.width) / total,
+            total,
           ),
         );
         setOverlayPairHeight(size.height);
@@ -1604,7 +1616,7 @@ export function CompactView(props: CompactViewProps) {
                         data-transcript-panel=""
                         data-fixed-panel=""
                         style={{
-                          width: both ? `${pairSplit * 100}%` : '100%',
+                          width: both ? `${dockedSplit * 100}%` : '100%',
                           height: both ? pairHeight : (transcriptWindowSize?.height ?? 340),
                         }}
                         // ADR-0085: side by side its width is the split (at least 240); alone it fills the width. A
@@ -1634,7 +1646,7 @@ export function CompactView(props: CompactViewProps) {
                     )}
                     {panels.transcript && panels.answer && (
                       <PanelSplit
-                        ratio={pairSplit}
+                        ratio={dockedSplit}
                         area={panelsArea}
                         onMove={setPairSplit}
                         onCommit={setOverlaySplit}
@@ -1658,7 +1670,7 @@ export function CompactView(props: CompactViewProps) {
                             : {
                                 minHeight: `min(${answerMin}px, calc(100% - var(--k-stack-reserve, 0px)))`,
                               }),
-                          width: both ? `${(1 - pairSplit) * 100}%` : '100%',
+                          width: both ? `${(1 - dockedSplit) * 100}%` : '100%',
                           height: both ? pairHeight : (answerWindowSize?.height ?? 340),
                         }}
                         // ADR-0085: side by side it takes the rest, at least 340. ADR-0113: otherwise never narrower

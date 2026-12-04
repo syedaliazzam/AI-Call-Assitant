@@ -9,14 +9,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { OVERLAY_SPLIT } from '@/core/storage/overlayPrefs';
 import { PanelSplit, ratioAt } from '@/features/live/overlay/PanelSplit';
 
 describe('PanelSplit', () => {
   it('ratioAt: the share across the area, within the limits', () => {
     expect(ratioAt(400, 0, 1000)).toBe(0.4);
-    expect(ratioAt(150, 100, 1000)).toBe(OVERLAY_SPLIT.min);
-    expect(ratioAt(990, 0, 1000)).toBe(OVERLAY_SPLIT.max);
+    expect(ratioAt(150, 100, 1000)).toBe(0.24);
+    expect(ratioAt(990, 0, 1000)).toBe(0.64);
+    expect(ratioAt(590, 0, 600)).toBe(0.4);
     expect(ratioAt(10, 0, 0)).toBeNull();
   });
 
