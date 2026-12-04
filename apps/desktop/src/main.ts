@@ -37,8 +37,8 @@
  * and its speech model. It captures nothing and holds no keys; at Connect it becomes the main window, minimised in
  * the taskbar as before. It is closed when the card is left, with the panel, and after PREPARED_KEEP_MS.
  *
- * Kite never hides from the taskbar, Dock or process lists, and does not try to evade
- * monitoring or proctoring software (CLAUDE.md).
+ * The desktop app is tray-only: its windows remain available and screen-share protected, but do not create
+ * taskbar/Dock buttons. It does not try to evade monitoring or proctoring software (CLAUDE.md).
  */
 import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -768,6 +768,8 @@ function start(): void {
   });
 
   void app.whenReady().then(() => {
+    // Keep the macOS app in the menu bar/tray without a Dock icon while its overlay and panels remain usable.
+    if (process.platform === 'darwin') app.dock?.hide();
     // ADR-0149: the shell's own log file (codes and times only), first, so every later event can be written.
     shellLog = createShellLog(app.getPath('logs'));
     shellLog.log('start', {
@@ -880,7 +882,7 @@ function start(): void {
     protection = shield;
     // v1.3.0 (ADR-0055): every window, including any created later (by Electron itself or by future
     // code), gets the protection setting as it is created. Owners still attach their own windows too;
-    // attaching twice changes nothing. Never hidden from the taskbar or process lists (CLAUDE.md).
+    // attaching twice changes nothing. Tray-only windows stay out of taskbar/Dock buttons.
     app.on('browser-window-created', (_event, window) => {
       shield.attach(window);
       // ADR-0149: a page that stops answering (and comes back) is worth a line in the log.

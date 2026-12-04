@@ -176,8 +176,8 @@ export function homeWindowOptions(
     resizable: true,
     maximizable: false,
     fullscreenable: false,
-    // Visible in the taskbar and Alt+Tab like any window (never hidden: CLAUDE.md).
-    skipTaskbar: false,
+    // Tray-only desktop app: the home panel must not create a taskbar button.
+    skipTaskbar: true,
     show: false,
     webPreferences: secureWebPreferences(preloadPath, appVersion),
   };

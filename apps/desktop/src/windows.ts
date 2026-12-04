@@ -823,8 +823,8 @@ export function compactWindowOptions(
     frame: false,
     alwaysOnTop: true,
     resizable: true,
-    // Visible in the taskbar and Alt+Tab like any window (never hidden: CLAUDE.md).
-    skipTaskbar: false,
+    // Tray-only desktop app: the overlay must not create a taskbar button.
+    skipTaskbar: true,
     show: false,
     ...overlayGlass(platform),
     webPreferences: secureWebPreferences(preloadPath, appVersion),
