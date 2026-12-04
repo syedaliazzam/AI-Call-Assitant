@@ -52,7 +52,6 @@ function bar(state: CompactState, open = false): string {
       chips={state.chips}
       transcriptOpen={open}
       onTranscript={() => undefined}
-      onClear={() => undefined}
       mac={false}
     />,
   );
@@ -86,12 +85,12 @@ describe('StatusBar (ADR-0118: the transcript bar)', () => {
     // ADR-0085: no title attributes (a native tooltip is a separate, unprotected window).
     expect(html).not.toMatch(/ title="/);
     expect(html).toContain('aria-label="Status bar"');
-    expect(html).toContain('aria-label="Show the transcript"');
+    expect(html).toContain('>Them</span>');
     expect(html).toContain('tell me about');
-    expect(html).toContain('aria-label="Clear transcript"');
-    expect(html).toContain('aria-label="Open the full transcript"');
+    expect(html).not.toContain('aria-label="Clear transcript"');
+    expect(html).toContain('aria-label="Open the transcript"');
     expect(html).toContain('aria-label="Open the answer window"');
-    expect(html).toContain('aria-label="Close transcript and answer windows"');
+    expect(html).not.toContain('Close transcript and answer windows');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('Hide the status bar');
     expect(html).not.toContain('data-status=');
@@ -123,31 +122,18 @@ describe('StatusBar (ADR-0118: the transcript bar)', () => {
     expect(html).toContain('phrase 11<');
     expect(html.indexOf('phrase 2<')).toBeLessThan(html.indexOf('phrase 11<'));
     expect(html).toContain('data-words-line');
-    expect(html).toContain('aria-label="Hide the transcript"');
-    expect(html).toContain('aria-label="Close the full transcript"');
+    expect(html).toContain('aria-label="Close the transcript"');
     expect(html).toContain('aria-pressed="true"');
   });
 });
 
-describe('StatusBar (ADR-0123: what Ctrl+Enter answers now)', () => {
-  it('shows a small "Them" hint on a call and "You" on your own, with the sentence for screen readers', () => {
+describe('StatusBar speaker label', () => {
+  it('shows Them or You beside the live words without a key chip', () => {
     const them = bar({ ...QUIET, pressTarget: 'them' });
-    expect(them).toContain('data-press-hint="them"');
-    expect(them).toContain(
-      'aria-label="Ctrl+Enter answers the other person&#x27;s newest question"',
-    );
     expect(them).toMatch(/>Them</);
-    const you = bar({ ...QUIET, pressTarget: 'you' });
-    expect(you).toContain('data-press-hint="you"');
-    expect(you).toContain('aria-label="Ctrl+Enter answers what you said last"');
+    const you = bar({ ...QUIET, chips: [], pressTarget: 'you' });
     expect(you).toMatch(/text-ui-you[^>]*>You</);
-    // Never a tooltip window (a title is drawn outside the protected overlay).
-    expect(them).not.toContain('title=');
-  });
-
-  it('shows no hint for an older live page or once the call has ended', () => {
-    expect(bar(QUIET)).not.toContain('data-press-hint');
-    expect(bar({ ...QUIET, pressTarget: 'you', ended: true })).not.toContain('data-press-hint');
+    expect(them).not.toContain('data-press-hint');
   });
 });
 
@@ -257,10 +243,10 @@ describe('ControlBar (bar 1)', () => {
     expect(off).toContain('Ctrl+Alt+X');
     const on = bar1({ ...QUIET, clickThrough: true }, () => undefined);
     expect(on).toMatch(/aria-checked="true"[^>]*aria-label="Click-through"/);
-    expect(on).toContain('Click-through: On');
+    expect(on).toContain('press Ctrl+Alt+X to turn off');
   });
 
-  it('ADR-0055 (amended 26 Nov 2026): while the whole overlay passes clicks, shows only the hint in place of Chat, AA, the model and W', () => {
+  it('keeps the controls visible but dimmed while the whole overlay passes clicks', () => {
     const on = { ...QUIET, clickThrough: true };
     const html = bar1(
       on,
@@ -268,20 +254,15 @@ describe('ControlBar (bar 1)', () => {
       () => undefined,
       true,
     );
-    expect(html).toContain('data-click-through-hint');
-    expect(html).toContain('Click-through on — press Ctrl+Alt+X to turn off');
-    // Text, not a control: nothing on the overlay can be pressed in this mode.
-    expect(html).not.toMatch(/<button[^>]*data-click-through-hint/);
-    expect(html).not.toContain('aria-label="Click-through"');
-    expect(html).not.toContain('aria-label="Chat"');
-    expect(html).not.toContain('aria-label="Auto answer"');
+    expect(html).not.toContain('data-click-through-hint');
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('aria-label="Click-through"');
+    expect(html).toContain('aria-label="Chat"');
+    expect(html).toContain('aria-label="Auto answer"');
     // The pinned controls stay (they show the call's state; the shortcut turns the mode off).
     expect(html).toContain('aria-label="Exit: end call"');
     expect(html).toContain('aria-label="Overlay menu"');
-    // A Mac names its own key.
-    expect(bar1(on, () => undefined, undefined, true, true)).toContain(
-      'Click-through on — press ⌘ ⌥ X to turn off',
-    );
+    expect(html).toContain('press Ctrl+Alt+X to turn off');
   });
 
   it('ADR-0055 (amended 26 Nov 2026): Click-through off, or on with its key taken: no hint, W as before', () => {

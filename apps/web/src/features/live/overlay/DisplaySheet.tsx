@@ -23,12 +23,11 @@ import {
   ZOOM_RANGE,
   type ThemeChoice,
 } from '@/core/storage/appearancePrefs';
-import { OVERLAY_OPACITY, type OverlayControlStyle } from '@/core/storage/overlayPrefs';
+import type { OverlayControlStyle } from '@/core/storage/overlayPrefs';
 import { MenuBlock, MenuList, MenuStepper, MenuTheme } from '@/ui/PanelMenu';
 import { BUTTON } from './parts';
 
 /** How much + and − change the opacity. */
-const OPACITY_STEP = 0.05;
 
 /** Props for DisplaySheet. */
 export interface DisplaySheetProps {
@@ -39,9 +38,6 @@ export interface DisplaySheetProps {
   /** The answer text size. */
   fontScale: number;
   /** The chosen panel opacity, where the window can do it. */
-  opacity?: number | undefined;
-  /** Sets the opacity. */
-  onOpacity?: ((value: number) => void) | undefined;
   /** The stable control-bar presentation. */
   controlStyle?: OverlayControlStyle;
   /** Changes the control-bar presentation. */
@@ -59,7 +55,7 @@ export interface DisplaySheetProps {
  * Rendered by: CompactView.tsx
  */
 export const DisplaySheet = forwardRef<HTMLDivElement, DisplaySheetProps>(function DisplaySheet(
-  { theme, zoom, fontScale, opacity, onOpacity, controlStyle = 'icons', onControlStyle, onBack },
+  { theme, zoom, fontScale, controlStyle = 'icons', onControlStyle, onBack },
   ref,
 ) {
   return (
@@ -88,24 +84,6 @@ export const DisplaySheet = forwardRef<HTMLDivElement, DisplaySheetProps>(functi
           onReset={() => setZoom(ZOOM_RANGE.default)}
         />
         <MenuTheme value={theme} onChange={(choice) => setTheme(choice, 'call')} />
-        {opacity !== undefined && onOpacity && (
-          <label className="flex min-h-10 items-center gap-3 px-3 text-input text-ui-text">
-            <span>Opacity</span>
-            <input
-              aria-label="Overlay opacity"
-              className="min-w-0 flex-1 accent-ui-primary"
-              type="range"
-              min={OVERLAY_OPACITY.min}
-              max={OVERLAY_OPACITY.max}
-              step={OPACITY_STEP}
-              value={opacity}
-              onChange={(event) => onOpacity(Number(event.currentTarget.value))}
-            />
-            <span className="w-10 text-right text-[12px] tabular-nums text-ui-muted">
-              {Math.round(opacity * 100)}%
-            </span>
-          </label>
-        )}
         <MenuList
           label="Control style"
           value={controlStyle}

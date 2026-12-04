@@ -75,8 +75,8 @@ describe('overlayPrefs', () => {
     expect(getOverlayControlStyle()).toBe('icons');
   });
 
-  it('keeps the panel opacity in range, 82% by default', () => {
-    expect(getOverlayOpacity()).toBe(0.82);
+  it('keeps the panel opacity in range, 50% by default', () => {
+    expect(getOverlayOpacity()).toBe(0.5);
     setOverlayOpacityPref(0.6);
     expect(getOverlayOpacity()).toBe(0.6);
     setOverlayOpacityPref(0.1);
@@ -87,7 +87,7 @@ describe('overlayPrefs', () => {
 
   it('migrates the old stored value once: 1 (the old default) becomes the default, a choice is kept', () => {
     stored.set(OVERLAY_OPACITY_KEY, '1');
-    expect(getOverlayOpacity()).toBe(0.82);
+    expect(getOverlayOpacity()).toBe(0.5);
     expect(stored.has(OVERLAY_OPACITY_KEY)).toBe(false);
     stored.clear();
     stored.set(OVERLAY_OPACITY_KEY, '0.5');
@@ -97,7 +97,7 @@ describe('overlayPrefs', () => {
     expect(getOverlayOpacity()).toBe(OVERLAY_OPACITY.min);
     stored.clear();
     stored.set(OVERLAY_OPACITY_KEY, 'garbage');
-    expect(getOverlayOpacity()).toBe(0.82);
+    expect(getOverlayOpacity()).toBe(0.5);
     // A value already under the new key wins over an old one.
     stored.clear();
     stored.set(OVERLAY_PANEL_ALPHA_KEY, '0.45');

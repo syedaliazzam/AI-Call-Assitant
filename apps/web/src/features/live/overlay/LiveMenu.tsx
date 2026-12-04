@@ -42,6 +42,7 @@ import { forwardRef, useState } from 'react';
 import { setTraceEnabled, traceEnabled } from '@/core/live/callTimings';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import type { AnswerModel } from '@/core/storage/types';
+import { OVERLAY_OPACITY } from '@/core/storage/overlayPrefs';
 import { PRIVATE_LABEL, privateHint, privateNote } from '@/features/privacy/usePrivate';
 import { ChevronDownIcon, GridIcon, MonitorIcon, PenIcon } from '@/ui/icons';
 // ADR-0128: the Click-through key in words, from the one source (the menu opens after the bars subscribed).
@@ -58,6 +59,7 @@ export const RECORDING_TYPE_OPTIONS: readonly { value: RecordingKind; label: str
 
 /** The icons in the rows this file adds. */
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true, className: 'shrink-0' } as const;
+const OPACITY_STEP = 0.05;
 
 /** Each position's name, for its button (ADR-0056). */
 export const POSITION_NAMES: Readonly<Record<OverlayPreset, string>> = {
@@ -143,6 +145,10 @@ export interface LiveMenuProps {
   email?: string | null | undefined;
   /** Opens the Display sheet (Zoom, Theme, Opacity, Answer text size: DisplaySheet.tsx). */
   onDisplay: () => void;
+  /** Current overlay background opacity; absent in a solid browser window. */
+  opacity?: number | undefined;
+  /** Changes overlay background opacity. */
+  onOpacity?: ((value: number) => void) | undefined;
   /** Opens the dashboard, where this app has a separate window for it. */
   onDashboard?: (() => void) | undefined;
   /** Opens the user guide, likewise. */
@@ -249,9 +255,27 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
         <MenuAction
           label="Display"
           icon={<MonitorCog {...ICON} />}
-          info="Zoom, theme, opacity and answer text size."
+          info="Zoom, theme and answer text size."
           onSelect={props.onDisplay}
         />
+        {props.opacity !== undefined && props.onOpacity && (
+          <label className="flex min-h-10 items-center gap-3 px-3 text-input text-ui-text">
+            <span>Opacity</span>
+            <input
+              aria-label="Overlay opacity"
+              className="min-w-0 flex-1 accent-ui-primary"
+              type="range"
+              min={OVERLAY_OPACITY.min}
+              max={OVERLAY_OPACITY.max}
+              step={OPACITY_STEP}
+              value={props.opacity}
+              onChange={(event) => props.onOpacity?.(Number(event.currentTarget.value))}
+            />
+            <span className="w-10 text-right text-[12px] tabular-nums text-ui-muted">
+              {Math.round(props.opacity * 100)}%
+            </span>
+          </label>
+        )}
       </MenuBlock>
 
       <MenuBlock>

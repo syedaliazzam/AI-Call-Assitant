@@ -22,3 +22,9 @@ Electron has no supported Windows API for showing one window simultaneously on e
 ## Validation
 
 Targeted typecheck, lint and unit tests cover window levels/lifecycle, hotkey scoping and fallbacks, persistence, controls and key mapping. Manual Windows and macOS checks remain required for Alt-Tab, full-screen Chrome/Zoom, Spaces, edge/corner resize and editing-key release.
+
+## Amendment: independent overlay windows
+
+The transcript and answer now open, close and resize independently. Each has eight edge/corner resize targets and its own remembered size; changing one does not open or resize the other. The containing transparent shell grows only to contain them, and icon collapse restores the same open windows and sizes.
+
+The status row contains the live speaker/words and one toggle each for transcript and answer. Chat remains Ask AI on the script bar. Click-through keeps every script-bar control visible but dimmed, uses a small green ring on W, and moves the shortcut instruction to its tooltip. Opacity is top-level in the menu and defaults to 50% only when unset; Zoom and Theme remain under Display. Private/content protection, taskbar/Dock presence and hotkey registration are unchanged.

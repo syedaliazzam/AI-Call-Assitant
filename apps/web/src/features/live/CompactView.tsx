@@ -124,13 +124,13 @@ import {
 } from '@/core/storage/appearancePrefs';
 import {
   getOverlayPanelsWidth,
-  getOverlaySplit,
+  getOverlayWindowSize,
   OVERLAY_OPACITY,
   OVERLAY_PANELS_WIDTH,
-  setOverlayPanelsWidth,
-  setOverlaySplit,
+  setOverlayWindowSize,
   type OverlayPanels,
   type OverlayControlStyle,
+  type OverlayWindowSize,
 } from '@/core/storage/overlayPrefs';
 import type { CompassCommand } from '@/core/compass/panel';
 import {
@@ -179,19 +179,16 @@ import {
 } from './overlay/ModelChoice';
 import { downloadCallLog } from '@/core/live/callLogDownload';
 import { OverlayAnswer } from './overlay/OverlayAnswer';
-import { PanelSplit } from './overlay/PanelSplit';
 import {
   columnAlignClass,
   gripSide,
   overlayColumn,
   PAIR_ROW_MIN,
-  pairWidthStyle,
   panelsShare,
   panelsWidthStyle,
-  widthShareAfterDrag,
 } from './overlay/panelWidth';
 import { ownResizeObserver, pieceClass, type LevelStore } from './overlay/parts';
-import { ResizeGrips, type WidthDrag } from './overlay/ResizeGrips';
+import { PanelResizeGrips, ResizeGrips } from './overlay/ResizeGrips';
 import { ScriptBar } from './overlay/ScriptBar';
 import { StatusBar } from './overlay/StatusBar';
 import { statusMessage } from './overlay/statusLine';
@@ -515,23 +512,27 @@ export function CompactView(props: CompactViewProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [icon, setIcon] = useState(false);
   // Clear hides the words on screen at once; the live page keeps them out from then on.
-  const [clearedChips, setClearedChips] = useState<readonly string[]>([]);
   const [scriptInput, setScriptInput] = useState(false);
   const [neededHeight, setNeededHeight] = useState(0);
   // ADR-0085: the transcript's share of the width side by side (the divider; remembered per device).
-  const [split, setSplit] = useState(getOverlaySplit);
   // ADR-0113: the panels' own width, a share of the bars' width (the answer's corner grip; remembered per
   // device), and the share the answer panel's button strip needs (measured; the width never goes under it).
   // ADR-0115: null until the user drags the grip; the default then depends on the panels open (panelsShare()).
-  const [panelsWidth, setPanelsWidth] = useState<number | null>(getOverlayPanelsWidth);
+  const [panelsWidth] = useState<number | null>(getOverlayPanelsWidth);
   const [stripShare, setStripShare] = useState(0);
   // ADR-0113: the bars' column (as wide as bar 1), bar 1's own box (its lists float from it), the answer panel.
   const barsColumn = useRef<HTMLDivElement>(null);
   const barsBlock = useRef<HTMLDivElement>(null);
   const answerPanel = useRef<HTMLDivElement>(null);
+  const transcriptPanel = useRef<HTMLDivElement>(null);
+  const [answerWindowSize, setAnswerWindowSize] = useState<OverlayWindowSize | null>(() =>
+    getOverlayWindowSize('answer'),
+  );
+  const [transcriptWindowSize, setTranscriptWindowSize] = useState<OverlayWindowSize | null>(() =>
+    getOverlayWindowSize('transcript'),
+  );
+  const panelResizeStart = useRef<Partial<Record<'answer' | 'transcript', OverlayWindowSize>>>({});
   // ADR-0113: the grip's drag while it runs: where it started, the width then, and its limits.
-  const widthDragFrom = useRef<{ x: number; width: number; min: number; max: number } | null>(null);
-  const latestWidth = useRef(panelsWidth);
   const popupElement = useRef<HTMLDivElement>(null);
   const barsEnd = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -549,6 +550,32 @@ export function CompactView(props: CompactViewProps) {
   const [contentHeight, setContentHeight] = useState<number | undefined>(undefined);
   // ADR-0105: the content height held for the answer shown (it only grows while that answer shows).
   const answerHeld = useRef<HeldHeight | null>(null);
+
+  const resizePanel = (which: 'answer' | 'transcript', step: OverlayResizeStep) => {
+    const element = which === 'answer' ? answerPanel.current : transcriptPanel.current;
+    if (!element) return;
+    if (step.phase === 'start') {
+      panelResizeStart.current[which] = {
+        width: element.getBoundingClientRect().width,
+        height: element.getBoundingClientRect().height,
+      };
+      return;
+    }
+    const start = panelResizeStart.current[which];
+    if (!start) return;
+    const horizontal = step.edge.includes('e') ? step.dx : step.edge.includes('w') ? -step.dx : 0;
+    const vertical = step.edge.includes('s') ? step.dy : step.edge.includes('n') ? -step.dy : 0;
+    const size = {
+      width: Math.max(which === 'answer' ? 340 : 240, Math.min(900, start.width + horizontal)),
+      height: Math.max(160, Math.min(900, start.height + vertical)),
+    };
+    if (which === 'answer') setAnswerWindowSize(size);
+    else setTranscriptWindowSize(size);
+    if (step.phase === 'end') {
+      setOverlayWindowSize(which, size);
+      delete panelResizeStart.current[which];
+    }
+  };
   // ADR-0056: the bottom row mirrors the overlay, so it grows upward from the bars.
   const up = props.position ? overlayRow(props.position) === 'bottom' : false;
   // ADR-0113: and its column lines the pieces up on the left, in the middle or on the right.
@@ -741,6 +768,10 @@ export function CompactView(props: CompactViewProps) {
       : collapsed
         ? 'collapsed'
         : 'full';
+  const independentRowMin = Math.max(
+    pairRowMin ?? 0,
+    (transcriptWindowSize?.width ?? 300) + (answerWindowSize?.width ?? 420) + 6,
+  );
   const onModeRef = useRef(props.onMode);
   const onLayout = useRef(props.onLayout);
   useEffect(() => {
@@ -761,19 +792,16 @@ export function CompactView(props: CompactViewProps) {
     onResize: props.onResize,
     root,
     bar1: barsBlock,
-    ...(pairRowMin === undefined ? {} : { rowMin: pairRowMin }),
+    ...(!sideOpen || !panels.answer ? {} : { rowMin: independentRowMin }),
   });
 
   /**
-   * ADR-0119 amended: opens or closes the full transcript. Opening it opens the answer panel beside it too (like
-   * ParakeetAI: the transcript and the answer side by side); closing it leaves the answer as it is.
+   * Opens or closes the transcript without changing the answer window.
    *
-   * @param open True to open.
+   * @param open Whether to open it.
    */
   const openTranscript = (open: boolean): void => {
-    onPanels(
-      open ? { ...panels, transcript: true, answer: true } : { ...panels, transcript: false },
-    );
+    onPanels({ ...panels, transcript: open });
   };
 
   // ADR-0085: the zoom reaches <html> in CompactLive's effect (useAppearance), after this view's layout
@@ -862,18 +890,9 @@ export function CompactView(props: CompactViewProps) {
     const stacked = stackedPanels(area, panelElements);
     // ADR-0124: side by side the transcript is as tall as the answer and scrolls inside itself, so only the
     // answer (at least its default height) sets the window's height; the transcript's hidden lines never do.
-    const sizing =
-      !stacked && panelElements.length > 1
-        ? panelElements.filter(
-            (panel) =>
-              !panel.hasAttribute('data-transcript-panel') &&
-              // ADR-0166: Compass is as tall as the answer too.
-              !panel.hasAttribute('data-compass-panel'),
-          )
-        : panelElements;
     const panelExtents = stacked
       ? [stackedExtentOf(panelElements, up, height)]
-      : sizing.map((panel) => naturalExtentOf(panel, up, height));
+      : panelElements.map((panel) => naturalExtentOf(panel, up, height));
     const pieces = [...page.querySelectorAll<HTMLElement>(`[${BARS_ATTRIBUTE}]`)].map((piece) =>
       extentOf(piece, up, height),
     );
@@ -925,25 +944,6 @@ export function CompactView(props: CompactViewProps) {
   // window); its height is copied to --k-pair-height on the panels' area whenever it changes (an observer, so a
   // streaming answer and a re-wrap at a new width are followed), and the transcript panel uses it side by side
   // (a container query; stacked under 600 px it is ignored). Written to the style directly: no re-render.
-  const pairOpen = (sideOpen || stripOpen) && panels.answer;
-  useLayoutEffect(() => {
-    const area = panelsArea.current;
-    const panel = answerPanel.current;
-    if (!area) return;
-    if (!pairOpen || !panel) {
-      area.style.removeProperty('--k-pair-height');
-      return;
-    }
-    const apply = () => area.style.setProperty('--k-pair-height', `${panel.offsetHeight}px`);
-    apply();
-    // jsdom (unit tests) has no ResizeObserver. ADR-0107: the observer of the panel's own window.
-    const Observer = ownResizeObserver(panel);
-    if (!Observer) return;
-    const observer = new Observer(apply);
-    observer.observe(panel);
-    return () => observer.disconnect();
-  }, [pairOpen, collapsed, icon, scriptBar]);
-
   // ADR-0113: the share of the bars' width the answer panel's button strip needs, measured after every
   // render that can change it (the panel opening, Stop while streaming, "1 of N", a new window width or zoom:
   // zoomPass follows the panels' content changing size). A new value only when it moves by more than 0.5 %.
@@ -956,52 +956,6 @@ export function CompactView(props: CompactViewProps) {
     const share = Math.min(1, answerMinShare(panel, bars));
     setStripShare((was) => (Math.abs(was - share) > 0.005 ? share : was));
   }, [panels.answer, streamingAnswer, answerTotal, zoom, zoomPass, collapsed, icon, scriptBar]);
-
-  /**
-   * ADR-0113: a drag of the answer panel's corner grip sideways: the panels' own width follows it (the
-   * window's does not), between the button strip and the bars' width, and is remembered when it ends.
-   *
-   * @param phase   'start', 'move' or 'end'.
-   * @param clientX The pointer's x, in the page's client coordinates.
-   */
-  const widthDrag: WidthDrag = (phase, clientX) => {
-    // ADR-0119 amended: the pair's row has its own width (1.4 × bar 1); the dragged share is the answer alone's.
-    if (sideOpen && panels.answer) {
-      widthDragFrom.current = null;
-      return;
-    }
-    if (phase === 'start') {
-      const bars = barsColumn.current?.getBoundingClientRect().width ?? 0;
-      const block = panelsArea.current?.getBoundingClientRect().width ?? 0;
-      const panel = answerPanel.current;
-      widthDragFrom.current = {
-        x: clientX,
-        width: block,
-        min: panel ? answerMinWidth(panel) : 0,
-        max: bars,
-      };
-      return;
-    }
-    const from = widthDragFrom.current;
-    if (!from) return;
-    const share = widthShareAfterDrag({
-      startWidth: from.width,
-      dx: clientX - from.x,
-      // ADR-0124 amended: by the position's column (centred, both edges move).
-      column,
-      min: from.min,
-      max: from.max,
-    });
-    if (share !== null) {
-      latestWidth.current = share;
-      setPanelsWidth(share);
-    }
-    if (phase === 'end') {
-      widthDragFrom.current = null;
-      // ADR-0115: null only if the bars had no width all drag long; then nothing was chosen to remember.
-      if (latestWidth.current !== null) setOverlayPanelsWidth(latestWidth.current);
-    }
-  };
 
   useEffect(() => {
     onLayout.current?.({
@@ -1154,12 +1108,6 @@ export function CompactView(props: CompactViewProps) {
     onCommand({ type: 'call-window' });
   };
 
-  /** Clears the words on screen, in the strip and the panel. */
-  const clearTranscript = () => {
-    setClearedChips((state?.chips ?? []).map((chip) => chip.id));
-    onCommand({ type: 'clear-transcript' });
-  };
-
   if (scriptBar && state && !state.ended) {
     return (
       <ScriptBar
@@ -1173,7 +1121,7 @@ export function CompactView(props: CompactViewProps) {
     );
   }
 
-  const chips = (state?.chips ?? []).filter((chip) => !clearedChips.includes(chip.id));
+  const chips = state?.chips ?? [];
   const piece = pieceClass(glass);
   // A solid picture-in-picture window stays dark: nothing shows through it.
   const themeClass = glass && props.resolvedTheme === 'light' ? 'k-light' : 'k-dark';
@@ -1203,8 +1151,9 @@ export function CompactView(props: CompactViewProps) {
   }
 
   const both = sideOpen && panels.answer;
+  const independentPairWidth =
+    (transcriptWindowSize?.width ?? 300) + (answerWindowSize?.width ?? 420) + 6;
   // ADR-0166: the transcript beside the answer keeps its divider (the split) also with Compass.
-  const transcriptPair = panels.transcript && panels.answer;
   // ADR-0105: the answer panel's default height, while an answer shows (none for the empty panel). ADR-0124:
   // and with the transcript open beside it, so the pair (the transcript is as tall as the answer) is never
   // shorter than a typical answer, even before the first one.
@@ -1224,14 +1173,8 @@ export function CompactView(props: CompactViewProps) {
       onTranscript={toggleLeft}
       answerOpen={panels.answer}
       onAnswer={(open) => onPanels({ ...panels, answer: open })}
-      onCloseBoth={() => {
-        setLeftHidden(true);
-        onPanels({ transcript: false, answer: false });
-      }}
       leftSide={compassIn}
-      onClear={clearTranscript}
       mac={mac}
-      levels={levels}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it
@@ -1345,6 +1288,8 @@ export function CompactView(props: CompactViewProps) {
               onProtection={props.onProtection}
               email={props.email}
               onDisplay={() => setPopup('display')}
+              opacity={props.windowSettings?.opacity}
+              onOpacity={props.windowSettings?.onOpacity}
               onPreferences={() => setPopup('preferences')}
               onDashboard={
                 props.onDashboard
@@ -1415,8 +1360,6 @@ export function CompactView(props: CompactViewProps) {
               theme={props.theme ?? THEME_DEFAULTS.call}
               zoom={zoom}
               fontScale={fontScale}
-              opacity={props.windowSettings?.opacity}
-              onOpacity={props.windowSettings?.onOpacity}
               controlStyle={props.windowSettings?.controlStyle ?? 'icons'}
               onControlStyle={props.windowSettings?.onControlStyle ?? (() => undefined)}
               onBack={() => setPopup('menu')}
@@ -1543,7 +1486,7 @@ export function CompactView(props: CompactViewProps) {
                     // ADR-0115: the user's width, else 62 % for the answer alone (panelsShare()); never under the
                     // button strip. The transcript alone fills the bars' width.
                     width: both
-                      ? pairWidthStyle(pairRowMin)
+                      ? `min(100cqw, ${independentPairWidth}px)`
                       : panels.answer
                         ? // ADR-0166: beside the collapsed strip the answer keeps its own width.
                           stripOpen
@@ -1562,7 +1505,6 @@ export function CompactView(props: CompactViewProps) {
                     data-panels-area=""
                     className={`flex min-h-0 flex-1 gap-1.5 ${panelsLayout(both, up)}`}
                     {...(compassIn ? { 'data-compass': '' } : {})}
-                    style={{ '--k-split': `${Math.round(split * 1000) / 10}%` } as CSSProperties}
                   >
                     {stripOpen && (
                       // ADR-0166: Compass collapsed: the progress, and a press opens it. As tall as the answer.
@@ -1606,14 +1548,25 @@ export function CompactView(props: CompactViewProps) {
                     )}
                     {panels.transcript && (
                       <div
+                        ref={transcriptPanel}
                         data-panel=""
                         data-transcript-panel=""
+                        style={
+                          transcriptWindowSize
+                            ? {
+                                width: transcriptWindowSize.width,
+                                height: transcriptWindowSize.height,
+                              }
+                            : both
+                              ? { width: 300 }
+                              : undefined
+                        }
                         // ADR-0085: side by side its width is the split (at least 240); alone it fills the width. A
                         // container of its own, so its header's key-caps follow the panel's width, not the window's.
                         // ADR-0124 (like ParakeetAI): side by side it is exactly as tall as the answer panel
                         // (--k-pair-height, kept equal to the answer's height below) and scrolls inside itself, with
                         // "Scroll to bottom" when scrolled up; its own length never makes the window taller.
-                        className={`${piece} @container flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both ? '@min-[600px]/overlay:min-w-[240px] @min-[600px]/overlay:grow-0 @min-[600px]/overlay:basis-(--k-split) @min-[600px]/overlay:h-[var(--k-pair-height,auto)]' : ''}`}
+                        className={`${piece} @container relative flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both ? '@min-[600px]/overlay:w-[300px] @min-[600px]/overlay:min-w-[240px] @min-[600px]/overlay:grow-0 @min-[600px]/overlay:shrink-0' : ''}`}
                       >
                         {tabsOnTranscript && (
                           <LeftTabs
@@ -1630,16 +1583,8 @@ export function CompactView(props: CompactViewProps) {
                           onCommand={onCommand}
                           fontScale={fontScale}
                         />
+                        <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
                       </div>
-                    )}
-                    {transcriptPair && (
-                      <PanelSplit
-                        ratio={split}
-                        area={panelsArea}
-                        onMove={setSplit}
-                        onCommit={setOverlaySplit}
-                        up={up}
-                      />
                     )}
                     {panels.answer && (
                       <div
@@ -1651,16 +1596,24 @@ export function CompactView(props: CompactViewProps) {
                         {...(answerMin === null ? {} : { 'data-min-height': answerMin })}
                         // ADR-0107 (fixes a 1.7.1 regression): stacked under the transcript (both open, under 600 CSS
                         // px), the default height leaves the transcript 7.5 rem; it was squeezed to ~10 px.
-                        style={
-                          answerMin === null
-                            ? undefined
+                        style={{
+                          ...(answerMin === null
+                            ? {}
                             : {
                                 minHeight: `min(${answerMin}px, calc(100% - var(--k-stack-reserve, 0px)))`,
+                              }),
+                          ...(answerWindowSize
+                            ? {
+                                width: answerWindowSize.width,
+                                height: answerWindowSize.height,
                               }
-                        }
+                            : both
+                              ? { width: 420 }
+                              : {}),
+                        }}
                         // ADR-0085: side by side it takes the rest, at least 340. ADR-0113: otherwise never narrower
                         // than its button strip (min-w-max: the text below the strip is size-contained).
-                        className={`${piece} flex max-h-full min-h-0 min-w-max flex-1 flex-col overflow-hidden ${both ? `[--k-stack-reserve:7.5rem] ${compassIn ? '@min-[600px]/overlay:min-w-[420px]' : '@min-[600px]/overlay:min-w-[340px]'} @min-[600px]/overlay:[--k-stack-reserve:0px]` : ''}`}
+                        className={`${piece} relative flex max-h-full min-h-0 min-w-max flex-1 flex-col overflow-hidden ${both ? `[--k-stack-reserve:7.5rem] ${compassIn ? '@min-[600px]/overlay:min-w-[420px]' : '@min-[600px]/overlay:min-w-[340px]'} @min-[600px]/overlay:grow-0 @min-[600px]/overlay:[--k-stack-reserve:0px]` : ''}`}
                       >
                         {tabsOnTranscript && (
                           // ADR-0166: the question stays in view while the transcript has the left side.
@@ -1672,12 +1625,11 @@ export function CompactView(props: CompactViewProps) {
                           onCollapse={() => onPanels({ ...panels, answer: false })}
                           mac={mac}
                           fontScale={fontScale}
-                          onResize={onResize}
                           copy={copy}
-                          onWidthDrag={widthDrag}
                           // ADR-0124 amended: the grip sits on the side that moves for the position's column.
                           gripSide={gripSide(column)}
                         />
+                        <PanelResizeGrips onResize={(step) => resizePanel('answer', step)} />
                       </div>
                     )}
                   </div>
