@@ -34,6 +34,12 @@ export const OVERLAY_OPACITY_KEY = 'kite.overlayOpacity';
 /** The key for the panel's background opacity (v1.0.3). */
 export const OVERLAY_PANEL_ALPHA_KEY = 'kite.overlayPanelAlpha';
 
+/** The key for the explicit labelled/icon-only control-bar choice. */
+export const OVERLAY_CONTROL_STYLE_KEY = 'kite.overlayControlStyle';
+
+/** The two stable control-bar presentations. */
+export type OverlayControlStyle = 'labels' | 'icons';
+
 /** The old fade key (on by default, solid under the pointer): ignored since v1.0.3. */
 export const OVERLAY_FADE_KEY = 'kite.overlayFade';
 
@@ -352,6 +358,16 @@ export function getOverlayOpacity(): number {
  */
 export function setOverlayOpacityPref(value: number): void {
   write(OVERLAY_PANEL_ALPHA_KEY, String(clampOpacity(value)));
+}
+
+/** Reads the explicit control-bar presentation. Icon-only is the stable compact default. */
+export function getOverlayControlStyle(): OverlayControlStyle {
+  return read(OVERLAY_CONTROL_STYLE_KEY) === 'labels' ? 'labels' : 'icons';
+}
+
+/** Remembers whether the control bar uses labels or icons. */
+export function setOverlayControlStyle(value: OverlayControlStyle): void {
+  write(OVERLAY_CONTROL_STYLE_KEY, value);
 }
 
 /**

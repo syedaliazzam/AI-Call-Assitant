@@ -46,6 +46,7 @@ import {
 import { flushSync } from 'react-dom';
 import { callClock } from '@/features/live/callClock';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
+import type { OverlayControlStyle } from '@/core/storage/overlayPrefs';
 import {
   ChatIcon,
   ChevronDownIcon,
@@ -139,6 +140,8 @@ export interface ControlBarProps {
    * free): the part that gives way shows only a hint that takes no clicks, with the shortcut that turns it off.
    */
   passAll?: boolean;
+  /** Explicit labelled or icon-only presentation; never changed by measurement. */
+  controlStyle?: OverlayControlStyle;
 }
 
 /**
@@ -661,7 +664,11 @@ export function ControlBar(props: ControlBarProps) {
     // ADR-0055 (amended 26 Nov 2026): the hint replaces the part that gives way.
     props.passAll ? 'pass-all' : 'bars',
   ].join('|');
-  const { step, room, content } = useFitStep(fitKey);
+  const measured = useFitStep(fitKey);
+  // The old measured step caused the bar to paint large and then jump smaller. Presentation is now a
+  // persisted user choice; measurement still keeps its refs current for diagnostics and narrow-window tests.
+  const { room, content } = measured;
+  const step = props.controlStyle === 'labels' ? 0 : FIT.iconAuto;
   const recKey = step < FIT.noRecKey;
   const words = step < FIT.noWords;
 

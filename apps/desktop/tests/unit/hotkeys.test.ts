@@ -19,6 +19,7 @@ import {
   askKiteHeldOutsideCalls,
   DEFAULT_GLOBAL_HOTKEYS,
   FOCUSED_HOTKEYS,
+  LEGACY_CONFLICT_HOTKEYS,
   globalHotkeys,
   SCREENSHOT_SEND_HOTKEY,
   TRANSCRIPT_HOTKEY,
@@ -38,6 +39,9 @@ import { createHotkeys, installHotkeys, isKiteSender } from '../../src/hotkeys';
 
 /** The Kite origin used in these tests. */
 const ORIGIN = 'https://kite-call-assistant.vercel.app';
+
+/** Silent migration accelerators registered beside the visible defaults. */
+const LEGACY_COUNT = Object.values(LEGACY_CONFLICT_HOTKEYS).flat().length;
 
 /**
  * A fake globalShortcut: records registrations and lets the test press a shortcut.
@@ -79,7 +83,12 @@ describe('createHotkeys', () => {
     const hotkeys = createHotkeys(globalShortcut, send);
     const statuses = hotkeys.enable();
     expect(statuses.every((status) => status.registered)).toBe(true);
-    expect([...callbacks.keys()].sort()).toEqual(Object.values(DEFAULT_GLOBAL_HOTKEYS).sort());
+    expect([...callbacks.keys()].sort()).toEqual(
+      [
+        ...Object.values(DEFAULT_GLOBAL_HOTKEYS),
+        ...Object.values(LEGACY_CONFLICT_HOTKEYS).flat(),
+      ].sort(),
+    );
     press('CommandOrControl+Enter');
     // ADR-0174: Ctrl+Shift+Left jumps a spot and Ctrl+Alt+Left is the previous answer; the nudge is Ctrl+Alt+Shift+Left.
     press('CommandOrControl+Shift+Left');
@@ -106,7 +115,7 @@ describe('createHotkeys', () => {
     hotkeys.disable();
     expect(globalShortcut.unregister).not.toHaveBeenCalledWith('CommandOrControl+Alt+Y');
     expect(globalShortcut.unregister).toHaveBeenCalledTimes(
-      Object.keys(DEFAULT_GLOBAL_HOTKEYS).length - 1,
+      Object.keys(DEFAULT_GLOBAL_HOTKEYS).length - 1 + LEGACY_COUNT,
     );
   });
 
@@ -126,10 +135,32 @@ describe('createHotkeys', () => {
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
     hotkeys.enable();
     hotkeys.enable();
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT);
     hotkeys.disable();
     expect(callbacks.size).toBe(0);
     expect(hotkeys.enabled()).toBe(false);
+  });
+
+  it('releases editing/navigation keys while hidden or icon-only and restores both primary and backup', () => {
+    const { globalShortcut, callbacks } = fakeGlobalShortcut();
+    const hotkeys = createHotkeys(globalShortcut, vi.fn());
+    hotkeys.enable();
+    expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS.prev)).toBe(true);
+    expect(callbacks.has('CommandOrControl+Alt+Left')).toBe(true);
+    expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS['overlay-toggle'])).toBe(true);
+
+    hotkeys.setConflictKeysActive(false);
+    for (const action of ['prev', 'next', 'clear', 'clear-transcript'] as const) {
+      expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS[action]), action).toBe(false);
+      for (const backup of LEGACY_CONFLICT_HOTKEYS[action] ?? []) {
+        expect(callbacks.has(backup), backup).toBe(false);
+      }
+    }
+    expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS['overlay-toggle'])).toBe(true);
+
+    hotkeys.setConflictKeysActive(true);
+    expect(callbacks.has(DEFAULT_GLOBAL_HOTKEYS.next)).toBe(true);
+    expect(callbacks.has('CommandOrControl+Alt+Right')).toBe(true);
   });
 });
 
@@ -165,7 +196,7 @@ describe('installHotkeys', () => {
 
     expect(() => setHotkeys(eventFrom('https://example.com/'), false)).toThrow(/Kite page/);
     // Every call shortcut but the taken one, and Ask Kite, which is held for as long as the app runs.
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT);
     expect(await setHotkeys(eventFrom(`${ORIGIN}/`), false)).toEqual([]);
     expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
     // Anything but true turns them off.
@@ -270,7 +301,7 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
       'overlay-toggle',
     ]);
     expect(hotkeys.enabled()).toBe(false);
-    expect(globalShortcut.unregister).toHaveBeenCalledTimes(statuses.length - 1);
+    expect(globalShortcut.unregister).toHaveBeenCalledTimes(statuses.length - 1 + LEGACY_COUNT);
     void callbacks;
   });
 
@@ -640,7 +671,13 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const { controller, sendToPage, overlayAction } = macInstall(globalShortcut);
     controller.enable();
     expect([...callbacks.keys()].sort()).toEqual(
-      [...Object.values(globalHotkeys(true)), 'Command+Alt+K'].sort(),
+      [
+        ...Object.values(globalHotkeys(true)),
+        ...Object.values(LEGACY_CONFLICT_HOTKEYS)
+          .flat()
+          .map((key) => key.replace('CommandOrControl', 'Command')),
+        'Command+Alt+K',
+      ].sort(),
     );
     for (const key of callbacks.keys()) expect(key, key).toMatch(/^Command\+/);
     for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Control/);
@@ -663,9 +700,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
       'overlay-row-top',
     ]);
     const statuses = controller.check();
-    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe(
-      'Command+Alt+Left',
-    );
+    expect(statuses.find((status) => status.action === 'prev')?.accelerator).toBe('Command+Left');
     expect(statuses.find((status) => status.action === 'transcript')?.accelerator).toBe(
       'Command+Alt+T',
     );
@@ -685,7 +720,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     // The call starts (the live page turns the keys on).
     const statuses = (await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), true)) as HotkeyStatus[];
     expect(onCallChange).toHaveBeenLastCalledWith(true);
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + 1);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT + 1);
     expect(callbacks.has('Command+Alt+K')).toBe(true);
     expect(statuses.map((status) => status.action)).toContain('ask-kite');
     // Escape joins while a voice question listens.
@@ -705,7 +740,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     expect(callbacks.size).toBe(0);
     // A second call holds them again; quitting releases them.
     await setHotkeys(eventFrom(`${ORIGIN}/live/s2`), true);
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + 1);
+    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT + 1);
   });
 
   it('releases every key when the app quits mid-call, and never releases a key another app holds', () => {

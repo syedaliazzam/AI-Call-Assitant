@@ -24,10 +24,12 @@ import {
 } from '@/core/live/liveChannel';
 import {
   getOverlayFade,
+  getOverlayControlStyle,
   getOverlayOpacity,
   getOverlayPanels,
   paintedOpacity,
   setOverlayOpacityPref,
+  setOverlayControlStyle,
   setOverlayPanels,
   type OverlayPanels,
 } from '@/core/storage/overlayPrefs';
@@ -131,6 +133,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   const [askedEmail, setAskedEmail] = useState<string | null>(null);
   const { state: protection, change: changeProtection } = usePrivate();
   const [opacity, setOpacity] = useState(getOverlayOpacity);
+  const [controlStyle, changeControlStyle] = useState(getOverlayControlStyle);
   const [fade] = useState(getOverlayFade);
   const [panels, setPanels] = useState<OverlayPanels>(getOverlayPanels);
   // The pointer is over the overlay: a state (not a ref) so the panel's background opacity
@@ -340,18 +343,19 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         onHelp={() => openDashboard('/help')}
         onEditSession={() => openDashboard(`/sessions/${sessionId}/edit`)}
         onProtection={changeProtection}
-        {...(windowControls
-          ? {
-              windowSettings: {
-                opacity,
-                panelAlpha,
-                onOpacity: (value: number) => {
-                  setOpacity(value);
-                  setOverlayOpacityPref(value);
-                },
-              },
-            }
-          : {})}
+        windowSettings={{
+          opacity,
+          panelAlpha,
+          onOpacity: (value: number) => {
+            setOpacity(value);
+            setOverlayOpacityPref(value);
+          },
+          controlStyle,
+          onControlStyle: (value) => {
+            changeControlStyle(value);
+            setOverlayControlStyle(value);
+          },
+        }}
       />
     </div>
   );

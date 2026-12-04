@@ -988,6 +988,7 @@ function start(): void {
         // the main window closes itself once the notes are saved.
         if (mainWindow?.isMinimized() && !callWindowFromPanel) mainWindow.restore();
       },
+      onInteractiveChange: (active) => hotkeys?.setConflictKeysActive(active),
     });
     installCompactWindows(
       ipcMain,

@@ -1,8 +1,8 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.92.0"
+version: "4.93.0"
 status: "Current: the single document the team builds from"
-date: "2026-12-03"
+date: "2026-12-04"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
 authoritative_source: "docs/architecture/kite-architecture-v3.1.md"
 doc_label: "ARCHITECTURE AND BUILD PLAN"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.92.0, **Current**: the only document to build from |
+| Version | 4.93.0, **Current**: the only document to build from |
+| Changes in 4.93.0 | **Stable cross-platform overlay and scoped editing keys** (ADR-0179; ADR-0174 amended; web, Windows 1.7.13, Mac 1.8.9). §5 / §7.3: the overlay reasserts topmost on lifecycle/display changes and while visible; Mac joins all Spaces/full-screen Spaces; hit testing resets on mode/show transitions. Labelled/icon-only controls are an explicit saved choice; Display holds Zoom, Theme and opacity; panel controls and remembered edge/corner resizing are explicit. Previous/next is Ctrl/⌘+←/→, Clear answers Ctrl/⌘+Backspace and Clear transcript Ctrl/⌘+Shift+Backspace; former Ctrl+Alt/⌘⌥ forms are silent backups. These conflict-prone keys are held only while a live overlay is fully visible. Content protection and taskbar/Dock presence are unchanged. |
 | Changes in 4.92.0 | **Editable answers and Saved answers for presenting** (ADR-0178; web only). §5: every finished answer card (call window and overlay) has Edit: Save keeps the edited text beside the generated one (shown with "Edited"; later answers are still built from the generated text) and adds the answer to Saved answers; Restore original brings the generated text back. The overlay answer strip's Saved toggle shows only the saved answers, one at a time, in large text, with Rename, Earlier, Later and Delete; the existing previous / next keys move between them. §7.4: `answers.editedText`; `sessions.savedAnswers` (answer id, name, text, saved time; at most 50), written only in a transaction by `core/storage/savedAnswers.ts`. No new hotkey, desktop change or Claude request. |
 | Changes in 4.91.1 | **Plan card redesign; longer live replies** (ADR-0176 and ADR-0175 addenda; web only). §6.4: the plan card shows the goal line, meeting type and length and its state, then the goals under "What we need to learn / say / agree" and a folded "Nice to have", one line each; "done when", questions, source and "Move to" show only in a focused row; drag moves a goal between sections (its kind follows, as with the old kind chip); "More" (folded) holds the talking points and words to listen for. No change to the planner, prompts, data or save path. A live run may now write 600 output tokens (was 300): 11 of 18 runs in a call log stopped at exactly 300 and failed as bad JSON. |
 | Changes in 4.91.0 | **Compass planner v2, plan states, one-screen editor, "Fix it for me", live suggestions chosen by code** (ADR-0176; web only). §6.4: goal kinds learn, say and agree, with the side following the kind and a "done when" for the wrong side refused; the approved goal model in the seven playbooks (must-haves active, nice-to-haves in Nice to have); the planner reads ids with or without brackets, keeps every playbook goal once in its specific checked words, merges goals that mean the same (never losing the user's aim), refuses invented currencies and units, keeps must-haves active and at most two Suggested goals; plans are draft, edited or locked, and an edited or locked plan is never replaced without "Replace my plan?"; the plan card is its own editor; "Fix it for me" changes the plan in words with a preview; live, code picks the goal to ask about (importance, topic, time) and the model words it; repeats are judged per goal; a "Still missing" line by importance and time left. |
@@ -513,15 +514,15 @@ Default hotkeys (ADR-0029). The page's keys are in `platform/keymap.ts` and do n
 
 ADR-0166 (Windows 1.7.11, Mac 1.8.7): Transcript (Ctrl+Alt+T, ⌘⌥T) is held from any app only during a call with Compass on, while the page asks (`setTranscriptHotkey`), so it works with Click-through on (since 4.88.0 it shows or hides the overlay's whole left side); it is released when the page asks, at End and on quit, and tried again like the other taken keys. Without Compass it works only while the bars have focus, as before. The press arrives as the `transcript` action.
 
-| Action | macOS (1.8.8, and the web app on a Mac) | Windows (1.7.12) | Works |
+| Action | macOS (1.8.9, and the web app on a Mac) | Windows (1.7.13) | Works |
 |---|---|---|---|
 | Answer (4.61.0, ADR-0123: on a call the other person, on your own what you said since your last answer; 4.65.0: greetings included) | ⌘ Enter | Ctrl+Enter | Any app, during a call |
 | Screenshot (4.66.0: the screen under the mouse pointer) | ⌘ Shift Enter | Ctrl+Shift+Enter | Any app, during a call |
 | What you said since your last answer (4.61.0, ADR-0123, 4.65.0; it was the voice question, 4.22.0) | ⌘ Shift Space | Ctrl+Shift+Space | Any app, during a call |
 | Screenshot and voice question (4.22.0) | ⌘ ⌥ Enter | Ctrl+Alt+Enter | Any app, during a call |
-| Previous / next answer (4.89.0) | ⌘ ⌥ ← / → | Ctrl+Alt+← / → | Any app, during a call (desktop 1.6.4; before: Kite focused only) |
-| Clear answers (4.22.0: clears them from the screen) | ⌘ ⌥ Backspace | Ctrl+Alt+Backspace | Any app, during a call (desktop 1.6.4) |
-| Clear transcript | ⌘ Shift Backspace | Ctrl+Shift+Backspace | Any app, during a call (desktop 1.6.4) |
+| Previous / next answer (4.93.0) | ⌘ ← / → | Ctrl+← / → | Any app while the live overlay is visible (desktop 1.6.4; hidden/icon: released) |
+| Clear answers (4.93.0: clears them from the screen) | ⌘ Backspace | Ctrl+Backspace | Any app while the live overlay is visible (desktop 1.6.4; hidden/icon: released) |
+| Clear transcript | ⌘ Shift Backspace | Ctrl+Shift+Backspace | Any app while the live overlay is visible (desktop 1.6.4; hidden/icon: released) |
 | Zoom in / out / reset (4.22.0) | ⌘ ⌥ ] / [ / ; | Ctrl+Alt+] / [ / ; | Any app, during a call (desktop 1.6.4) |
 | Escape: cancel a voice question (4.22.0) | Esc | Esc | Any app, only while it listens (desktop 1.6.4) |
 | Show or hide overlay (4.66.0, ADR-0127; Ctrl+Alt+H before Windows 1.7.5 / Mac 1.8.1) | ⌘ ⌥ Y | Ctrl+Alt+Y | Any app, during a call |

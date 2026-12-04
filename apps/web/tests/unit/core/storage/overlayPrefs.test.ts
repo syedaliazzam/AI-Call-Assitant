@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FADE_AWAY_FACTOR,
   getOverlayFade,
+  getOverlayControlStyle,
   getOverlayOpacity,
   getOverlayPanels,
   getOverlayPanelsWidth,
@@ -39,6 +40,7 @@ import {
   OVERLAY_PANEL_ALPHA_KEY,
   paintedOpacity,
   setOverlayFadePref,
+  setOverlayControlStyle,
   setOverlayOpacityPref,
   setStartInOverlay,
 } from '@/core/storage/overlayPrefs';
@@ -63,6 +65,14 @@ describe('overlayPrefs', () => {
     expect(getStartInOverlay()).toBe(false);
     setStartInOverlay(true);
     expect(getStartInOverlay()).toBe(true);
+  });
+
+  it('uses a stable icon-only control style by default and remembers an explicit labelled choice', () => {
+    expect(getOverlayControlStyle()).toBe('icons');
+    setOverlayControlStyle('labels');
+    expect(getOverlayControlStyle()).toBe('labels');
+    stored.set('kite.overlayControlStyle', 'automatic');
+    expect(getOverlayControlStyle()).toBe('icons');
   });
 
   it('keeps the panel opacity in range, 82% by default', () => {

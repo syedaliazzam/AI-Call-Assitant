@@ -28,8 +28,8 @@ import { Button } from '@/ui/Button';
 import { useHeldHotkeys } from '@/ui/shownKeys';
 import { useIsMac } from '@/ui/useIsMac';
 
-/** When the defaults moved (Unix ms, 3 Dec 2026): only people with a session from before it knew the earlier keys. */
-export const HOTKEYS_MOVED_AT = Date.UTC(2026, 11, 3, 0);
+/** When the defaults moved (Unix ms, 4 Dec 2026): only existing users need the migration notice. */
+export const HOTKEYS_MOVED_AT = Date.UTC(2026, 11, 4, 0);
 
 /**
  * Whether the notice is due.
@@ -57,8 +57,7 @@ export function hotkeysNoticeDue(input: {
   if (input.seen) return false;
   if (!input.sessions?.some((session) => session.createdAt < HOTKEYS_MOVED_AT)) return false;
   if (!input.desktop) return true;
-  // The previous-answer key is on none of the earlier defaults; the jump key tells ADR-0161's and ADR-0162's too.
-  return (['prev', 'overlay-spot-left'] as const).every(
+  return (['prev', 'clear'] as const).every(
     (action) =>
       input.held?.find((status) => status.action === action)?.accelerator ===
       hotkeyAccelerator(action, input.mac),
@@ -104,7 +103,7 @@ export function HotkeysMovedNotice({
   // Server render: seen, so it never flashes before the browser has read the device's answer.
   const seen = useSyncExternalStore(
     subscribeNever,
-    () => hintSeen('hotkeys-arrows'),
+    () => hintSeen('hotkeys-editing'),
     () => true,
   );
   const desktop = useSyncExternalStore(
@@ -122,15 +121,16 @@ export function HotkeysMovedNotice({
     >
       <div className="flex items-start justify-between gap-3">
         <p>
-          <strong className="font-semibold text-ui-heading">Some shortcuts changed.</strong> Only
-          these two. Every other shortcut is as it was: Answer is{' '}
+          <strong className="font-semibold text-ui-heading">Some shortcuts changed.</strong>{' '}
+          Previous/next and Clear answers now use the direct Ctrl/Command forms. Clear transcript
+          remains Ctrl/Command+Shift+Backspace. Every other shortcut is as it was: Answer is{' '}
           {inWords(hotkeyAccelerator('answer', mac), mac)}.
         </p>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => {
-            markHintSeen('hotkeys-arrows');
+            markHintSeen('hotkeys-editing');
             setClosed(true);
           }}
         >
@@ -153,7 +153,7 @@ export function HotkeysMovedNotice({
       </button>
       {!desktop && (
         <p className="mt-2 text-ui-muted">
-          The desktop app uses them from Windows 1.7.12 and Mac 1.8.8. Until it updates it keeps the
+          The desktop app uses them from Windows 1.7.13 and Mac 1.8.9. Until it updates it keeps the
           keys it came with.
         </p>
       )}

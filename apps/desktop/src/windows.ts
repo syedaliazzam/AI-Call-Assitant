@@ -763,6 +763,23 @@ export function floatOverFullScreen(
 }
 
 /**
+ * Reasserts the native topmost level. Windows needs the screen-saver level to remain above exclusive-looking
+ * full-screen browser and meeting windows; macOS uses floating plus all Spaces/full-screen Spaces.
+ * This never activates or focuses the overlay.
+ *
+ * @param window   The overlay window.
+ * @param platform The operating system.
+ * Called from: createCompactWindows() on lifecycle/display changes and while the overlay is visible.
+ */
+export function assertOverlayTopmost(
+  window: Pick<BrowserWindow, 'setAlwaysOnTop' | 'setVisibleOnAllWorkspaces'>,
+  platform: NodeJS.Platform,
+): void {
+  window.setAlwaysOnTop(true, platform === 'win32' ? 'screen-saver' : 'floating');
+  floatOverFullScreen(window, platform);
+}
+
+/**
  * The compact window's options.
  *
  * @param bounds      Where to open it.
@@ -802,7 +819,8 @@ export interface CompactDeps {
   /** Creates a window (new BrowserWindow in the app; a fake in tests). */
   createWindow: (options: BrowserWindowConstructorOptions) => BrowserWindow;
   /** Electron's screen module (getDisplayMatching: the display the overlay is on, ADR-0035). */
-  screen: Pick<Screen, 'getAllDisplays' | 'getPrimaryDisplay' | 'getDisplayMatching'>;
+  screen: Pick<Screen, 'getAllDisplays' | 'getPrimaryDisplay' | 'getDisplayMatching'> &
+    Partial<Pick<Screen, 'on' | 'removeListener'>>;
   /** The Kite URL. */
   kiteUrl: string;
   /** The preload script path. */
@@ -829,6 +847,8 @@ export interface CompactDeps {
    * once. main.ts answers from the system's "reduce motion" setting. Missing (tests): it never slides.
    */
   slideJumps?: () => boolean;
+  /** Told when conflict-prone editing/navigation hotkeys may be held. */
+  onInteractiveChange?: (active: boolean) => void;
 }
 
 /** v1.3.1 (ADR-0058): how long a jump between positions slides, in ms (the web's --k-dur token). */
@@ -1053,6 +1073,20 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
    * are stored at 100 % (save() divides by it), so a newly opened window is at 1 until the page says.
    */
   let scale = 1;
+  let topmostTimer: ReturnType<typeof setInterval> | null = null;
+  const platform = deps.platform ?? process.platform;
+
+  /** Reasserts topmost without focusing, and reports whether conflict-prone keys may be held. */
+  const refreshWindowState = () => {
+    if (!current || current.isDestroyed()) {
+      deps.onInteractiveChange?.(false);
+      return;
+    }
+    if (current.isVisible()) assertOverlayTopmost(current, platform);
+    deps.onInteractiveChange?.(
+      current.isVisible() && (mode === 'full' || mode === 'script' || mode === 'script-input'),
+    );
+  };
 
   /**
    * The row the window is anchored to: on the bottom row it grows and shrinks upward.
@@ -1321,6 +1355,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
                 : full;
       apply(target, { width: minWidthAt(scale, area), height: COMPACT_MIN_SIZE.height });
       applyLayout();
+      refreshWindowState();
       return;
     }
     if (previous === 'full') fullBounds = bounds;
@@ -1336,6 +1371,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       // The minimum must drop first: this is always a shrink, in both directions.
       current.setMinimumSize(min.width, min.height);
       current.setBounds({ x: left, y: top, width: min.width, height: min.height });
+      refreshWindowState();
       return;
     }
     if (next === 'collapsed') {
@@ -1344,6 +1380,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       // v1.3.0: on the bottom row bar 1 stays at the bottom edge.
       const y = row() === 'bottom' ? base.y + base.height - COMPACT_COLLAPSED_HEIGHT : base.y;
       apply({ ...base, y, height: COMPACT_COLLAPSED_HEIGHT }, min);
+      refreshWindowState();
       return;
     }
     // The script bar: opening or closing its input keeps the bar where the user put it;
@@ -1363,6 +1400,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       },
       min,
     );
+    refreshWindowState();
   };
 
   /** v1.3.1: the timer of a jump that is still sliding, where it is going, and whether one is. */
@@ -1452,6 +1490,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
           void current.loadURL(url);
         }
         current.showInactive();
+        refreshWindowState();
         return true;
       }
       const displays = deps.screen.getAllDisplays();
@@ -1537,13 +1576,16 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       );
       current = window;
       loadedUrl = url;
-      // Above normal windows, including a maximised meeting window.
-      window.setAlwaysOnTop(true, 'floating');
-      // 1.8.0 (ADR-0111): and, on a Mac, over a meeting in full screen.
-      floatOverFullScreen(window, deps.platform ?? process.platform);
+      // Above normal and full-screen meeting/browser windows. Reasserted below because some Windows
+      // focus/display transitions can demote a transparent frameless window.
+      assertOverlayTopmost(window, platform);
       deps.protection.attach(window);
       // Shown without focus: the meeting keeps the keyboard.
-      window.once('ready-to-show', () => window.showInactive());
+      window.once('ready-to-show', () => {
+        assertOverlayTopmost(window, platform);
+        window.showInactive();
+        refreshWindowState();
+      });
       // v1.3.0: each load of the page learns the overlay's position (which way its panels open).
       window.webContents?.on?.('did-finish-load', announce);
       const later = () => {
@@ -1562,12 +1604,32 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       // Only a manual move fires this (Electron docs), so shortcuts and presets show no zones.
       window.on('will-move', () => deps.snap?.moving(window));
       window.on('resized', later);
+      window.on('blur', refreshWindowState);
+      window.on('focus', refreshWindowState);
+      window.on('show', refreshWindowState);
+      window.on('hide', refreshWindowState);
+      window.on('restore', refreshWindowState);
+      const displayChanged = () => {
+        applyLayout();
+        refreshWindowState();
+      };
+      deps.screen.on?.('display-added', displayChanged);
+      deps.screen.on?.('display-removed', displayChanged);
+      deps.screen.on?.('display-metrics-changed', displayChanged);
+      // Also covers an external app beginning screen sharing/full-screen without an Electron event.
+      topmostTimer = setInterval(refreshWindowState, 2_000);
+      (topmostTimer as { unref?: () => void }).unref?.();
       window.on('close', () => {
         // Closing ends any move: remember the place without snapping it now.
         movedSinceSave = false;
         save();
       });
       window.on('closed', () => {
+        if (topmostTimer) clearInterval(topmostTimer);
+        topmostTimer = null;
+        deps.screen.removeListener?.('display-added', displayChanged);
+        deps.screen.removeListener?.('display-removed', displayChanged);
+        deps.screen.removeListener?.('display-metrics-changed', displayChanged);
         if (saveTimer) clearTimeout(saveTimer);
         if (current === window) current = null;
         mode = 'full';
@@ -1576,6 +1638,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
         layout = null;
         narrow = null;
         position = null;
+        deps.onInteractiveChange?.(false);
         deps.onClosed?.();
       });
       void window.loadURL(url);
@@ -1598,8 +1661,15 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
     },
     toggle() {
       if (!current || current.isDestroyed()) return;
+      // A stale native click-through flag is the cause of apparently dead controls after a mode/focus
+      // transition. Every explicit hide/show restores hit testing; the page may enable it again on move.
+      current.setIgnoreMouseEvents(false);
       if (current.isVisible()) current.hide();
-      else current.showInactive();
+      else {
+        assertOverlayTopmost(current, platform);
+        current.showInactive();
+      }
+      refreshWindowState();
     },
     move(dx, dy) {
       if (!current || current.isDestroyed()) return;

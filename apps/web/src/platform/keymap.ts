@@ -14,7 +14,12 @@
  * except two that edit nothing and are meant for use from the chat box itself (v1.2.0, spec S14): "Answer your own
  * question" (Ctrl+Shift+Space), and the screenshot and voice question (Ctrl+Alt+Enter).
  */
-import { hotkeyAccelerator, type HotkeyAction, type KeycapHotkey } from '@kite/shared';
+import {
+  hotkeyAccelerator,
+  type FocusedHotkey,
+  type HotkeyAction,
+  type KeycapHotkey,
+} from '@kite/shared';
 
 /** The parts of a keyboard event the keymap reads (a KeyboardEvent has them all). */
 export interface KeyPress {
@@ -121,6 +126,14 @@ const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> =
 /** ADR-0174: how the browser names the arrow keys an accelerator writes as Left and Right (previous / next). */
 const ARROWS: Readonly<Record<string, string>> = { Left: 'ArrowLeft', Right: 'ArrowRight' };
 
+/** Old Ctrl+Alt / Command+Option forms accepted silently during the migration. */
+const LEGACY_FOCUSED: Readonly<Partial<Record<FocusedHotkey, string>>> = {
+  clear: 'CommandOrControl+Alt+Backspace',
+  'clear-transcript': 'CommandOrControl+Alt+Shift+Backspace',
+  prev: 'CommandOrControl+Alt+Left',
+  next: 'CommandOrControl+Alt+Right',
+};
+
 /**
  * Whether a key press is a combination of the table.
  *
@@ -157,7 +170,12 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
   if (pressed.repeat) return null;
   // ADR-0139: the same keys on a Mac, with Command (⌘).
   const press = mac ? macPress(pressed) : pressed;
-  const action = PAGE_KEYS.find((one) => isCombination(press, hotkeyAccelerator(one))) ?? null;
+  const action =
+    PAGE_KEYS.find(
+      (one) =>
+        isCombination(press, hotkeyAccelerator(one)) ||
+        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')),
+    ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
   return action === 'chat' || action === 'screenshot-send' ? action : null;
 }

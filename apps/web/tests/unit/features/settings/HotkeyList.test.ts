@@ -171,7 +171,7 @@ describe('Settings on a Mac (ADR-0139, Mac 1.8.3)', () => {
   it('lists the Mac keys (Command for Ctrl), and an older Mac app reporting its own keys shows those', () => {
     const rows = hotkeyRowsFor(true, true);
     const clear = rows.find((row) => row.actions.includes('clear'))!;
-    expect(clear.accelerator).toBe('Command+Alt+Backspace');
+    expect(clear.accelerator).toBe('Command+Backspace');
     const now: HotkeyStatus[] = [
       { action: 'clear', accelerator: 'Command+Alt+Backspace', registered: true },
     ];
