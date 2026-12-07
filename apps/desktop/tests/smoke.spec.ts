@@ -280,6 +280,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
 
   expect(bridge.keys).toEqual([
     // v1.0.1 (ADR-0034): accurate transcription.
+    'accurateCancel',
     'accurateDownload',
     'accurateRemove',
     'accurateStatus',
@@ -354,6 +355,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'setTranscriptHotkey',
     // 1.6.4 (ADR-0082): Escape while a voice question listens.
     'setVoiceCancelHotkey',
+    'shellLog',
     'showCallWindow',
     // 1.6.0 (ADR-0072): the native "saved to Google Drive" notification.
     'showNotice',
