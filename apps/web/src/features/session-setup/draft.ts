@@ -8,7 +8,7 @@
  * Architecture: docs/architecture/kite-architecture-v3.1.md §2 (F2, F3), §7.4;
  *               day-03-sessions.md Stage 3
  */
-import { normaliseKeyTerms } from '@kite/shared';
+import { normaliseKeyTerms, type CompassSetup } from '@kite/shared';
 import { parseAddressList } from '@/core/drive/addresses';
 import type { DocumentText, NewSessionInput } from '@/core/storage/sessions';
 import type {
@@ -65,6 +65,8 @@ export interface SessionDraft {
   saveTranscript: boolean;
   /** Auto-answer (beta) for this session. */
   autoAnswer: boolean;
+  /** Manual Compass side-chat setup (enabled only when the account is allowed). */
+  compass?: CompassSetup;
   /**
    * 1.6.0 (ADR-0072): who else gets this session's "saved to Google Drive" email, as typed (addresses
    * separated by commas or spaces). Empty: the list in Settings.
@@ -110,6 +112,7 @@ export function emptyDraft(
     instructions: defaults.instructions,
     saveTranscript: defaults.saveTranscript,
     autoAnswer: false,
+    compass: undefined,
     driveAlsoNotify: '',
   };
 }
@@ -144,6 +147,7 @@ export function draftFromSession(session: Session, documents: StoredDocument[]):
     instructions: session.instructions,
     saveTranscript: session.saveTranscript,
     autoAnswer: session.autoAnswer,
+    ...(session.compass ? { compass: session.compass } : {}),
     driveAlsoNotify: (session.driveAlsoNotify ?? []).join(', '),
   };
 }
@@ -190,6 +194,7 @@ export function draftToInput(draft: SessionDraft): NewSessionInput {
     instructions: draft.instructions.trim(),
     saveTranscript: draft.saveTranscript,
     autoAnswer: draft.autoAnswer,
+    ...(draft.compass ? { compass: draft.compass } : {}),
     // Always stored (an empty list means "the list in Settings"), so clearing the field takes effect.
     // Entries that are not addresses are left out; the field says which they are.
     driveAlsoNotify: parseAddressList(draft.driveAlsoNotify).valid,
