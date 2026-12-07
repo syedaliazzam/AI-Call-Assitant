@@ -39,6 +39,11 @@ export interface OpenAICompassInput {
   signal: AbortSignal;
   /** fetch (tests replace it). */
   fetchImpl?: typeof fetch | undefined;
+  /**
+   * Told why a streamed reply ended ('stop', 'length' at the token limit, …; null when OpenAI did not say), once,
+   * when the stream finishes.
+   */
+  onFinish?: ((reason: string | null) => void) | undefined;
 }
 
 /**
@@ -192,6 +197,7 @@ export async function* openaiStream(
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   let usage: Usage | null = null;
+  let finishReason: string | null = null;
   let finished = false;
   try {
     for (;;) {
@@ -214,12 +220,14 @@ export async function* openaiStream(
         }
         if (chunk.error) throw new CompassProviderError('stream', false, response.status);
         usage = chunk.usage ?? usage;
+        finishReason = chunk.choices?.[0]?.finish_reason ?? finishReason;
         const delta = chunk.choices?.[0]?.delta;
         if (delta?.refusal) throw new CompassProviderError('refused', false, response.status);
         if (delta?.content) yield delta.content;
       }
     }
     finished = true;
+    input.onFinish?.(finishReason);
     return toUsage(usage);
   } finally {
     // The reader stopped early or an error escaped: stop OpenAI writing (and billing) the reply.

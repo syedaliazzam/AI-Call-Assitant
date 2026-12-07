@@ -589,12 +589,34 @@ export const COMPASS_LIMITS = {
   maxMinutes: 240,
   /** Characters in one manual Compass chat question. */
   chatQuestion: 2_000,
-  /** Manual Compass chat messages retained by the client. */
+  /** Most chat messages the server accepts in one manual Compass request. */
   chatMessages: 40,
+  /**
+   * Most earlier chat messages the client sends (ADR-0180 fixes, 8 Dec 2026): the newest non-empty ones, starting
+   * with a question. Below chatMessages, so a long chat can never be refused for its length.
+   */
+  chatHistory: 38,
   /** Characters in one manual Compass chat message. */
   chatMessage: 4_000,
-  /** Transcript lines sent to manual Compass in one request. */
+  /** Transcript lines sent to manual Compass in one request (the newest ones). */
   chatLines: 2_000,
+  /** Characters of one transcript line in a chat request (a longer line keeps its newest words). */
+  chatLineChars: 2_000,
+  /**
+   * UTF-8 bytes of all transcript lines' words in a chat request: 2,000 lines of 2,000 characters could pass the
+   * route's 4 MB body limit, so the oldest lines are left out past this.
+   */
+  chatLinesBytes: 3_500_000,
+  /** Characters of the session's documents summary in a chat request (the same cut as the old Compass brief). */
+  chatSummary: 1_500,
+  /** Characters of the session's instructions in a chat request (the session allows 5,000; all are sent). */
+  chatInstructions: 5_000,
+  /** Characters of the session's description in a chat request. */
+  chatDescription: 6_000,
+  /** Characters of the session's company and of its role in a chat request. */
+  chatCompanyRole: 300,
+  /** Characters of the other person's name in a chat request. */
+  chatContactName: 200,
 } as const;
 
 /** A transcript line as Compass reads it. */
@@ -623,7 +645,19 @@ export interface CompassChatMessage {
   role: 'user' | 'assistant';
   /** The text. Never logged. */
   text: string;
+  /**
+   * True on a reply that stopped at its token limit (shown with a note). Kept on this device only: it is removed
+   * before the history is sent.
+   */
+  cut?: boolean;
 }
+
+/**
+ * Why a manual Compass reply failed, as the panel shows it: a server code, or what the browser saw itself
+ * ('timeout': no data for CHAT_IDLE_MS; 'network': the request could not be made or broke; 'empty': the reply had
+ * no words).
+ */
+export type CompassChatFailure = CompassErrorCode | 'timeout' | 'network' | 'empty';
 
 /** The call details sent with every manual Compass message. */
 export interface CompassChatBrief {
@@ -665,8 +699,8 @@ export interface CompassChatState {
   status: 'idle' | 'streaming' | 'error';
   /** Chat history, newest last. */
   messages: CompassChatMessage[];
-  /** The reply error code, if any. */
-  error?: CompassErrorCode;
+  /** Why the last reply failed, if it did. */
+  error?: CompassChatFailure;
   /** Current unsent draft, retained while the slot swaps with Transcript. */
   draft: string;
   /** True when no transcript line exists yet. */

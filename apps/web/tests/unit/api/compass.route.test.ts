@@ -1,7 +1,9 @@
 /**
  * Tests app/api/compass/{live,draft,digest,results,access}/route.ts and src/server/compass/http.ts (ADR-0164): sign-in,
  * the kill switch, the key, body checks, the daily cap, the streamed reply, what failures become, and that no text is
- * logged. OpenAI is a fake fetch; the database is not used.
+ * logged. OpenAI is a fake fetch; the database is not used. The manual chat (ADR-0180 fixes, 8 Dec 2026): a refused
+ * request is logged with its route, code, field paths and sizes but no text; a reply cut at its limit is marked; a
+ * reply with no words is a retryable failure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -233,6 +235,97 @@ describe('POST /api/compass/live', () => {
     const later = await (await live(post(LIVE))).text();
     expect(later).toContain('"code":"retry_later"');
     expect(refused + later + logged.join()).not.toContain('LEAK');
+  });
+});
+
+describe('POST /api/compass/chat', () => {
+  /** A valid chat request carrying private words. */
+  const CHAT = {
+    callId: 'call-1',
+    brief: {
+      meetingType: 'general',
+      company: 'PRIVATE CO',
+      role: '',
+      description: '',
+      instructions: '',
+    },
+    lines: [{ id: 'u1', speaker: 'them', text: 'PRIVATE WORDS', at: 1 }],
+    messages: [{ role: 'user', text: 'PRIVATE EARLIER' }],
+    question: 'PRIVATE QUESTION',
+  };
+
+  /**
+   * OpenAI streaming the given chunks.
+   *
+   * @param chunks The streamed chunks.
+   * @returns A fake response maker.
+   */
+  const streamed = (chunks: unknown[]) => () =>
+    new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''));
+
+  it('logs a refused body with its route, code, field paths and sizes, never its text', async () => {
+    const fake = openai(() => new Response('{}'));
+    const body = {
+      ...CHAT,
+      brief: { ...CHAT.brief, documentsSummary: `PRIVATE ${'s'.repeat(20_000)}` },
+    };
+    const response = await chat(
+      new Request('https://kite.test/api/compass/chat', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(fake).not.toHaveBeenCalled();
+    const line = logged.find((one) => one.includes('compass: request refused'))!;
+    expect(line).toContain('"route":"/api/compass/chat"');
+    expect(line).toContain('"code":"bad_request"');
+    expect(line).toContain('"paths":["brief.documentsSummary"]');
+    expect(line).toContain('"lines":1');
+    expect(line).toContain('"messages":1');
+    expect(line).toContain(`"bytes":${JSON.stringify(body).length}`);
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('logs refusals before the body too (sign-in, access), with no text', async () => {
+    openai(() => new Response('{}'));
+    account.user = null;
+    expect((await chat(post(CHAT))).status).toBe(401);
+    account.user = { ...ADMIN, role: 'user' };
+    expect((await chat(post(CHAT))).status).toBe(403);
+    const lines = logged.filter((one) => one.includes('compass: request refused'));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('"code":"unauthorized"');
+    expect(lines[1]).toContain('"code":"disabled"');
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('streams a reply with the 300-token limit and marks one that stopped there as cut', async () => {
+    const fake = openai(
+      streamed([
+        { choices: [{ delta: { content: 'Ask about ' } }] },
+        { choices: [{ delta: { content: 'the budget.' }, finish_reason: 'length' }] },
+        { choices: [], usage: { prompt_tokens: 9, completion_tokens: 300 } },
+      ]),
+    );
+    const text = await (await chat(post(CHAT))).text();
+    expect(text).toContain('event: delta');
+    expect(text).toContain('"cut":true');
+    expect(recordCompassUsage).toHaveBeenCalledTimes(1);
+    const calls = fake.mock.calls as unknown as [string, { body: string }][];
+    expect(JSON.parse(calls[0]![1].body)).toMatchObject({ max_completion_tokens: 300 });
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('turns a reply with no words into a retryable failure, never an empty answer', async () => {
+    openai(streamed([{ choices: [], usage: { prompt_tokens: 9, completion_tokens: 0 } }]));
+    const text = await (await chat(post(CHAT))).text();
+    expect(text).toContain('event: error');
+    expect(text).toContain('"code":"retry_later"');
+    expect(text).not.toContain('event: done');
+    expect(recordCompassUsage).not.toHaveBeenCalled();
+    expect(logged.join()).toContain('"reason":"EmptyReply"');
+    expect(logged.join()).not.toContain('PRIVATE');
   });
 });
 

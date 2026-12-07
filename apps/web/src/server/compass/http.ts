@@ -19,7 +19,7 @@ import { CompassProviderError } from './openai';
 import { playbookText } from './prompt';
 import { compassProvider, type CompassProvider } from './provider';
 import { countCompassRun } from './usage';
-import type { CompassParsed } from './validate';
+import { invalidPaths, type CompassParsed } from './validate';
 
 /** The largest body accepted: a long call's lines, or a digest's documents (4 MB, as the other routes). */
 export const COMPASS_MAX_BYTES = 4 * 1024 * 1024;
@@ -71,6 +71,57 @@ export function compassFailureLog(error: unknown): Record<string, unknown> {
   return { reason: error instanceof Error ? error.name : 'unknown' };
 }
 
+/** What a refusal's log line says about the request (never its text or any value). */
+interface RejectionFacts {
+  /** The route, e.g. '/api/compass/chat'. */
+  route: string;
+  /** The body's size in bytes (from Content-Length until the body is read), or null. */
+  bytes: number | null;
+  /** How many transcript lines the body has, or null when it has none or was not read. */
+  lines: number | null;
+  /** How many chat messages the body has, or null when it has none or was not read. */
+  messages: number | null;
+}
+
+/**
+ * How many items a list field of a JSON body has.
+ *
+ * @param json  The parsed body.
+ * @param field The field's name.
+ * @returns The length, or null when the field is not a list.
+ * Called from: withCompass()
+ */
+function countOf(json: unknown, field: string): number | null {
+  const value = (json as Record<string, unknown> | null)?.[field];
+  return Array.isArray(value) ? value.length : null;
+}
+
+/**
+ * Writes one line for a refused request (ADR-0180 fixes, 8 Dec 2026): the route, the code, the wrong fields' paths,
+ * sizes and counts, so a refusal can be explained afterwards. Never text or values.
+ *
+ * @param facts What is known about the request, who sent it, why it was refused and when it arrived.
+ * Called from: withCompass()
+ */
+function logRejection(
+  facts: RejectionFacts & {
+    /** The account, or null before sign-in is known. */
+    userId: string | null;
+    /** Why. */
+    code: CompassErrorCode;
+    /** The wrong fields' paths (bad_request only). */
+    paths: string[];
+    /** When the request arrived (performance.now()). */
+    startedAt: number;
+  },
+): void {
+  const { startedAt, ...rest } = facts;
+  console.warn('compass: request refused', {
+    ...rest,
+    ms: Math.round(performance.now() - startedAt),
+  });
+}
+
 /** What a route's work gets. */
 export interface CompassContext<T> {
   /** The signed-in account's id. */
@@ -101,34 +152,49 @@ export async function withCompass<T>(
 ): Promise<Response> {
   const startedAt = performance.now();
   const { session, setCookies } = await getCachedSession(request.headers);
+  // What a refusal's log line says about the request: sizes and counts only, filled in as the body is read.
+  const seen: RejectionFacts = {
+    route: new URL(request.url).pathname,
+    bytes: Number(request.headers.get('content-length')) || null,
+    lines: null,
+    messages: null,
+  };
   const respond = async (): Promise<Response> => {
     const user = session?.user;
-    if (!user) return compassError('unauthorized', 'Sign in required');
+    const refuse = (code: CompassErrorCode, message: string, paths: string[] = []): Response => {
+      logRejection({ ...seen, userId: user?.id ?? null, code, paths, startedAt });
+      return compassError(code, message);
+    };
+    if (!user) return refuse('unauthorized', 'Sign in required');
     if (user.mustChangePassword) {
-      return compassError('unauthorized', 'Change your temporary password first');
+      return refuse('unauthorized', 'Change your temporary password first');
     }
     const access = compassAccess(user);
-    if (!access.allowed) return compassError('disabled', 'Compass is off for this account');
+    if (!access.allowed) return refuse('disabled', 'Compass is off for this account');
     const provider = compassProvider();
-    if (!access.ready || !provider) return compassError('disabled', 'Compass is not configured');
+    if (!access.ready || !provider) return refuse('disabled', 'Compass is not configured');
     const body = await readRequestText(request, COMPASS_MAX_BYTES);
     if (!body.ok) {
-      return compassError(
+      return refuse(
         'bad_request',
         body.reason === 'too-large' ? 'Request is larger than 4 MB' : 'Body is not valid gzip',
+        ['body'],
       );
     }
+    seen.bytes = Buffer.byteLength(body.text);
     let json: unknown;
     try {
       json = JSON.parse(body.text);
     } catch {
-      return compassError('bad_request', 'Body must be JSON');
+      return refuse('bad_request', 'Body must be JSON', ['body']);
     }
+    seen.lines = countOf(json, 'lines');
+    seen.messages = countOf(json, 'messages');
     const parsed = parse(json);
-    if (!parsed.ok) return compassError('bad_request', parsed.message);
+    if (!parsed.ok) return refuse('bad_request', parsed.message, invalidPaths(parsed.message));
     // Compass's own counter: never the 300-a-day answer limit.
     const counted = await countCompassRun(user.id, kind);
-    if (!counted.allowed) return compassError('limit', 'The daily Compass limit is reached');
+    if (!counted.allowed) return refuse('limit', 'The daily Compass limit is reached');
     return work({ userId: user.id, data: parsed.data, provider, startedAt });
   };
   const response = await respond();

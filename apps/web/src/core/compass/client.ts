@@ -13,6 +13,7 @@ import {
   normaliseTemplate,
   type AnswerUsage,
   type CompassAccessResponse,
+  type CompassChatFailure,
   type CompassChatRequest,
   type CompassDigestRequest,
   type CompassDigestResponse,
@@ -224,11 +225,40 @@ export type CompassRunEnd =
     };
 
 /**
- * Streams one manual Compass chat reply.
- * @param body The chat request.
- * @param onText Receives the accumulated reply.
- * @param signal Cancels the stream.
- * @param fetchImpl Fetch implementation.
+ * The longest the chat waits with no data from the server, ms: for the reply to start, then between two pieces.
+ * The server gives up after 10 s of silence from the provider and says so; this covers a network that stops.
+ */
+export const CHAT_IDLE_MS = 20_000;
+
+/** How a manual Compass chat reply ended. */
+export type CompassChatEnd =
+  | {
+      /** The reply is complete. */
+      ok: true;
+      /** The whole reply. Never logged. */
+      text: string;
+      /** True when it stopped at its token limit. */
+      cut: boolean;
+      /** Server time, ms. */
+      ms: number;
+    }
+  | {
+      /** It failed (text already shown stays). */
+      ok: false;
+      /** Why (see CompassChatFailure). */
+      failure: CompassChatFailure;
+    };
+
+/**
+ * Streams one manual Compass chat reply (ADR-0180). Each way it can fail has its own reason, so the panel can say
+ * what happened: the server's code, 'timeout' after CHAT_IDLE_MS with no data, 'network' when the request could
+ * not be made or broke, 'empty' for a reply with no words. Never rejects.
+ *
+ * @param body      The chat request.
+ * @param onText    Receives the whole reply so far, each time some arrives.
+ * @param signal    Cancels the stream (the result is then 'network'; the caller ignores it).
+ * @param fetchImpl Fetch implementation (tests replace it).
+ * @param idleMs    The idle limit (tests shorten it).
  * @returns How the stream ended.
  * Called from: features/live/useCompassChat.ts; tests
  */
@@ -237,38 +267,29 @@ export async function streamCompassChat(
   onText: (text: string) => void,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
-): Promise<CompassRunEnd> {
-  return streamText('/api/compass/chat', body, onText, signal, fetchImpl);
-}
-
-/**
- * Reads a text SSE stream shared by the manual Compass chat and its tests.
- * @param path API path.
- * @param body Request body.
- * @param onText Receives the accumulated reply.
- * @param signal Cancels the stream.
- * @param fetchImpl Fetch implementation.
- * @returns How the stream ended.
- */
-async function streamText(
-  path: string,
-  body: unknown,
-  onText: (text: string) => void,
-  signal: AbortSignal,
-  fetchImpl: typeof fetch,
-): Promise<CompassRunEnd> {
+  idleMs: number = CHAT_IDLE_MS,
+): Promise<CompassChatEnd> {
+  const idle = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Starts the idle limit again: at the request, and whenever data arrives.
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(), idleMs);
+  };
+  wait();
   try {
-    const response = await fetchImpl(path, {
+    const response = await fetchImpl('/api/compass/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal,
+      signal: AbortSignal.any([signal, idle.signal]),
     });
-    if (!response.ok || !response.body) return { ok: false, code: await codeOf(response) };
+    if (!response.ok || !response.body) return { ok: false, failure: await codeOf(response) };
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     let text = '';
     for (;;) {
+      wait();
       const { done, value } = await reader.read();
       if (done) break;
       buffer += value;
@@ -281,27 +302,36 @@ async function streamText(
         const data = /^data: (.*)$/m.exec(event)?.[1];
         if (!name || !data) continue;
         const payload = JSON.parse(data) as {
+          /** A piece of the reply ('delta'). */
           text?: string;
-          usage?: AnswerUsage;
+          /** Server time ('done'). */
           ms?: number;
+          /** It stopped at its token limit ('done'). */
+          cut?: boolean;
+          /** Why ('error'). */
           code?: CompassErrorCode;
         };
         if (name === 'delta' && payload.text) {
           text += payload.text;
           onText(text);
-        } else if (name === 'done' && payload.usage) {
-          return { ok: true, usage: payload.usage, ms: payload.ms ?? 0 };
+        } else if (name === 'done') {
+          // A reply with no words is a failure to retry, never an empty bubble.
+          if (text.trim() === '') return { ok: false, failure: 'empty' };
+          return { ok: true, text, cut: payload.cut === true, ms: payload.ms ?? 0 };
         } else if (name === 'error') {
           return {
             ok: false,
-            code: payload.code && CODES.includes(payload.code) ? payload.code : 'retry_later',
+            failure: payload.code && CODES.includes(payload.code) ? payload.code : 'retry_later',
           };
         }
       }
     }
-    return { ok: false, code: 'retry_later' };
+    // The stream ended without 'done' or 'error': the connection broke.
+    return { ok: false, failure: idle.signal.aborted ? 'timeout' : 'network' };
   } catch {
-    return { ok: false, code: 'retry_later' };
+    return { ok: false, failure: idle.signal.aborted ? 'timeout' : 'network' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
