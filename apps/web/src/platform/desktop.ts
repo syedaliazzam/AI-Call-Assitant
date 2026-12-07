@@ -589,6 +589,9 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     setTranscriptHotkey(on: boolean) {
       void bridge.setTranscriptHotkey?.(on).catch(() => undefined);
     },
+    setCompassHotkey(on: boolean) {
+      void bridge.setCompassHotkey?.(on).catch(() => undefined);
+    },
 
     /**
      * ADR-0101: the desktop app holds the voice shortcut from every app: nothing to tell.

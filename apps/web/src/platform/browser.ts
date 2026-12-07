@@ -552,6 +552,7 @@ export const browserPlatform: Platform = {
    * @param _on Ignored.
    */
   setTranscriptHotkey(_on: boolean) {},
+  setCompassHotkey(_on: boolean) {},
 
   /**
    * ADR-0101: a browser tab cannot hold a shortcut from other apps, so the user is told where it works.

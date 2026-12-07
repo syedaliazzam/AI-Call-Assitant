@@ -42,6 +42,11 @@ const ORIGIN = 'https://kite-call-assistant.vercel.app';
 
 /** Silent migration accelerators registered beside the visible defaults. */
 const LEGACY_COUNT = Object.values(LEGACY_CONFLICT_HOTKEYS).flat().length;
+/** Call shortcuts registered at call start; Compass is enabled separately by the web session gate. */
+const CALL_HOTKEY_VALUES = Object.entries(DEFAULT_GLOBAL_HOTKEYS)
+  .filter(([action]) => action !== 'compass')
+  .map(([, accelerator]) => accelerator);
+const CALL_HOTKEY_COUNT = CALL_HOTKEY_VALUES.length;
 
 /**
  * A fake globalShortcut: records registrations and lets the test press a shortcut.
@@ -85,7 +90,7 @@ describe('createHotkeys', () => {
     expect(statuses.every((status) => status.registered)).toBe(true);
     expect([...callbacks.keys()].sort()).toEqual(
       [
-        ...Object.values(DEFAULT_GLOBAL_HOTKEYS),
+        ...CALL_HOTKEY_VALUES,
         ...Object.values(LEGACY_CONFLICT_HOTKEYS).flat(),
       ].sort(),
     );
@@ -115,7 +120,7 @@ describe('createHotkeys', () => {
     hotkeys.disable();
     expect(globalShortcut.unregister).not.toHaveBeenCalledWith('CommandOrControl+Alt+Y');
     expect(globalShortcut.unregister).toHaveBeenCalledTimes(
-      Object.keys(DEFAULT_GLOBAL_HOTKEYS).length - 1 + LEGACY_COUNT,
+      CALL_HOTKEY_COUNT - 1 + LEGACY_COUNT,
     );
   });
 
@@ -135,7 +140,7 @@ describe('createHotkeys', () => {
     const hotkeys = createHotkeys(globalShortcut, vi.fn());
     hotkeys.enable();
     hotkeys.enable();
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT);
+    expect(callbacks.size).toBe(CALL_HOTKEY_COUNT + LEGACY_COUNT);
     hotkeys.disable();
     expect(callbacks.size).toBe(0);
     expect(hotkeys.enabled()).toBe(false);
@@ -196,7 +201,7 @@ describe('installHotkeys', () => {
 
     expect(() => setHotkeys(eventFrom('https://example.com/'), false)).toThrow(/Kite page/);
     // Every call shortcut but the taken one, and Ask Kite, which is held for as long as the app runs.
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT);
+    expect(callbacks.size).toBe(CALL_HOTKEY_COUNT + LEGACY_COUNT);
     expect(await setHotkeys(eventFrom(`${ORIGIN}/`), false)).toEqual([]);
     expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
     // Anything but true turns them off.
@@ -289,7 +294,7 @@ describe('overlay shortcuts and the conflict check (ADR-0029)', () => {
   it('1.6.4 (ADR-0082): the focused keys are held during a call too, with the same keys', () => {
     // Until 1.6.3 these keys were never global; the developer chose to hold them during a call
     // (ParakeetAI parity). The page still handles them itself while Kite has focus.
-    const accelerators = Object.values(DEFAULT_GLOBAL_HOTKEYS);
+    const accelerators = CALL_HOTKEY_VALUES;
     for (const text of Object.values(FOCUSED_HOTKEYS)) expect(accelerators).toContain(text);
   });
 
@@ -672,7 +677,9 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     controller.enable();
     expect([...callbacks.keys()].sort()).toEqual(
       [
-        ...Object.values(globalHotkeys(true)),
+        ...Object.entries(globalHotkeys(true))
+          .filter(([action]) => action !== 'compass')
+          .map(([, accelerator]) => accelerator),
         ...Object.values(LEGACY_CONFLICT_HOTKEYS)
           .flat()
           .map((key) => key.replace('CommandOrControl', 'Command')),
@@ -720,7 +727,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     // The call starts (the live page turns the keys on).
     const statuses = (await setHotkeys(eventFrom(`${ORIGIN}/live/s1`), true)) as HotkeyStatus[];
     expect(onCallChange).toHaveBeenLastCalledWith(true);
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT + 1);
+    expect(callbacks.size).toBe(CALL_HOTKEY_COUNT + LEGACY_COUNT + 1);
     expect(callbacks.has('Command+Alt+K')).toBe(true);
     expect(statuses.map((status) => status.action)).toContain('ask-kite');
     // Escape joins while a voice question listens.
@@ -740,7 +747,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     expect(callbacks.size).toBe(0);
     // A second call holds them again; quitting releases them.
     await setHotkeys(eventFrom(`${ORIGIN}/live/s2`), true);
-    expect(callbacks.size).toBe(Object.keys(DEFAULT_GLOBAL_HOTKEYS).length + LEGACY_COUNT + 1);
+    expect(callbacks.size).toBe(CALL_HOTKEY_COUNT + LEGACY_COUNT + 1);
   });
 
   it('releases every key when the app quits mid-call, and never releases a key another app holds', () => {
@@ -768,7 +775,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     });
     expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
     await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
-    for (const key of Object.values(DEFAULT_GLOBAL_HOTKEYS))
+    for (const key of CALL_HOTKEY_VALUES)
       expect(callbacks.has(key), key).toBe(true);
     for (const key of callbacks.keys()) expect(key, key).toMatch(/^CommandOrControl\+/);
     expect(callbacks.has('CommandOrControl+Alt+H')).toBe(false);

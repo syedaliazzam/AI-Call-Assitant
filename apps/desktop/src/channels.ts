@@ -140,6 +140,8 @@ export const VOICE_CANCEL_HOTKEY_CHANNEL = 'kite:voice-cancel-hotkey';
 
 /** 1.7.11 / Mac 1.8.7 (ADR-0166): holds or releases the Transcript key in a call with Compass. */
 export const TRANSCRIPT_HOTKEY_CHANNEL = 'kite:transcript-hotkey';
+/** Phase 2: holds or releases the manual Compass shortcut. */
+export const COMPASS_HOTKEY_CHANNEL = 'kite:compass-hotkey';
 
 /** 1.5.0 (ADR-0068): open a recording's files (invoke; a RecordingOpenRequest, answers RecordingOpenResult). */
 export const RECORDING_OPEN_CHANNEL = 'kite:recording-open';
