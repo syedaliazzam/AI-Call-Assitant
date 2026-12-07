@@ -19,7 +19,7 @@
  * Used by: src/security.ts secureWebPreferences() (loaded as the window's preload, dist/preload.js)
  * Depends on: electron (contextBridge, ipcRenderer); @kite/shared (KiteDesktopApi,
  *             HOTKEY_ACTIONS); src/channels.ts
- * Architecture: docs/architecture/kite-architecture-v3.1.md §3.3, §7.3 (preload.ts)
+ * Architecture: docs/architecture/kite-architecture-v3.1.md Â§3.3, Â§7.3 (preload.ts)
  *
  * This preload is sandboxed: it can use contextBridge and a limited `process`
  * (argv, platform), but not Node modules or app.getVersion().
@@ -43,8 +43,8 @@ import {
   type RecordingTrack,
   type ScreenshotRequest,
   type WindowControlAction,
-} from '@kite/shared';
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+} from "@kite/shared";
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
   ACCURATE_DOWNLOAD_CHANNEL,
   ACCURATE_CANCEL_CHANNEL,
@@ -108,10 +108,10 @@ import {
   DRIVE_QUEUE_CHANNEL,
   DRIVE_UPLOAD_CHANNEL,
   SHOW_NOTICE_CHANNEL,
-} from './channels';
+} from "./channels";
 
 /** Prefix of the argument main.ts passes with the app version. */
-const VERSION_ARG = '--kite-version=';
+const VERSION_ARG = "--kite-version=";
 
 /**
  * Finds the shell version in the renderer's command-line arguments.
@@ -121,7 +121,11 @@ const VERSION_ARG = '--kite-version=';
  * Called from: the bottom of this file; tests
  */
 export function readVersion(argv: readonly string[]): string {
-  return argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) || '0.0.0';
+  return (
+    argv
+      .find((arg) => arg.startsWith(VERSION_ARG))
+      ?.slice(VERSION_ARG.length) || "0.0.0"
+  );
 }
 
 /**
@@ -132,9 +136,9 @@ export function readVersion(argv: readonly string[]): string {
  * Called from: the bottom of this file; tests
  */
 export function toDesktopOs(platform: string): DesktopOs {
-  if (platform === 'darwin') return 'mac';
-  if (platform === 'win32') return 'windows';
-  return 'linux';
+  if (platform === "darwin") return "mac";
+  if (platform === "win32") return "windows";
+  return "linux";
 }
 
 /**
@@ -145,7 +149,10 @@ export function toDesktopOs(platform: string): DesktopOs {
  * Called from: onHotkey(); tests
  */
 export function isHotkeyAction(value: unknown): value is HotkeyAction {
-  return typeof value === 'string' && (HOTKEY_ACTIONS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (HOTKEY_ACTIONS as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -172,10 +179,14 @@ export function onHotkey(handler: (action: HotkeyAction) => void): () => void {
  * @returns A function that removes the listener.
  * Called from: the page, as window.kiteDesktop.onSnapZone(); tests
  */
-export function onSnapZone(handler: (zone: OverlayPreset | null) => void): () => void {
+export function onSnapZone(
+  handler: (zone: OverlayPreset | null) => void,
+): () => void {
   const listener = (_event: IpcRendererEvent, zone: unknown) => {
     handler(
-      (OVERLAY_PRESETS as readonly unknown[]).includes(zone) ? (zone as OverlayPreset) : null,
+      (OVERLAY_PRESETS as readonly unknown[]).includes(zone)
+        ? (zone as OverlayPreset)
+        : null,
     );
   };
   ipcRenderer.on(SNAP_ZONE_CHANNEL, listener);
@@ -191,9 +202,12 @@ export function onSnapZone(handler: (zone: OverlayPreset | null) => void): () =>
  * @returns A function that removes the listener.
  * Called from: the page, as window.kiteDesktop.onOverlayPosition(); tests
  */
-export function onOverlayPosition(handler: (preset: OverlayPreset) => void): () => void {
+export function onOverlayPosition(
+  handler: (preset: OverlayPreset) => void,
+): () => void {
   const listener = (_event: IpcRendererEvent, preset: unknown) => {
-    if ((OVERLAY_PRESETS as readonly unknown[]).includes(preset)) handler(preset as OverlayPreset);
+    if ((OVERLAY_PRESETS as readonly unknown[]).includes(preset))
+      handler(preset as OverlayPreset);
   };
   ipcRenderer.on(OVERLAY_POSITION_EVENT, listener);
   return () => {
@@ -215,12 +229,17 @@ export function onDriveUploadProgress(
     const p = progress as Partial<DriveUploadProgress> | null;
     if (
       p &&
-      typeof p.recordingId === 'string' &&
-      (p.track === 'main' || p.track === 'stereo') &&
-      typeof p.sent === 'number' &&
-      typeof p.total === 'number'
+      typeof p.recordingId === "string" &&
+      (p.track === "main" || p.track === "stereo") &&
+      typeof p.sent === "number" &&
+      typeof p.total === "number"
     ) {
-      handler({ recordingId: p.recordingId, track: p.track, sent: p.sent, total: p.total });
+      handler({
+        recordingId: p.recordingId,
+        track: p.track,
+        sent: p.sent,
+        total: p.total,
+      });
     }
   };
   ipcRenderer.on(DRIVE_PROGRESS_EVENT, listener);
@@ -234,14 +253,15 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   version: readVersion(process.argv),
   os: toDesktopOs(process.platform),
   // Only a boolean crosses to the main process.
-  setHotkeysEnabled: (on: boolean) => ipcRenderer.invoke(SET_HOTKEYS_CHANNEL, on === true),
+  setHotkeysEnabled: (on: boolean) =>
+    ipcRenderer.invoke(SET_HOTKEYS_CHANNEL, on === true),
   onHotkey,
   // The image comes back in memory only. Mac 1.8.1 / Windows 1.7.5: only a display id string crosses, for
   // "Wrong screen?" (main checks it again); nothing else of the page's object is passed on.
   captureScreenshot: (request?: ScreenshotRequest) =>
     ipcRenderer.invoke(
       CAPTURE_SCREENSHOT_CHANNEL,
-      typeof request?.notDisplayId === 'string'
+      typeof request?.notDisplayId === "string"
         ? { notDisplayId: request.notDisplayId }
         : undefined,
     ),
@@ -249,9 +269,11 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   openCompactView: (sessionId: string) =>
     ipcRenderer.invoke(OPEN_COMPACT_CHANNEL, String(sessionId)),
   closeCompactView: () => ipcRenderer.invoke(CLOSE_COMPACT_CHANNEL),
-  setShareProtection: (on: boolean) => ipcRenderer.invoke(SET_PROTECTION_CHANNEL, on === true),
+  setShareProtection: (on: boolean) =>
+    ipcRenderer.invoke(SET_PROTECTION_CHANNEL, on === true),
   // Day 6: a live call is going on (or not); only a boolean crosses.
-  setCallActive: (active: boolean) => ipcRenderer.send(CALL_ACTIVE_CHANNEL, active === true),
+  setCallActive: (active: boolean) =>
+    ipcRenderer.send(CALL_ACTIVE_CHANNEL, active === true),
   getShareProtection: () => ipcRenderer.invoke(GET_PROTECTION_CHANNEL),
   // ADR-0029: the overlay and the shortcuts. Only a number or a boolean crosses; the shell keeps
   // the opacity in a readable range whatever arrives.
@@ -261,7 +283,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   setOverlayCollapsed: (collapsed: boolean) =>
     ipcRenderer.invoke(OVERLAY_COLLAPSE_CHANNEL, collapsed === true),
   minimizeMainWindow: () => ipcRenderer.invoke(MINIMIZE_MAIN_CHANNEL),
-  // v1.0.4 (ADR-0040): the overlay's ⛶ and its menu's "Open call window".
+  // v1.0.4 (ADR-0040): the overlay's â›¶ and its menu's "Open call window".
   showCallWindow: () => ipcRenderer.invoke(SHOW_CALL_WINDOW_CHANNEL),
   // v1.0.2 (ADR-0035): presets, page-driven resizing and modes. Only a string or four plain fields
   // cross (copied here, so no page object is passed on); the shell checks each value again.
@@ -275,20 +297,28 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
       dx: Number(step?.dx),
       dy: Number(step?.dy),
     }),
-  setOverlayMode: (mode: OverlayMode) => ipcRenderer.invoke(OVERLAY_MODE_CHANNEL, String(mode)),
+  setOverlayMode: (mode: OverlayMode) =>
+    ipcRenderer.invoke(OVERLAY_MODE_CHANNEL, String(mode)),
   // v1.1.0 (ADR-0041): only a string or three plain fields cross; the shell checks them again.
-  openPagesWindow: (path: string) => ipcRenderer.invoke(OPEN_PAGES_CHANNEL, String(path)),
+  openPagesWindow: (path: string) =>
+    ipcRenderer.invoke(OPEN_PAGES_CHANNEL, String(path)),
   windowControl: (action: WindowControlAction) =>
     ipcRenderer.invoke(WINDOW_CONTROL_CHANNEL, String(action)),
   moveOverlay: (dx: number, dy: number) =>
-    ipcRenderer.invoke(OVERLAY_MOVE_CHANNEL, { dx: Number(dx), dy: Number(dy) }),
-  setChatHotkey: (on: boolean) => ipcRenderer.invoke(CHAT_HOTKEY_CHANNEL, on === true),
+    ipcRenderer.invoke(OVERLAY_MOVE_CHANNEL, {
+      dx: Number(dx),
+      dy: Number(dy),
+    }),
+  setChatHotkey: (on: boolean) =>
+    ipcRenderer.invoke(CHAT_HOTKEY_CHANNEL, on === true),
   // 1.6.4 (ADR-0082): only a boolean crosses.
   setVoiceCancelHotkey: (on: boolean) =>
     ipcRenderer.invoke(VOICE_CANCEL_HOTKEY_CHANNEL, on === true),
   // ADR-0166: only a boolean crosses.
-  setTranscriptHotkey: (on: boolean) => ipcRenderer.invoke(TRANSCRIPT_HOTKEY_CHANNEL, on === true),
-  setCompassHotkey: (on: boolean) => ipcRenderer.invoke(COMPASS_HOTKEY_CHANNEL, on === true),
+  setTranscriptHotkey: (on: boolean) =>
+    ipcRenderer.invoke(TRANSCRIPT_HOTKEY_CHANNEL, on === true),
+  setCompassHotkey: (on: boolean) =>
+    ipcRenderer.invoke(COMPASS_HOTKEY_CHANNEL, on === true),
   setOverlayLayout: (layout: OverlayLayout) =>
     ipcRenderer.invoke(OVERLAY_LAYOUT_CHANNEL, {
       transcript: layout?.transcript === true,
@@ -306,7 +336,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   // v1.3.0 (ADR-0052): only a string goes to the page; the shell gives it once.
   consumeLinkCode: async () => {
     const code: unknown = await ipcRenderer.invoke(LINK_CODE_CHANNEL);
-    return typeof code === 'string' ? code : null;
+    return typeof code === "string" ? code : null;
   },
   // v1.3.0 (ADR-0055): a session id (the shell checks it is a UUID) and two numbers; nothing else.
   openCallWindow: (sessionId: string) =>
@@ -340,14 +370,25 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
       ACCURATE_TRANSCRIBE_CHANNEL,
       samples instanceof Float32Array ? samples : new Float32Array(0),
     ),
-  shellLog: (event: string, fields?: Record<string, number | string | boolean | null>) => {
+  shellLog: (
+    event: string,
+    fields?: Record<string, number | string | boolean | null>,
+  ) => {
     const safeFields = Object.fromEntries(
-      Object.entries(fields ?? {}).filter(([key, value]) =>
-        /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
-        (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null),
+      Object.entries(fields ?? {}).filter(
+        ([key, value]) =>
+          /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
+          (typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean" ||
+            value === null),
       ),
     );
-    return ipcRenderer.send(SHELL_LOG_CHANNEL, String(event).slice(0, 64), safeFields);
+    return ipcRenderer.send(
+      SHELL_LOG_CHANNEL,
+      String(event).slice(0, 64),
+      safeFields,
+    );
   },
   // 1.5.0 (ADR-0068): meeting recording. Only plain fields, ids, a track name and the encoded bytes
   // cross (copied here, so no page object is passed on); the shell checks each value again and writes
@@ -370,17 +411,26 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
       String(track),
       bytes instanceof Uint8Array ? bytes : new Uint8Array(0),
     ),
-  recordingClose: (id: string) => ipcRenderer.invoke(RECORDING_CLOSE_CHANNEL, String(id)),
+  recordingClose: (id: string) =>
+    ipcRenderer.invoke(RECORDING_CLOSE_CHANNEL, String(id)),
   recordingList: () => ipcRenderer.invoke(RECORDING_LIST_CHANNEL),
-  recordingPlay: (id: string) => ipcRenderer.invoke(RECORDING_PLAY_CHANNEL, String(id)),
-  recordingSaveAs: (id: string) => ipcRenderer.invoke(RECORDING_SAVE_AS_CHANNEL, String(id)),
-  recordingShowInFolder: (id: string) => ipcRenderer.invoke(RECORDING_SHOW_CHANNEL, String(id)),
-  recordingDelete: (id: string) => ipcRenderer.invoke(RECORDING_DELETE_CHANNEL, String(id)),
+  recordingPlay: (id: string) =>
+    ipcRenderer.invoke(RECORDING_PLAY_CHANNEL, String(id)),
+  recordingSaveAs: (id: string) =>
+    ipcRenderer.invoke(RECORDING_SAVE_AS_CHANNEL, String(id)),
+  recordingShowInFolder: (id: string) =>
+    ipcRenderer.invoke(RECORDING_SHOW_CHANNEL, String(id)),
+  recordingDelete: (id: string) =>
+    ipcRenderer.invoke(RECORDING_DELETE_CHANNEL, String(id)),
   listDisplays: () => ipcRenderer.invoke(LIST_DISPLAYS_CHANNEL),
   setRecordingDisplay: (displayId: string | null) =>
-    ipcRenderer.invoke(RECORDING_DISPLAY_CHANNEL, displayId === null ? null : String(displayId)),
+    ipcRenderer.invoke(
+      RECORDING_DISPLAY_CHANNEL,
+      displayId === null ? null : String(displayId),
+    ),
   deviceIdentity: () => ipcRenderer.invoke(DEVICE_IDENTITY_CHANNEL),
-  renameDevice: (name: string) => ipcRenderer.invoke(RENAME_DEVICE_CHANNEL, String(name)),
+  renameDevice: (name: string) =>
+    ipcRenderer.invoke(RENAME_DEVICE_CHANNEL, String(name)),
   // 1.6.0 (ADR-0072): Google Drive. Only plain fields cross (copied here); the shell checks the
   // recording against its own index and sends the file only to a Google Drive upload address.
   // 1.6.2 (ADR-0074): no token (only passed on if an older page still gives one), and the offset the
@@ -390,8 +440,12 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
       recordingId: String(request?.recordingId),
       track: String(request?.track),
       uploadUrl: String(request?.uploadUrl),
-      ...(typeof request?.accessToken === 'string' ? { accessToken: request.accessToken } : {}),
-      ...(typeof request?.startOffset === 'number' ? { startOffset: request.startOffset } : {}),
+      ...(typeof request?.accessToken === "string"
+        ? { accessToken: request.accessToken }
+        : {}),
+      ...(typeof request?.startOffset === "number"
+        ? { startOffset: request.startOffset }
+        : {}),
     }),
   driveFileSize: (recordingId: string, track: RecordingTrack) =>
     ipcRenderer.invoke(DRIVE_FILE_SIZE_CHANNEL, {
@@ -401,8 +455,8 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   onDriveUploadProgress,
   showNotice: (notice: DesktopNotice) =>
     ipcRenderer.invoke(SHOW_NOTICE_CHANNEL, {
-      title: String(notice?.title ?? ''),
-      body: String(notice?.body ?? ''),
+      title: String(notice?.title ?? ""),
+      body: String(notice?.body ?? ""),
       ...(notice?.url !== undefined ? { url: String(notice.url) } : {}),
     }),
   // 1.7.2 (ADR-0106): counts and bytes only, copied into plain numbers; main checks them again.
@@ -422,4 +476,4 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   relaunchApp: () => ipcRenderer.invoke(RELAUNCH_CHANNEL),
 });
 
-contextBridge.exposeInMainWorld('kiteDesktop', kiteDesktop);
+contextBridge.exposeInMainWorld("kiteDesktop", kiteDesktop);
