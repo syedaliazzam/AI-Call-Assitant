@@ -339,6 +339,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'setCallActive',
     // v1.2.0 (spec S14): the chat bar's shortcut.
     'setChatHotkey',
+    'setCompassHotkey',
     'setHotkeysEnabled',
     // v1.3.0 (ADR-0055): click-through over the overlay's gaps.
     'setOverlayClickThrough',
@@ -351,7 +352,6 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'setShareProtection',
     // ADR-0166: the Transcript key in a call with Compass.
     'setTranscriptHotkey',
-    'setCompassHotkey',
     // 1.6.4 (ADR-0082): Escape while a voice question listens.
     'setVoiceCancelHotkey',
     'showCallWindow',
