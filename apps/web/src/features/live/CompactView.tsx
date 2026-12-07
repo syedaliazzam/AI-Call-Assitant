@@ -201,6 +201,7 @@ import { usePairWindow } from './overlay/usePairWindow';
 import { usePopupDismiss } from './overlay/usePopupDismiss';
 import { WarningLine } from './overlay/WarningLine';
 import { CompassChatPanel } from './overlay/CompassChatPanel';
+import { toggleCompassSlot } from './overlay/compassSlot';
 
 type CompassChatStore = {
   /** Returns current state. */
@@ -575,19 +576,27 @@ export function CompactView(props: CompactViewProps) {
   );
   const [compassChatOpen, setCompassChatOpen] = useState(false);
   const manualCompass = compassChatState.enabled;
+  // ADR-0182 (C-19): whether Transcript was in the side slot when Compass opened (put back when it closes).
+  const transcriptBeforeChat = useRef(false);
   const previousCompassHotkey = useRef(props.compassHotkey ?? 0);
   useEffect(() => {
     const next = props.compassHotkey ?? 0;
     if (next !== previousCompassHotkey.current) {
       previousCompassHotkey.current = next;
       if (manualCompass) {
-        onPanels({ ...panels, transcript: false });
+        // The same rule as the toolbar button and ×: closing puts back what the slot held before.
+        const slot = toggleCompassSlot({
+          chatOpen: compassChatOpen,
+          transcript: panels.transcript,
+          transcriptBefore: transcriptBeforeChat.current,
+        });
+        transcriptBeforeChat.current = slot.transcriptBefore;
+        onPanels({ ...panels, transcript: slot.transcript });
         // The native shortcut arrives as an external event; synchronise the shared slot after that event.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setCompassChatOpen((open) => !open);
+        setCompassChatOpen(slot.chatOpen);
       }
     }
-  }, [props.compassHotkey, manualCompass, onPanels, panels]);
+  }, [props.compassHotkey, manualCompass, onPanels, panels, compassChatOpen]);
   // 1.5.2 (ADR-0070): a screen recording with Private off: a warning bar, and a hint on the Rec pill.
   const privateOff = usePrivateOffWhileRecording(state?.recording);
   // ADR-0085: Private off during the call (where it can be on), recording or not: an amber line.
@@ -809,12 +818,16 @@ export function CompactView(props: CompactViewProps) {
     else if (compassCollapsed) collapseCompass(false);
     transcriptBefore.current = false;
   };
+  /** ADR-0182 (C-19): opens Compass in the side slot, or closes it and puts back what was there before. */
   const toggleCompassChat = () => {
-    if (compassChatOpen) setCompassChatOpen(false);
-    else {
-      onPanels({ ...panels, transcript: false });
-      setCompassChatOpen(true);
-    }
+    const slot = toggleCompassSlot({
+      chatOpen: compassChatOpen,
+      transcript: panels.transcript,
+      transcriptBefore: transcriptBeforeChat.current,
+    });
+    transcriptBeforeChat.current = slot.transcriptBefore;
+    onPanels({ ...panels, transcript: slot.transcript });
+    setCompassChatOpen(slot.chatOpen);
   };
   /**
    * ADR-0166: a press in the Compass card.
@@ -1740,7 +1753,8 @@ export function CompactView(props: CompactViewProps) {
                             })
                           }
                           onClose={() => {
-                            setCompassChatOpen(false);
+                            // ADR-0182 (C-19): × closes as the hotkey does, Transcript back if it was there.
+                            toggleCompassChat();
                             props.onCompassChat?.({ type: 'compass-chat', action: 'close' });
                             props.onReleaseFocus?.();
                           }}

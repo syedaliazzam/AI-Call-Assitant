@@ -3,13 +3,15 @@
  * Purpose: The polished manual Compass private side-chat panel (ADR-0180). The text being typed stays in this
  *          panel and is copied to the call window after a pause or when the panel closes; each failure has its
  *          own sentence and code, with Retry only where asking again can help; every line of a reply is shown.
+ *          ADR-0182 (C-20): the messages are a polite live log, the failure an alert, the box has a label and every
+ *          control a visible keyboard focus ring.
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared, React
  * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
  */
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   COMPASS_LIMITS,
   type CompassChatFailure,
@@ -47,6 +49,9 @@ export const FAILURE_TEXT: Readonly<Record<CompassChatFailure, { text: string; r
     timeout: { text: 'Compass took too long to answer.', retry: true },
     empty: { text: 'Compass gave an empty answer.', retry: true },
   };
+
+/** ADR-0182 (C-20): the app's visible keyboard focus ring (as elsewhere in the call UI); no other visual change. */
+const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]';
 
 /** A numbered line ("1. …" or "1) …"). */
 const NUMBERED = /^\s*\d+[.)]\s+/;
@@ -86,7 +91,7 @@ function Reply({ message, onMore }: { message: CompassChatMessage; onMore: () =>
       {message.cut && (
         <p className="text-xs text-ui-muted">(Answer cut short at its length limit.)</p>
       )}
-      <button type="button" className="text-xs text-ui-muted underline" onClick={onMore}>
+      <button type="button" className={`text-xs text-ui-muted underline ${FOCUS}`} onClick={onMore}>
         More detail
       </button>
     </div>
@@ -114,6 +119,7 @@ export function CompassChatPanel({
   onRetry: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const inputId = useId();
   const scroll = useRef<HTMLDivElement>(null);
   const previousCount = useRef(state.messages.length);
   const [scrolledUp, setScrolledUp] = useState(false);
@@ -190,7 +196,7 @@ export function CompassChatPanel({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="text-xs text-ui-muted"
+            className={`text-xs text-ui-muted ${FOCUS}`}
             onClick={() => {
               changeDraft('');
               flush();
@@ -202,19 +208,24 @@ export function CompassChatPanel({
           </button>
           <button
             type="button"
-            className="rounded px-2 py-1 text-ui-muted hover:bg-ui-overlay-button"
+            className={`rounded px-2 py-1 text-ui-muted hover:bg-ui-overlay-button ${FOCUS}`}
             onClick={() => {
               flush();
               onClose();
             }}
             aria-label="Close Compass"
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         </div>
       </header>
       <div
         ref={scroll}
+        // ADR-0182 (C-20): new messages are read out politely; while a reply streams it is read once complete.
+        role="log"
+        aria-live="polite"
+        aria-label="Compass messages"
+        aria-busy={state.status === 'streaming'}
         onScroll={(event) => {
           const element = event.currentTarget;
           setScrolledUp(element.scrollTop + element.clientHeight < element.scrollHeight - 12);
@@ -250,12 +261,12 @@ export function CompassChatPanel({
         )}
         {failure && (
           <div className="flex items-center gap-2 text-ui-danger" data-compass-error="">
-            <span>
+            <span role="alert">
               {failure.text}{' '}
               <span className="text-xs opacity-70">({state.error ?? 'retry_later'})</span>
             </span>
             {failure.retry && (
-              <button type="button" className="underline" onClick={onRetry}>
+              <button type="button" className={`underline ${FOCUS}`} onClick={onRetry}>
                 Retry
               </button>
             )}
@@ -264,7 +275,7 @@ export function CompassChatPanel({
         {scrolledUp && (
           <button
             type="button"
-            className="sticky bottom-1 left-1/2 rounded-full bg-ui-overlay-button px-2 py-1 text-xs text-ui-text shadow"
+            className={`sticky bottom-1 left-1/2 rounded-full bg-ui-overlay-button px-2 py-1 text-xs text-ui-text shadow ${FOCUS}`}
             onClick={jumpToLatest}
           >
             Jump to latest
@@ -277,7 +288,7 @@ export function CompassChatPanel({
             <button
               key={label}
               type="button"
-              className="shrink-0 rounded-full border border-ui-border px-2 py-1 text-xs text-ui-muted"
+              className={`shrink-0 rounded-full border border-ui-border px-2 py-1 text-xs text-ui-muted ${FOCUS}`}
               onClick={() => send(question)}
               disabled={state.status === 'streaming'}
             >
@@ -291,7 +302,12 @@ export function CompassChatPanel({
             sendDraft();
           }}
         >
+          {/* ADR-0182 (C-20): a real label for screen readers; the placeholder stays the visible hint. */}
+          <label htmlFor={inputId} className="sr-only">
+            Ask Compass privately
+          </label>
           <textarea
+            id={inputId}
             ref={input}
             value={draft}
             onChange={(event) => changeDraft(event.target.value)}
@@ -310,12 +326,12 @@ export function CompassChatPanel({
             maxLength={COMPASS_LIMITS.chatQuestion}
             disabled={!state.enabled || state.status === 'streaming'}
             placeholder="Ask Compass privately…"
-            className="h-14 w-full resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none"
+            className="h-14 w-full resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none focus-visible:[box-shadow:var(--k-focus)]"
           />
           <button
             type="submit"
             disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
-            className="mt-1 rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40"
+            className={`mt-1 rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40 ${FOCUS}`}
           >
             Ask
           </button>

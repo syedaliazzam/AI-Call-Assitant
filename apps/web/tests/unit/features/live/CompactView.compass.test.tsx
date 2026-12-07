@@ -252,6 +252,43 @@ describe('manual Compass swap', () => {
     expect(panels.transcript).toBe(true);
     expect(host.querySelector('[aria-label="Compass private coach"]')).toBeNull();
   });
+
+  it('ADR-0182 (C-19): closing with the hotkey puts Transcript back when it was open before', () => {
+    manualChatState = { ...MANUAL_CHAT_DISABLED, enabled: true };
+    panels = { transcript: true, answer: false };
+    /**
+     * Draws the overlay as the shell does: the panels it was last told, and the hotkey's press count.
+     *
+     * @param hotkey How many times the Compass hotkey was pressed.
+     * @returns Nothing.
+     */
+    const drawHotkey = (hotkey: number) =>
+      act(() => {
+        root.render(
+          <CompactView
+            state={state}
+            protection={null}
+            onCommand={(command) => commands.push(command)}
+            panels={panels}
+            onPanels={(next) => {
+              panels = next;
+            }}
+            onLayout={(layout) => layouts.push(layout)}
+            compassChat={manualChatStore}
+            compassHotkey={hotkey}
+          />,
+        );
+      });
+    drawHotkey(0);
+    drawHotkey(1);
+    drawHotkey(1);
+    expect(panels.transcript).toBe(false);
+    expect(host.querySelector('[aria-label="Compass private coach"]')).not.toBeNull();
+    drawHotkey(2);
+    drawHotkey(2);
+    expect(panels.transcript).toBe(true);
+    expect(host.querySelector('[aria-label="Compass private coach"]')).toBeNull();
+  });
 });
 
 describe('the left side', () => {

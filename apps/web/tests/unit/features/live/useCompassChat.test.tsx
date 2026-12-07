@@ -4,8 +4,10 @@
  * summary, 5,000-character instructions, a 3,000-character line, 2,500 lines, an old 'technical' meeting type and
  * 25 exchanges; Retry always sends a new request, even when the command arrives through a copy of the controls
  * from before the failure, and leaves exactly one copy of the question; an empty or failed reply is never sent
- * back to the model; "no transcript yet" follows the live line count. Rendered in happy-dom with a fake stream.
- * Invented content only.
+ * back to the model; "no transcript yet" follows the live line count. ADR-0182: the CV's first 4,000 characters are
+ * sent; Clear aborts the reply in progress; in practice the assistant's answers said on the call are "Them
+ * (assistant)" lines and its private answers are left out; each voice keeps its name. Rendered in happy-dom with a
+ * fake stream. Invented content only.
  *
  * @vitest-environment happy-dom
  */
@@ -13,7 +15,9 @@ import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompassChatRequest } from '@kite/shared';
+import { practiceAnswers } from '@/core/compass/chatRequest';
 import type { CompassChatEnd } from '@/core/compass/client';
+import type { AssistantAnswer } from '@/core/compass/lines';
 import type { Session } from '@/core/storage/types';
 import type { Transcript, Utterance } from '@/core/transcript/transcript';
 import { parseCompassChat } from '@/server/compass/validate';
@@ -89,7 +93,12 @@ let results: CompassChatEnd[];
 let bodies: CompassChatRequest[];
 
 const stream = vi.fn(
-  async (body: CompassChatRequest, onText: (text: string) => void): Promise<CompassChatEnd> => {
+  async (
+    body: CompassChatRequest,
+    onText: (text: string) => void,
+    // The request's abort signal (the Clear test reads it).
+    _signal?: AbortSignal,
+  ): Promise<CompassChatEnd> => {
     bodies.push(body);
     const result = results.shift() ?? { ok: true, text: 'An answer.', cut: false, ms: 5 };
     if (result.ok) onText(result.text);
@@ -101,14 +110,33 @@ const access = async () => ({ allowed: true, ready: true });
 /** The controls after each render. */
 let controls: CompassChatControls;
 
+/** ADR-0182: what LiveAnswers passes besides the session and transcript. */
+interface Extra {
+  /** The CV's text. */
+  resume?: string;
+  /** The names given to the other side's voices. */
+  voiceNames?: Record<string, string>;
+  /** The assistant's answers said on the call. */
+  answers?: AssistantAnswer[];
+}
+
 /**
  * Renders the hook.
  *
  * @param props.session    The session.
  * @param props.transcript The transcript.
+ * @param props.extra      CV, voice names and answers.
  * @returns Nothing (the controls are in `controls`).
  */
-function Harness({ session, transcript }: { session: Session; transcript: Transcript }) {
+function Harness({
+  session,
+  transcript,
+  extra,
+}: {
+  session: Session;
+  transcript: Transcript;
+  extra: Extra;
+}) {
   const chat = useCompassChat({
     session,
     transcript,
@@ -116,6 +144,7 @@ function Harness({ session, transcript }: { session: Session; transcript: Transc
     callId: 'call-1',
     stream,
     access,
+    ...extra,
   });
   useEffect(() => {
     controls = chat;
@@ -128,9 +157,12 @@ function Harness({ session, transcript }: { session: Session; transcript: Transc
  *
  * @param session    The session.
  * @param transcript The transcript.
+ * @param extra      CV, voice names and answers.
  */
-async function mount(session: Session, transcript: Transcript) {
-  await act(async () => root.render(<Harness session={session} transcript={transcript} />));
+async function mount(session: Session, transcript: Transcript, extra: Extra = {}) {
+  await act(async () =>
+    root.render(<Harness session={session} transcript={transcript} extra={extra} />),
+  );
   await act(async () => undefined);
   expect(controls.state.enabled).toBe(true);
 }
@@ -175,6 +207,21 @@ describe('the request body', () => {
     expect(body.lines.at(-1)!.id).toBe('u2500');
     expect(body.lines.at(-1)!.text).toHaveLength(2_000);
     expect(body.lines.at(-1)!.text.endsWith('Z')).toBe(true);
+  });
+
+  it('sends the CV’s first 4,000 characters (ADR-0182, C-14), and none when there is no CV', async () => {
+    const { transcript } = fakeTranscript(3);
+    await mount(SESSION, transcript, { resume: `Ten years in harbours. ${'r'.repeat(10_000)}` });
+    await ask('How do I pitch my experience?');
+    const body = bodies[0]!;
+    expect(body.brief.resume).toHaveLength(4_000);
+    expect(body.brief.resume!.startsWith('Ten years in harbours.')).toBe(true);
+    expect(parseCompassChat(JSON.parse(JSON.stringify(body)))).toMatchObject({ ok: true });
+    act(() => root.unmount());
+    root = createRoot(host);
+    await mount(SESSION, transcript);
+    await ask('And now?');
+    expect(bodies[1]!.brief).not.toHaveProperty('resume');
   });
 
   it('stays valid after 25 exchanges: the newest messages, starting with a question', async () => {
@@ -234,6 +281,87 @@ describe('Retry', () => {
       text: 'Long answer',
       cut: true,
     });
+  });
+});
+
+describe('Clear', () => {
+  it('aborts the reply in progress, empties the chat, and a late reply changes nothing', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    let signal: AbortSignal | undefined;
+    let finish: (end: CompassChatEnd) => void = () => undefined;
+    stream.mockImplementationOnce(async (body, _onText, given) => {
+      bodies.push(body);
+      signal = given;
+      return new Promise<CompassChatEnd>((resolve) => {
+        finish = resolve;
+      });
+    });
+    await act(async () => controls.send('Still thinking?'));
+    expect(controls.state.status).toBe('streaming');
+    await act(async () => controls.clear());
+    expect(signal!.aborted).toBe(true);
+    expect(controls.state).toMatchObject({ status: 'idle', messages: [], draft: '' });
+    await act(async () => finish({ ok: true, text: 'Too late.', cut: false, ms: 1 }));
+    expect(controls.state.messages).toEqual([]);
+  });
+});
+
+describe('practice and speakers (ADR-0182, C-18)', () => {
+  it('in practice, the assistant’s answers said on the call are "Them (assistant)", in time order', async () => {
+    const { transcript, replace } = fakeTranscript(0);
+    replace([
+      { id: 'y1', speaker: 'you', text: 'Tell me about yourself.', tStart: START + 1_000 },
+      { id: 'y2', speaker: 'you', text: 'Why this role?', tStart: START + 9_000 },
+    ] as Utterance[]);
+    const answers = practiceAnswers([
+      // Said on the call (the role-play's other side).
+      {
+        id: 'a1',
+        mode: 'answer',
+        status: 'done',
+        text: '**I build** harbours.',
+        askedAt: START + 5_000,
+      },
+      // Private, for the user only: a "what's left?" typed in the main box.
+      {
+        id: 'a2',
+        mode: 'chat',
+        status: 'done',
+        text: 'PRIVATE: budget is still open.',
+        askedAt: START + 6_000,
+        meta: { target: 'kite' },
+      },
+      { id: 'a3', mode: 'screenshot', status: 'done', text: 'Screen text', askedAt: START + 7_000 },
+    ]);
+    await mount(SESSION, transcript, { answers });
+    await ask('How am I doing?');
+    const lines = bodies[0]!.lines;
+    expect(lines.map((line) => [line.id, line.speaker, line.who ?? null])).toEqual([
+      ['y1', 'you', null],
+      ['a:a1', 'them', 'Them (assistant)'],
+      ['y2', 'you', null],
+    ]);
+    expect(lines[1]!.text).toBe('I build harbours.');
+    expect(JSON.stringify(bodies[0])).not.toContain('PRIVATE');
+    expect(parseCompassChat(JSON.parse(JSON.stringify(bodies[0])))).toMatchObject({ ok: true });
+  });
+
+  it('outside practice, answers are not sent and each voice keeps its name', async () => {
+    const { transcript, replace } = fakeTranscript(0);
+    const said = 'one two three four five six seven eight nine ten eleven twelve';
+    replace([
+      { id: 't1', speaker: 'them', text: said, tStart: START, voice: 0, final: true },
+      { id: 't2', speaker: 'them', text: said, tStart: START + 1_000, voice: 1, final: true },
+    ] as Utterance[]);
+    await mount(SESSION, transcript, {
+      voiceNames: { '0': 'Dana', '1': 'Lee' },
+      answers: [{ id: 'a1', text: 'An answer.', at: START + 500 }],
+    });
+    await ask('Who said what?');
+    expect(bodies[0]!.lines.map((line) => [line.id, line.who])).toEqual([
+      ['t1', 'Dana'],
+      ['t2', 'Lee'],
+    ]);
   });
 });
 

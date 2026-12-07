@@ -3,7 +3,9 @@
  * the kill switch, the key, body checks, the daily cap, the streamed reply, what failures become, and that no text is
  * logged. OpenAI is a fake fetch; the database is not used. The manual chat (ADR-0180 fixes, 8 Dec 2026): a refused
  * request is logged with its route, code, field paths and sizes but no text; a reply cut at its limit is marked; a
- * reply with no words is a retryable failure.
+ * reply with no words is a retryable failure. ADR-0182: the happy path (delta then done, usage recorded) sends the
+ * coach's own instruction and the CV; a provider error is an SSE error event; an account not allowed gets 403 before
+ * any model call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +32,8 @@ vi.mock('@/server/compass/company', () => ({
   companyTemplate: async () => null,
   listCompanyTemplates: async () => [],
 }));
+// ADR-0182: the chat reads the coach's own instruction, never the company's.
+vi.mock('@/server/compass/coach', () => ({ getCoachInstruction: async () => 'Coach rule' }));
 
 import { GET as access } from '../../../app/api/compass/access/route';
 import { POST as live } from '../../../app/api/compass/live/route';
@@ -314,6 +318,65 @@ describe('POST /api/compass/chat', () => {
     expect(recordCompassUsage).toHaveBeenCalledTimes(1);
     const calls = fake.mock.calls as unknown as [string, { body: string }][];
     expect(JSON.parse(calls[0]![1].body)).toMatchObject({ max_completion_tokens: 300 });
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('happy path: streams delta then done, records the usage, and sends the coach instruction and the CV', async () => {
+    const fake = openai(
+      streamed([
+        { choices: [{ delta: { content: 'Ask about the budget.' }, finish_reason: 'stop' }] },
+        { choices: [], usage: { prompt_tokens: 12, completion_tokens: 5 } },
+      ]),
+    );
+    const body = { ...CHAT, brief: { ...CHAT.brief, resume: 'PRIVATE CV: ten years in harbours' } };
+    const response = await chat(post(body));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const text = await response.text();
+    expect(text.indexOf('event: delta')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('event: done')).toBeGreaterThan(text.indexOf('event: delta'));
+    expect(text).toContain('"cut":false');
+    expect(recordCompassUsage).toHaveBeenCalledTimes(1);
+    expect(countCompassRun).toHaveBeenCalledWith('a1', 'live');
+    const sent = (fake.mock.calls as unknown as [string, { body: string }][])[0]![1].body;
+    // ADR-0182: the coach's own instruction, not the old company instructions; the CV goes to the model.
+    expect(sent).toContain('Coach rule');
+    expect(sent).not.toContain('Company rule');
+    expect(sent).toContain('ten years in harbours');
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('turns a provider error into an SSE error event, with no provider words', async () => {
+    openai(() => new Response(JSON.stringify({ error: { message: 'LEAK' } }), { status: 500 }));
+    const response = await chat(post(CHAT));
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain('event: error');
+    expect(text).toContain('"code":"retry_later"');
+    expect(text).not.toContain('event: done');
+    expect(recordCompassUsage).not.toHaveBeenCalled();
+    expect(text + logged.join()).not.toContain('LEAK');
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('refuses an account that is not allowed with 403 before any model call or count', async () => {
+    const fake = openai(() => new Response('{}'));
+    account.user = { ...ADMIN, role: 'user' };
+    const response = await chat(post(CHAT));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'disabled' });
+    expect(fake).not.toHaveBeenCalled();
+    expect(countCompassRun).not.toHaveBeenCalled();
+  });
+
+  it('refuses a CV over its limit (400) with the field path and no text', async () => {
+    const fake = openai(() => new Response('{}'));
+    const body = { ...CHAT, brief: { ...CHAT.brief, resume: `PRIVATE ${'c'.repeat(4_000)}` } };
+    expect((await chat(post(body))).status).toBe(400);
+    expect(fake).not.toHaveBeenCalled();
+    expect(logged.find((one) => one.includes('compass: request refused'))).toContain(
+      '"paths":["brief.resume"]',
+    );
     expect(logged.join()).not.toContain('PRIVATE');
   });
 
