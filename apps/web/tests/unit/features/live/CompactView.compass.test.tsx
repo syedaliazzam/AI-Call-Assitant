@@ -121,10 +121,20 @@ const store = {
     return () => listeners.delete(listener);
   },
 };
-const MANUAL_CHAT_DISABLED: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+const MANUAL_CHAT_DISABLED: CompassChatState = {
+  enabled: false,
+  status: 'idle',
+  messages: [],
+  draft: '',
+};
+let manualChatState = MANUAL_CHAT_DISABLED;
+let manualChatListeners = new Set<() => void>();
 const manualChatStore = {
-  get: (): CompassChatState => MANUAL_CHAT_DISABLED,
-  subscribe: () => () => {},
+  get: (): CompassChatState => manualChatState,
+  subscribe: (listener: () => void) => {
+    manualChatListeners.add(listener);
+    return () => manualChatListeners.delete(listener);
+  },
 };
 
 let host: HTMLDivElement;
@@ -179,7 +189,10 @@ function press(name: string) {
   const button = [...host.querySelectorAll('button')].find(
     (one) => one.textContent?.trim() === name || one.getAttribute('aria-label') === name,
   );
-  if (!button) throw new Error(`no button "${name}"`);
+  if (!button)
+    throw new Error(
+      `no button "${name}"; buttons: ${[...host.querySelectorAll('button')].map((one) => one.getAttribute('aria-label') ?? one.textContent).join('|')}`,
+    );
   act(() => button.click());
 }
 
@@ -192,6 +205,8 @@ beforeEach(() => {
   state = STATE;
   commands = [];
   layouts = [];
+  manualChatState = MANUAL_CHAT_DISABLED;
+  manualChatListeners = new Set();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -220,6 +235,22 @@ describe('without Compass', () => {
     show({ ...PANEL, status: 'off' });
     expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
     expect(layouts.at(-1)).toMatchObject({ transcript: false });
+  });
+});
+
+describe('manual Compass swap', () => {
+  it('opens Transcript first, swaps modes, and closes the active mode without losing the slot', () => {
+    manualChatState = { ...MANUAL_CHAT_DISABLED, enabled: true };
+    draw(false);
+    act(() => manualChatListeners.forEach((listener) => listener()));
+    press('Open the transcript');
+    expect(panels.transcript).toBe(true);
+    press('Open Compass');
+    expect(panels.transcript).toBe(false);
+    expect(host.querySelector('[aria-label="Compass private coach"]')).not.toBeNull();
+    press('Close the transcript');
+    expect(panels.transcript).toBe(true);
+    expect(host.querySelector('[aria-label="Compass private coach"]')).toBeNull();
   });
 });
 

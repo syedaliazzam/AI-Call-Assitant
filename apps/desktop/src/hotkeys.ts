@@ -51,6 +51,7 @@ import {
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
   TRANSCRIPT_HOTKEY_CHANNEL,
+  COMPASS_HOTKEY_CHANNEL,
   VOICE_CANCEL_HOTKEY_CHANNEL,
 } from './channels';
 
@@ -86,6 +87,8 @@ export interface HotkeyController {
    * @returns Whether it could be registered, when turning it on; otherwise null.
    */
   setTranscript(on: boolean): HotkeyStatus | null;
+  /** Holds or releases Compass's native side-chat shortcut while manual Compass is enabled. */
+  setCompass(on: boolean): HotkeyStatus | null;
   /** Releases every shortcut this controller registered. */
   disable(): void;
   /** True while the shortcuts are on. */
@@ -172,6 +175,7 @@ export function createHotkeys(
   let voiceCancel: HotkeyStatus | null = null;
   /** ADR-0166: the Transcript key, while the page asks for it (Compass on in the call). */
   let transcript: HotkeyStatus | null = null;
+  let compass: HotkeyStatus | null = null;
   let conflictKeysActive = true;
 
   /** Releases Escape, if held. */
@@ -184,6 +188,10 @@ export function createHotkeys(
   const releaseTranscript = () => {
     if (transcript?.registered) globalShortcut.unregister(own.transcript);
     transcript = null;
+  };
+  const releaseCompass = () => {
+    if (compass?.registered) globalShortcut.unregister(accelerators.compass);
+    compass = null;
   };
 
   /**
@@ -235,6 +243,7 @@ export function createHotkeys(
     releaseVoiceCancel();
     // ADR-0166: nor does the Transcript key.
     releaseTranscript();
+    releaseCompass();
     // ADR-0139 (Mac): Ask AI's key ends with the call too, so no key is held outside one.
     if (askKiteWithCall) releaseAskKite();
   };
@@ -252,6 +261,7 @@ export function createHotkeys(
       if (CONFLICT_ACTIONS.has(action) && !conflictKeysActive) {
         return { action, accelerator, registered: false };
       }
+      if (action === 'compass') return { action, accelerator, registered: false };
       let ok = false;
       try {
         ok = globalShortcut.register(accelerator, () => send(action));
@@ -276,7 +286,8 @@ export function createHotkeys(
       }
     }
     // ADR-0139 (Mac): Ask AI's key is one of the call's keys (kept apart from statuses, which check() adds it to).
-    return askKiteWithCall ? [...statuses, holdAskKite()] : statuses;
+    const visibleStatuses = statuses.filter((status) => status.action !== 'compass');
+    return askKiteWithCall ? [...visibleStatuses, holdAskKite()] : visibleStatuses;
   };
 
   return {
@@ -315,6 +326,22 @@ export function createHotkeys(
       if (!on) return null;
       return transcript ?? holdTranscript();
     },
+    setCompass(wanted) {
+      if (!wanted) {
+        releaseCompass();
+        return null;
+      }
+      if (!on) return null;
+      if (compass) return compass;
+      let ok = false;
+      try {
+        ok = globalShortcut.register(accelerators.compass, () => send('compass'));
+      } catch {
+        ok = false;
+      }
+      compass = { action: 'compass', accelerator: accelerators.compass, registered: ok };
+      return compass;
+    },
     enableAskKite: holdAskKite,
     releaseAll() {
       disable();
@@ -336,7 +363,12 @@ export function createHotkeys(
         return { action: 'transcript', accelerator: own.transcript, registered: ok };
       };
       // 1.6.4 (ADR-0082): Ctrl+Alt+Enter is one of the call shortcuts, so it is in the statuses.
-      if (on) return [...statuses, tryTranscript(), ...always];
+      if (on)
+        return [
+          ...statuses.filter((status) => status.action !== 'compass'),
+          tryTranscript(),
+          ...always,
+        ];
       // Outside a call: each key for a moment (on a Mac Ask AI's too, which disable() releases again).
       const previousConflictState = conflictKeysActive;
       conflictKeysActive = true;
@@ -349,6 +381,7 @@ export function createHotkeys(
       if (!on) return [];
       const gained: HotkeyStatus[] = [];
       statuses = statuses.map((status) => {
+        if (status.action === 'compass') return status;
         if (status.registered) return status;
         let ok = false;
         try {
@@ -504,6 +537,12 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
       throw new Error('Hotkeys can only be changed by the Kite page');
     }
     controller.setTranscript(on === true);
+  });
+  deps.ipcMain.handle(COMPASS_HOTKEY_CHANNEL, (event, on: unknown) => {
+    if (!isKiteSender(event, deps.allowedOrigin)) {
+      throw new Error('Hotkeys can only be changed by the Kite page');
+    }
+    controller.setCompass(on === true);
   });
   // ADR-0149: during a call, keys another app held are tried again; the page sees the change on its next check.
   const retry = setInterval(() => {

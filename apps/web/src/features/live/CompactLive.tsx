@@ -127,7 +127,7 @@ function createCompassStore(): CompassStore & {
 }
 
 function createCompassChatStore() {
-  let current: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+  let current: CompassChatState = { enabled: false, status: 'idle', messages: [], draft: '' };
   const listeners = new Set<() => void>();
   return {
     get: () => current,
@@ -156,7 +156,10 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   const [opacity, setOpacity] = useState(getOverlayOpacity);
   const [controlStyle, changeControlStyle] = useState(getOverlayControlStyle);
   const [fade] = useState(getOverlayFade);
-  const [panels, setPanels] = useState<OverlayPanels>(getOverlayPanels);
+  const [panels, setPanels] = useState<OverlayPanels>(() => ({
+    ...getOverlayPanels(),
+    transcript: false,
+  }));
   const [compassHotkey, setCompassHotkey] = useState(0);
   // The pointer is over the overlay: a state (not a ref) so the panel's background opacity
   // re-paints when fading is on and the pointer comes and goes (ADR-0033). It starts false: the

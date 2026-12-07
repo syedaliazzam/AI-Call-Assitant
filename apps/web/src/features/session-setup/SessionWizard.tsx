@@ -23,6 +23,7 @@ import { Bot, Video } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { fetchCompassAccess } from '@/core/compass/client';
+import { COMPASS_MANUAL_MIGRATION } from '@kite/shared';
 import { fitsInSession, overSessionLimit } from '@/core/documents/limits';
 import { listCompassDocuments, saveCompassSetup } from '@/core/storage/compass';
 import { getCompassAuto } from '@/core/storage/compassPrefs';
@@ -167,6 +168,7 @@ export function SessionWizard({ mode, sessionId, initialType }: SessionWizardPro
   const loadedType = draft?.type;
   const compassAsked = useRef(false);
   useEffect(() => {
+    if (COMPASS_MANUAL_MIGRATION) return;
     if (!loadedType || compassAsked.current) return;
     compassAsked.current = true;
     void fetchCompassAccess().then(async (access) => {

@@ -382,14 +382,15 @@ test('the compact view shows the live answer; its Answer and Clear answers keys 
   await compact.goto(`${origin}/compact-harness`);
   const bar = compact.getByRole('toolbar', { name: 'Overlay controls' });
   await expect(bar).toBeVisible();
-  // ADR-0085: the transcript panel is open on a device's first call (this fresh profile). ADR-0118: it opens
-  // under bar 2, which stays with the live words; bar 1 has no Transcript switch any more, and bar 2's green
+  // ADR-0180: the shared Transcript/Compass slot starts closed. ADR-0118: it opens under bar 2, which stays
+  // with the live words; bar 1 has no Transcript switch any more, and bar 2's green
   // level button, its expand button (⤢) and Ctrl+Alt+T (with the bars focused) each open or close the panel.
   // (Until 25 Nov 2026 this test still used bar 1's Transcript switch, removed on purpose by ADR-0118.)
   const statusBar = compact.getByRole('group', { name: 'Status bar' });
   const words = statusBar.locator('[data-words-line]');
   const panel = compact.getByRole('region', { name: 'Transcript panel' });
   await expect(bar.getByRole('switch', { name: 'Transcript' })).toHaveCount(0);
+  await statusBar.getByRole('button', { name: 'Open the transcript' }).click();
   await expect(panel).toBeVisible();
   await expect(statusBar.getByRole('button', { name: 'Close the transcript' })).toBeVisible();
   // Nothing has been answered since the reload: the live page says so, on bar 2, with the panel open.

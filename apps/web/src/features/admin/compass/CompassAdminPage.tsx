@@ -11,6 +11,7 @@
 'use client';
 
 import { CompanyInstructions } from './CompanyInstructions';
+import { COMPASS_MANUAL_MIGRATION } from '@kite/shared';
 import { CompanyTemplates } from './CompanyTemplates';
 import { CompassSignalsTable } from './CompassSignalsTable';
 import { CompassUsageTable } from './CompassUsageTable';
@@ -55,6 +56,15 @@ export function CompassAdminPage({
   actions: CompassAdminActions;
 }) {
   const { status } = data;
+  if (COMPASS_MANUAL_MIGRATION) {
+    return (
+      <CompanyInstructions
+        versions={data.versions}
+        readOnly={!data.tablesReady}
+        onSave={actions.saveInstructions}
+      />
+    );
+  }
   return (
     <div className="flex flex-col gap-6">
       {!data.tablesReady && (

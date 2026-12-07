@@ -413,6 +413,8 @@ export interface Platform {
    * @param on True while Compass is on in the call.
    */
   setTranscriptHotkey(on: boolean): void;
+  /** Holds or releases the manual Compass shortcut. */
+  setCompassHotkey(on: boolean): void;
 
   /**
    * ADR-0101: what to tell the user about where the voice shortcut (Ctrl+Shift+Space) works, or null when it

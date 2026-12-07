@@ -12,8 +12,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCompassAccess, streamCompassChat } from '@/core/compass/client';
 import type { Session } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
+import { getPlatform } from '@/platform';
 
-const EMPTY: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+const EMPTY: CompassChatState = { enabled: false, status: 'idle', messages: [], draft: '' };
 
 function meetingType(session: Session): MeetingType {
   return (
@@ -37,9 +38,17 @@ export function useCompassChat({
   transcript: Transcript;
   callStartedAt: number;
   callId: string;
-}): { state: CompassChatState; send: (question: string) => void; close: () => void } {
+}): {
+  state: CompassChatState;
+  send: (question: string) => void;
+  close: () => void;
+  setDraft: (draft: string) => void;
+  clear: () => void;
+  retry: () => void;
+} {
   const [state, setState] = useState<CompassChatState>(EMPTY);
   const abort = useRef<AbortController | null>(null);
+  const lastQuestion = useRef('');
 
   useEffect(() => {
     let active = true;
@@ -48,13 +57,20 @@ export function useCompassChat({
         active = false;
       };
     void fetchCompassAccess().then((access) => {
-      if (active) setState((current) => ({ ...current, enabled: access.allowed && access.ready }));
+      if (active)
+        setState((current) => ({
+          ...current,
+          enabled: access.allowed && access.ready,
+          noTranscript: transcript.lines().length === 0,
+        }));
+      getPlatform().setCompassHotkey(access.allowed && access.ready);
     });
     return () => {
       active = false;
       abort.current?.abort();
+      getPlatform().setCompassHotkey(false);
     };
-  }, [session.compass?.enabled]);
+  }, [session.compass?.enabled, transcript]);
 
   const send = useCallback(
     (question: string) => {
@@ -64,14 +80,22 @@ export function useCompassChat({
       const controller = new AbortController();
       abort.current = controller;
       const user: CompassChatMessage = { role: 'user', text };
+      lastQuestion.current = text;
       const assistant: CompassChatMessage = { role: 'assistant', text: '' };
       const history = [...state.messages, user, assistant];
-      setState({ enabled: true, status: 'streaming', messages: history });
       const requestLines: CompassLine[] = transcript.lines().map((line) => ({
         id: line.id,
         speaker: line.speaker,
         text: line.text,
         at: Math.max(0, Math.round((line.tStart - callStartedAt) / 1000)),
+      }));
+      setState((current) => ({
+        ...current,
+        enabled: true,
+        status: 'streaming',
+        messages: history,
+        draft: '',
+        noTranscript: requestLines.length === 0,
       }));
       void streamCompassChat(
         {
@@ -112,5 +136,21 @@ export function useCompassChat({
     abort.current?.abort();
     setState((current) => ({ ...current, status: 'idle' }));
   }, []);
-  return { state, send, close };
+  const setDraft = useCallback((draft: string) => {
+    setState((current) => ({ ...current, draft }));
+  }, []);
+  const clear = useCallback(() => {
+    abort.current?.abort();
+    setState((current) => ({
+      ...current,
+      status: 'idle',
+      messages: [],
+      draft: '',
+      error: undefined,
+    }));
+  }, []);
+  const retry = useCallback(() => {
+    if (lastQuestion.current) send(lastQuestion.current);
+  }, [send]);
+  return { state, send, close, setDraft, clear, retry };
 }

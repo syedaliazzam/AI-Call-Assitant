@@ -372,7 +372,7 @@ export interface CompassChatCommand {
   /** Command type. */
   type: 'compass-chat';
   /** The action. */
-  action: 'toggle' | 'message' | 'close';
+  action: 'toggle' | 'message' | 'close' | 'clear' | 'retry' | 'draft';
   /** The user's question for message. */
   question?: string;
 }
@@ -809,7 +809,10 @@ export function isCommand(value: unknown): value is CompactCommand {
   if (!command || typeof command.type !== 'string') return false;
   if (command.type === 'compass-chat') {
     const action = (value as { action?: unknown }).action;
-    if (action === 'toggle' || action === 'close') return true;
+    if (action === 'toggle' || action === 'close' || action === 'clear' || action === 'retry')
+      return true;
+    if (action === 'draft')
+      return typeof command.question === 'string' && command.question.length <= 2_000;
     return (
       action === 'message' &&
       typeof command.question === 'string' &&
@@ -985,6 +988,7 @@ export function isCompassChatState(value: unknown): value is CompassChatState {
   return (
     !!state &&
     typeof state.enabled === 'boolean' &&
+    typeof state.draft === 'string' &&
     (state.status === 'idle' || state.status === 'streaming' || state.status === 'error') &&
     Array.isArray(state.messages) &&
     state.messages.every(

@@ -914,6 +914,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
         if (command.action === 'message' && command.question)
           compassChatRef.current.send(command.question);
         else if (command.action === 'close') compassChatRef.current.close();
+        else if (command.action === 'clear') compassChatRef.current.clear();
+        else if (command.action === 'retry') compassChatRef.current.retry();
+        else if (command.action === 'draft')
+          compassChatRef.current.setDraft(command.question ?? '');
       } else if (command.type === 'compass') {
         compassRef.current.command(command);
         // ADR-0170: the overlay has no box to type in, so the plan is edited in the call window.

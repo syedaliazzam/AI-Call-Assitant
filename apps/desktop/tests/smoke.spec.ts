@@ -268,6 +268,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
       typeof window.kiteDesktop?.setVoiceCancelHotkey,
       // ADR-0166: the Transcript key in a call with Compass.
       typeof window.kiteDesktop?.setTranscriptHotkey,
+      // Manual Compass is registered only after the gated session enables it.
+      typeof window.kiteDesktop?.setCompassHotkey,
     ],
     version: window.kiteDesktop?.version,
     os: window.kiteDesktop?.os,
@@ -337,6 +339,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'setCallActive',
     // v1.2.0 (spec S14): the chat bar's shortcut.
     'setChatHotkey',
+    'setCompassHotkey',
     'setHotkeysEnabled',
     // v1.3.0 (ADR-0055): click-through over the overlay's gaps.
     'setOverlayClickThrough',
@@ -359,7 +362,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'version',
     'windowControl',
   ]);
-  expect(bridge.methods).toEqual(Array(44).fill('function'));
+  expect(bridge.methods).toEqual(Array(45).fill('function'));
   expect(bridge.version).toBe(appVersion);
   expect(bridge.version).toMatch(/^\d+\.\d+\.\d+/);
   expect(bridge.os).toBe(expectedOs);
@@ -373,7 +376,9 @@ test('hotkeys: the page turns them on and off, and a hotkey from the main proces
     window.kiteDesktop!.onHotkey!((action) => seen.push(action));
     return window.kiteDesktop!.setHotkeysEnabled!(true);
   });
-  expect(statuses.map((status) => status.action)).toEqual(GLOBAL_HOTKEYS);
+  expect(statuses.map((status) => status.action)).toEqual(
+    GLOBAL_HOTKEYS.filter((action) => action !== 'compass'),
+  );
   // 1.6.4 (ADR-0082, the developer's choice for ParakeetAI parity): Clear answers, Clear transcript and
   // previous / next are held during a call too (until 1.6.3 they never were); Escape never is.
   expect(statuses.map((status) => status.accelerator)).toEqual(

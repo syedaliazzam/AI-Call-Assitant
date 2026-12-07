@@ -287,6 +287,8 @@ export interface KiteDesktopApi {
    * @returns Resolves when done.
    */
   setTranscriptHotkey?: (on: boolean) => Promise<void>;
+  /** Manual Compass (desktop 2.x): holds Ctrl+Alt+C / Cmd+Opt+C only after the gated session enables Compass. */
+  setCompassHotkey?: (on: boolean) => Promise<void>;
   /**
    * v1.3.0 (ADR-0052): the one-time sign-in code a paramountai:// link brought, given once to the
    * panel's link page and then forgotten (it never appears in an address). Optional: older shells have

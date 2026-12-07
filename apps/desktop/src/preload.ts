@@ -74,6 +74,7 @@ import {
   CHAT_HOTKEY_CHANNEL,
   VOICE_CANCEL_HOTKEY_CHANNEL,
   TRANSCRIPT_HOTKEY_CHANNEL,
+  COMPASS_HOTKEY_CHANNEL,
   OVERLAY_LAYOUT_CHANNEL,
   OVERLAY_MOVE_CHANNEL,
   OVERLAY_MODE_CHANNEL,
@@ -285,6 +286,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
     ipcRenderer.invoke(VOICE_CANCEL_HOTKEY_CHANNEL, on === true),
   // ADR-0166: only a boolean crosses.
   setTranscriptHotkey: (on: boolean) => ipcRenderer.invoke(TRANSCRIPT_HOTKEY_CHANNEL, on === true),
+  setCompassHotkey: (on: boolean) => ipcRenderer.invoke(COMPASS_HOTKEY_CHANNEL, on === true),
   setOverlayLayout: (layout: OverlayLayout) =>
     ipcRenderer.invoke(OVERLAY_LAYOUT_CHANNEL, {
       transcript: layout?.transcript === true,

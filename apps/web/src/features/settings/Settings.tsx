@@ -49,6 +49,7 @@ import { AutoAnswerSetting } from './AutoAnswerSetting';
 import { CallTimingLog } from './CallTimingLog';
 import { CompanySuggestionsSetting } from './CompanySuggestionsSetting';
 import { CompassSetting } from './CompassSetting';
+import { COMPASS_MANUAL_MIGRATION } from '@kite/shared';
 import { DataTransfer } from './DataTransfer';
 import { HotkeyList } from './HotkeyList';
 import { LearnedLessons } from './LearnedLessons';
@@ -322,7 +323,7 @@ export function Settings({ isAdmin }: SettingsProps) {
       </Section>
 
       {/* ADR-0167. */}
-      {compassAllowed && (
+      {compassAllowed && !COMPASS_MANUAL_MIGRATION && (
         <Section title="Compass" id="compass">
           <CompassSetting key={deleted ? 'wiped' : 'kept'} />
         </Section>

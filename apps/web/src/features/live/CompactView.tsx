@@ -549,7 +549,12 @@ const CONTENT_STEP = 8;
 /** v1.3.2: what a click lands on to give the keyboard back afterwards (buttons, switches, links). */
 const RELEASING = 'button, a, [role="switch"], [role="menuitem"]';
 const subscribeNever = () => () => {};
-const EMPTY_COMPASS_CHAT: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+const EMPTY_COMPASS_CHAT: CompassChatState = {
+  enabled: false,
+  status: 'idle',
+  messages: [],
+  draft: '',
+};
 const emptyCompassChat = () => EMPTY_COMPASS_CHAT;
 
 /**
@@ -780,11 +785,11 @@ export function CompactView(props: CompactViewProps) {
    */
   const toggleLeft = () => {
     if (manualCompass) {
-      if (compassChatOpen) setCompassChatOpen(false);
-      else {
-        onPanels({ ...panels, transcript: false });
-        setCompassChatOpen(true);
-      }
+      if (compassChatOpen) {
+        setCompassChatOpen(false);
+        onPanels({ ...panels, transcript: true });
+      } else if (panels.transcript) onPanels({ ...panels, transcript: false });
+      else onPanels({ ...panels, transcript: true });
       return;
     }
     if (!compassIn) {
@@ -801,6 +806,13 @@ export function CompactView(props: CompactViewProps) {
     if (transcriptBefore.current) openTranscript(true);
     else if (compassCollapsed) collapseCompass(false);
     transcriptBefore.current = false;
+  };
+  const toggleCompassChat = () => {
+    if (compassChatOpen) setCompassChatOpen(false);
+    else {
+      onPanels({ ...panels, transcript: false });
+      setCompassChatOpen(true);
+    }
   };
   /**
    * ADR-0166: a press in the Compass card.
@@ -1322,10 +1334,7 @@ export function CompactView(props: CompactViewProps) {
       levels={levels}
       compassChat={manualCompass}
       compassChatOpen={compassChatOpen}
-      onCompassChat={() => {
-        onPanels({ ...panels, transcript: false });
-        setCompassChatOpen((open) => !open);
-      }}
+      onCompassChat={toggleCompassChat}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it
@@ -1723,7 +1732,21 @@ export function CompactView(props: CompactViewProps) {
                           onClose={() => {
                             setCompassChatOpen(false);
                             props.onCompassChat?.({ type: 'compass-chat', action: 'close' });
+                            props.onReleaseFocus?.();
                           }}
+                          onDraft={(draft) =>
+                            props.onCompassChat?.({
+                              type: 'compass-chat',
+                              action: 'draft',
+                              question: draft,
+                            })
+                          }
+                          onClear={() =>
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'clear' })
+                          }
+                          onRetry={() =>
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'retry' })
+                          }
                         />
                         <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
                       </div>
