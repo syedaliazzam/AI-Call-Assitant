@@ -15,7 +15,7 @@
  *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
  *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
  *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3
+ * Architecture: docs/architecture/kite-architecture-v3.1.md Â§7.3 (main.ts), Â§8.3
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
  * Settings and the call itself (it holds the audio and the speech engine, so it runs the call while
@@ -40,10 +40,10 @@
  * The desktop app is tray-only: its windows remain available and screen-share protected, but do not create
  * taskbar/Dock buttons. It does not try to evade monitoring or proctoring software (CLAUDE.md).
  */
-import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { execFile } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   DESKTOP_PROTOCOL,
   RECORDING_SCHEME,
@@ -56,7 +56,7 @@ import {
   parseDesktopLink,
   type DesktopLink,
   type WindowControlAction,
-} from '@kite/shared';
+} from "@kite/shared";
 import {
   app,
   BrowserWindow,
@@ -75,9 +75,9 @@ import {
   systemPreferences,
   Tray,
   utilityProcess,
-} from 'electron';
-import { installAccurate, type WorkerProcess } from './accurate/host';
-import { MODEL_FOLDER } from './accurate/model';
+} from "electron";
+import { installAccurate, type WorkerProcess } from "./accurate/host";
+import { MODEL_FOLDER } from "./accurate/model";
 import {
   CALL_ACTIVE_CHANNEL,
   HOTKEY_CHANNEL,
@@ -89,47 +89,80 @@ import {
   SIZE_PANEL_CHANNEL,
   SHELL_LOG_CHANNEL,
   WINDOW_CONTROL_CHANNEL,
-} from './channels';
-import { APP_NAME, loadConfig, pinnedDataFolder, type DesktopConfig } from './config';
-import { appUserModelId, relabelDevShortcuts, type ShortcutRepairDeps } from './appUserModel';
-import { linkFromArgv, routeDesktopLink, shouldRegisterProtocol } from './links';
-import { createCallWindowPreparer, preparedPage, samePage } from './callWindow';
-import { createHomeWindow, isPanelSize, type HomeWindow } from './home';
+} from "./channels";
+import {
+  APP_NAME,
+  loadConfig,
+  pinnedDataFolder,
+  type DesktopConfig,
+} from "./config";
+import {
+  appUserModelId,
+  relabelDevShortcuts,
+  type ShortcutRepairDeps,
+} from "./appUserModel";
+import {
+  linkFromArgv,
+  routeDesktopLink,
+  shouldRegisterProtocol,
+} from "./links";
+import { createCallWindowPreparer, preparedPage, samePage } from "./callWindow";
+import { createHomeWindow, isPanelSize, type HomeWindow } from "./home";
 import {
   manualCheckReply,
   startUpdater,
   TEST_FEED_FILE,
   testUpdateFeed,
   type Updater,
-} from './updater';
-import { installHotkeys, isKiteSender, type HotkeyController } from './hotkeys';
-import { createShellLog, type ShellLog } from './shellLog';
-import { installMacPermissions, logMacPermissions, type MacPermissionDeps } from './macPermissions';
-import { appIconPath } from './icon';
-import { endCallOnClose, runBelowNormal } from './priority';
-import { createProtection, installProtection, type Protection } from './protection';
-import { macMenuTemplate, resetPageZoomOnLoad } from './macMenu';
-import { hideByOpacity, installScreenshot } from './screenshot';
-import { createSnapZones } from './snapZones';
+} from "./updater";
+import { installHotkeys, isKiteSender, type HotkeyController } from "./hotkeys";
+import { createShellLog, type ShellLog } from "./shellLog";
+import {
+  installMacPermissions,
+  logMacPermissions,
+  type MacPermissionDeps,
+} from "./macPermissions";
+import { appIconPath } from "./icon";
+import { endCallOnClose, runBelowNormal } from "./priority";
+import {
+  createProtection,
+  installProtection,
+  type Protection,
+} from "./protection";
+import { macMenuTemplate, resetPageZoomOnLoad } from "./macMenu";
+import { hideByOpacity, installScreenshot } from "./screenshot";
+import { createSnapZones } from "./snapZones";
 import {
   BUNDLED_MODEL_FOLDER,
   installBundledModel,
   MODEL_SCHEME,
   VERIFIED_FILE,
-} from './speechModel';
-import { installRecordings, type FinaliseProcess, type RecordingsHost } from './recordings/host';
-import { installDrive, type DriveHost } from './drive/host';
-import { createBackgroundExit, type BackgroundExit, type BackgroundView } from './drive/background';
-import { installTray, menuBarImage, trayIconFile, type AppTray } from './tray';
-import { createStore } from './store';
+} from "./speechModel";
+import {
+  installRecordings,
+  type FinaliseProcess,
+  type RecordingsHost,
+} from "./recordings/host";
+import { installDrive, type DriveHost } from "./drive/host";
+import {
+  createBackgroundExit,
+  type BackgroundExit,
+  type BackgroundView,
+} from "./drive/background";
+import { installTray, menuBarImage, trayIconFile, type AppTray } from "./tray";
+import { createStore } from "./store";
 import {
   createCompactWindows,
   installCompactWindows,
   overlayShortcut,
   type CompactWindows,
-} from './windows';
-import { allowSystemAudioLoopback } from './media';
-import { allowOnlyOurPermissions, lockNavigation, secureWebPreferences } from './security';
+} from "./windows";
+import { allowSystemAudioLoopback } from "./media";
+import {
+  allowOnlyOurPermissions,
+  lockNavigation,
+  secureWebPreferences,
+} from "./security";
 
 /** The main window, or null before it is first needed and after it closes. */
 let mainWindow: BrowserWindow | null = null;
@@ -162,7 +195,7 @@ let hotkeys: HotkeyController | null = null;
 let shellLog: ShellLog | null = null;
 
 /**
- * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'…), for the
+ * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'â€¦), for the
  * log: never an id or a full address.
  *
  * @param url The window's address.
@@ -171,9 +204,9 @@ let shellLog: ShellLog | null = null;
  */
 function pageKind(url: string): string {
   try {
-    return new URL(url).pathname.split('/')[1] || 'root';
+    return new URL(url).pathname.split("/")[1] || "root";
   } catch {
-    return 'other';
+    return "other";
   }
 }
 
@@ -185,17 +218,22 @@ function pageKind(url: string): string {
  */
 function macKeyApps(): Promise<string[]> {
   return new Promise((resolve) => {
-    execFile('ps', ['-A', '-o', 'comm='], { timeout: 2_000 }, (error, stdout) => {
-      if (error) {
-        resolve([]);
-        return;
-      }
-      const names = stdout
-        .split('\n')
-        .map((line) => path.basename(line.trim()))
-        .filter(Boolean);
-      resolve(keyAppsAmong(names));
-    });
+    execFile(
+      "ps",
+      ["-A", "-o", "comm="],
+      { timeout: 2_000 },
+      (error, stdout) => {
+        if (error) {
+          resolve([]);
+          return;
+        }
+        const names = stdout
+          .split("\n")
+          .map((line) => path.basename(line.trim()))
+          .filter(Boolean);
+        resolve(keyAppsAmong(names));
+      },
+    );
   });
 }
 
@@ -218,14 +256,20 @@ function electronShortcutDeps(): ShortcutRepairDeps {
     read: (file) => {
       try {
         const details = shell.readShortcutLink(file);
-        return { target: details.target, appUserModelId: details.appUserModelId };
+        return {
+          target: details.target,
+          appUserModelId: details.appUserModelId,
+        };
       } catch {
         return null;
       }
     },
     // 'update' changes only the properties given; the target is passed back unchanged.
     setId: (file, info, id) =>
-      shell.writeShortcutLink(file, 'update', { target: info.target, appUserModelId: id }),
+      shell.writeShortcutLink(file, "update", {
+        target: info.target,
+        appUserModelId: id,
+      }),
   };
 }
 
@@ -282,25 +326,32 @@ let systemEnding = false;
 const PROTECTION_SETTLE_MS = 120;
 
 /**
- * Mac 1.8.1 / Windows 1.7.5: "Check for Updates…" (the Mac app menu, the Windows tray). Checks now and shows
+ * Mac 1.8.1 / Windows 1.7.5: "Check for Updatesâ€¦" (the Mac app menu, the Windows tray). Checks now and shows
  * what it found in a message box over the focused Paramount AI window; a downloaded update gets the usual Restart
  * now / Later question instead (never during a call or while Drive uploads are left). Logs the outcome only.
  *
- * Called from: the Mac menu's and the tray's "Check for Updates…" (start())
+ * Called from: the Mac menu's and the tray's "Check for Updatesâ€¦" (start())
  */
 async function checkForUpdatesNow(): Promise<void> {
-  // ADR-0131: this box opens only because the user chose "Check for Updates…"; nothing else in the shell opens
+  // ADR-0131: this box opens only because the user chose "Check for Updatesâ€¦"; nothing else in the shell opens
   // a message box or a system notification on its own.
-  const outcome = updater ? await updater.checkNow() : 'unavailable';
+  const outcome = updater ? await updater.checkNow() : "unavailable";
   console.info(`[kite] manual update check: ${outcome}`);
   const reply = manualCheckReply(outcome, {
     current: app.getVersion(),
     next: updater?.foundVersion() ?? null,
   });
   if (!reply) return;
-  const box = { type: 'info' as const, title: 'Paramount AI', ...reply, buttons: ['OK'] };
+  const box = {
+    type: "info" as const,
+    title: "Paramount AI",
+    ...reply,
+    buttons: ["OK"],
+  };
   const parent = BrowserWindow.getFocusedWindow();
-  await (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box));
+  await (parent
+    ? dialog.showMessageBox(parent, box)
+    : dialog.showMessageBox(box));
 }
 
 /**
@@ -311,7 +362,7 @@ async function checkForUpdatesNow(): Promise<void> {
  * Called from: start()
  */
 function isWindowControl(value: unknown): value is WindowControlAction {
-  return value === 'minimize' || value === 'close';
+  return value === "minimize" || value === "close";
 }
 
 /**
@@ -361,13 +412,14 @@ function openPlayer(page: string): void {
   if (!kiteConfig) return;
   const url = new URL(page, kiteConfig.kiteUrl).toString();
   if (playerWindow && !playerWindow.isDestroyed()) {
-    if (playerWindow.webContents.getURL() !== url) void playerWindow.loadURL(url);
+    if (playerWindow.webContents.getURL() !== url)
+      void playerWindow.loadURL(url);
     bringForward(playerWindow);
     return;
   }
   const window = createPagesWindow(kiteConfig, page, true);
   window.setSize(1180, 760);
-  window.on('closed', () => {
+  window.on("closed", () => {
     if (playerWindow === window) playerWindow = null;
   });
   playerWindow = window;
@@ -407,7 +459,8 @@ function wakeFromBackground(): void {
   if (!runningOn) return;
   runningOn = false;
   const panel = home?.window();
-  if (panel && !panel.isDestroyed()) panel.webContents.setBackgroundThrottling(true);
+  if (panel && !panel.isDestroyed())
+    panel.webContents.setBackgroundThrottling(true);
   exitControl?.leave();
 }
 
@@ -434,11 +487,11 @@ function panelCloseIsExit(panel: BrowserWindow): boolean {
  */
 async function confirmQuitNow(): Promise<boolean> {
   const { response } = await dialog.showMessageBox({
-    type: 'warning',
+    type: "warning",
     title: APP_NAME,
-    message: 'Quit now?',
+    message: "Quit now?",
     detail: `The upload to Google Drive stops now. It resumes the next time you open ${APP_NAME}.`,
-    buttons: ['Quit now', 'Keep uploading'],
+    buttons: ["Quit now", "Keep uploading"],
     defaultId: 1,
     cancelId: 1,
   });
@@ -458,12 +511,13 @@ function ensureSingleInstance(): boolean {
   // appId), so Windows treats the running app and the shortcut as one app (Start, search, taskbar pins).
   // Windows 1.7.8 (ADR-0150): a development or test run (plain electron.exe) uses its own ID, so a shortcut
   // Electron makes for it can never stand in for the installed app (which then showed as "Electron").
-  if (process.platform === 'win32') app.setAppUserModelId(appUserModelId(app.isPackaged));
+  if (process.platform === "win32")
+    app.setAppUserModelId(appUserModelId(app.isPackaged));
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return false;
   }
-  app.on('second-instance', (_event, argv) => followLink(linkFromArgv(argv)));
+  app.on("second-instance", (_event, argv) => followLink(linkFromArgv(argv)));
   return true;
 }
 
@@ -485,7 +539,7 @@ function createPagesWindow(
   config: DesktopConfig,
   page: string,
   throttle: boolean,
-  show: 'show' | 'minimize' | 'not-yet' = 'show',
+  show: "show" | "minimize" | "not-yet" = "show",
 ): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -496,21 +550,32 @@ function createPagesWindow(
     skipTaskbar: true,
     icon: appIconPath(__dirname),
     show: false,
-    backgroundColor: '#f8fafc',
+    backgroundColor: "#f8fafc",
     webPreferences: {
-      ...secureWebPreferences(path.join(__dirname, 'preload.js'), app.getVersion()),
+      ...secureWebPreferences(
+        path.join(__dirname, "preload.js"),
+        app.getVersion(),
+      ),
       backgroundThrottling: throttle,
     },
   });
   protection?.attach(window);
   // A minimized call window remains available through the tray/menu.
-  if (show !== 'not-yet') {
-    window.once('ready-to-show', () => (show === 'minimize' ? window.minimize() : window.show()));
+  if (show !== "not-yet") {
+    window.once("ready-to-show", () =>
+      show === "minimize" ? window.minimize() : window.show(),
+    );
   }
-  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
-    // Log the code only; the URL is known from the configuration.
-    console.error('desktop: page failed to load', { errorCode, errorDescription });
-  });
+  window.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription) => {
+      // Log the code only; the URL is known from the configuration.
+      console.error("desktop: page failed to load", {
+        errorCode,
+        errorDescription,
+      });
+    },
+  );
   void window.loadURL(new URL(page, config.kiteUrl).toString());
   return window;
 }
@@ -524,9 +589,15 @@ function createPagesWindow(
  * @returns The new window.
  * Called from: openPages(), openCallWindow(), start()
  */
-function createMainWindow(config: DesktopConfig, page = '/', minimized = false): BrowserWindow {
+function createMainWindow(
+  config: DesktopConfig,
+  page = "/",
+  minimized = false,
+): BrowserWindow {
   // This page runs the call while it is minimised (calls start in the overlay, ADR-0029).
-  return adoptMainWindow(createPagesWindow(config, page, false, minimized ? 'minimize' : 'show'));
+  return adoptMainWindow(
+    createPagesWindow(config, page, false, minimized ? "minimize" : "show"),
+  );
 }
 
 /**
@@ -538,11 +609,11 @@ function createMainWindow(config: DesktopConfig, page = '/', minimized = false):
  */
 function adoptMainWindow(window: BrowserWindow): BrowserWindow {
   // v1.0.4 (ADR-0040): one call view at a time. Bringing this window back (the taskbar, the Dock, or
-  // the overlay's ⋮) hides the overlay, which would otherwise float over it; minimising it brings
+  // the overlay's â‹®) hides the overlay, which would otherwise float over it; minimising it brings
   // the overlay back, so the user is never left with neither during a call.
-  window.on('restore', () => compact?.window()?.hide());
-  window.on('minimize', () => compact?.window()?.showInactive());
-  window.on('close', (event) => {
+  window.on("restore", () => compact?.window()?.hide());
+  window.on("minimize", () => compact?.window()?.showInactive());
+  window.on("close", (event) => {
     // v1.1.0: closing this window would end a running call. It steps aside instead: End is on the
     // overlay. A quitting app (an update, or Windows shutting down) still closes it.
     if (callActive && !quitting && !runningOn) {
@@ -550,7 +621,7 @@ function adoptMainWindow(window: BrowserWindow): BrowserWindow {
       window.minimize();
     }
   });
-  window.on('closed', () => {
+  window.on("closed", () => {
     if (mainWindow === window) mainWindow = null;
     callWindowFromPanel = false;
     // The compact window belongs to the main window's call.
@@ -564,16 +635,16 @@ function adoptMainWindow(window: BrowserWindow): BrowserWindow {
     if (!quitting && !runningOn) home?.open();
   });
   // A reload or navigation ends the page's call; the live page turns them on again if needed.
-  window.webContents.on('did-navigate', () => {
+  window.webContents.on("did-navigate", () => {
     // ADR-0149: a reload or navigation of the call window ends its call's keys: worth a line in the log.
-    shellLog?.log('call-window-navigated', { callActive });
+    shellLog?.log("call-window-navigated", { callActive });
     hotkeys?.disable();
   });
   return window;
 }
 
 /**
- * 1.8.0 (ADR-0109 §5): the text of the test-feed file in the app's data folder (the real-Mac update test),
+ * 1.8.0 (ADR-0109 Â§5): the text of the test-feed file in the app's data folder (the real-Mac update test),
  * or null when there is none. testUpdateFeed() then accepts it only for an address on this computer.
  *
  * @returns The file's text, or null.
@@ -581,7 +652,10 @@ function adoptMainWindow(window: BrowserWindow): BrowserWindow {
  */
 function readTestFeedFile(): string | null {
   try {
-    return readFileSync(path.join(app.getPath('userData'), TEST_FEED_FILE), 'utf8');
+    return readFileSync(
+      path.join(app.getPath("userData"), TEST_FEED_FILE),
+      "utf8",
+    );
   } catch {
     return null;
   }
@@ -616,7 +690,7 @@ function openPages(config: DesktopConfig, page: string): void {
       return;
     }
     const side = createPagesWindow(config, page, true);
-    side.on('closed', () => {
+    side.on("closed", () => {
       if (sideWindow === side) sideWindow = null;
     });
     sideWindow = side;
@@ -663,7 +737,8 @@ function openCallWindow(config: DesktopConfig, sessionId: string): void {
   }
   prepared.release();
   // ADR-0160: a window opened ahead has the same page with a query: it is not loaded again (Try again).
-  if (!samePage(mainWindow.webContents.getURL(), url)) void mainWindow.loadURL(url);
+  if (!samePage(mainWindow.webContents.getURL(), url))
+    void mainWindow.loadURL(url);
   mainWindow.hide();
 }
 
@@ -678,7 +753,7 @@ function openCallWindow(config: DesktopConfig, sessionId: string): void {
 function prepareCallWindow(config: DesktopConfig, sessionId: string): void {
   if (callActive || mainWindow || quitting || runningOn) return;
   prepared.prepare(sessionId, () =>
-    createPagesWindow(config, preparedPage(sessionId), false, 'not-yet'),
+    createPagesWindow(config, preparedPage(sessionId), false, "not-yet"),
   );
 }
 
@@ -690,20 +765,23 @@ function prepareCallWindow(config: DesktopConfig, sessionId: string): void {
  */
 function start(): void {
   // Before anything that uses the folder: the single-instance lock lives in it, and an upgrade from
-  // 1.1.0 must find its sessions, settings and sign-in where they are (spec §2).
+  // 1.1.0 must find its sessions, settings and sign-in where they are (spec Â§2).
   const dataFolder = pinnedDataFolder({
     isPackaged: app.isPackaged,
-    hasUserDataDirSwitch: app.commandLine.hasSwitch('user-data-dir'),
-    appData: app.getPath('appData'),
+    hasUserDataDirSwitch: app.commandLine.hasSwitch("user-data-dir"),
+    appData: app.getPath("appData"),
   });
-  if (dataFolder) app.setPath('userData', dataFolder);
+  if (dataFolder) app.setPath("userData", dataFolder);
 
   let config: DesktopConfig;
   try {
     config = loadConfig();
     kiteConfig = config;
   } catch (error) {
-    dialog.showErrorBox(APP_NAME, error instanceof Error ? error.message : String(error));
+    dialog.showErrorBox(
+      APP_NAME,
+      error instanceof Error ? error.message : String(error),
+    );
     app.exit(1);
     return;
   }
@@ -744,85 +822,118 @@ function start(): void {
   if (
     shouldRegisterProtocol({
       isPackaged: app.isPackaged,
-      hasUserDataDirSwitch: app.commandLine.hasSwitch('user-data-dir'),
+      hasUserDataDirSwitch: app.commandLine.hasSwitch("user-data-dir"),
     })
   ) {
     app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL);
   }
   // macOS sends a link as an event, possibly before the app is ready.
-  app.on('open-url', (event, url) => {
+  app.on("open-url", (event, url) => {
     event.preventDefault();
     followLink(parseDesktopLink(url));
   });
 
   // Lock every web contents the app ever creates, not only the main window's.
-  app.on('web-contents-created', (_event, contents) => {
+  app.on("web-contents-created", (_event, contents) => {
     lockNavigation(contents, config.allowedOrigin);
     // ADR-0120: on a Mac, no Chromium page zoom (the menu has none any more; a level left from a test build is undone).
-    if (process.platform === 'darwin') resetPageZoomOnLoad(contents);
+    if (process.platform === "darwin") resetPageZoomOnLoad(contents);
   });
-  app.on('before-quit', (event) => {
+  app.on("before-quit", (event) => {
     // 1.7.2 (ADR-0106): with Drive work left, an exit (the tray's Quit, Cmd+Q, the last window closing)
     // closes the windows and runs on until the work is done; a second one asks "Quit now?". A shutdown
     // or sign-out is never held up (the queue resumes at the next start).
-    if (!quitAllowed && !systemEnding && exitControl?.requestExit() === 'background') {
+    if (
+      !quitAllowed &&
+      !systemEnding &&
+      exitControl?.requestExit() === "background"
+    ) {
       event.preventDefault();
       return;
     }
     quitting = true;
-    shellLog?.log('quit', { callActive });
+    shellLog?.log("quit", { callActive });
   });
 
   void app.whenReady().then(() => {
     // Keep the macOS app in the menu bar/tray without a Dock icon while its overlay and panels remain usable.
-    if (process.platform === 'darwin') app.dock?.hide();
+    if (process.platform === "darwin") app.dock?.hide();
     // ADR-0149: the shell's own log file (codes and times only), first, so every later event can be written.
-    shellLog = createShellLog(app.getPath('logs'));
-    shellLog.log('start', {
+    shellLog = createShellLog(app.getPath("logs"));
+    shellLog.log("start", {
       version: app.getVersion(),
       platform: process.platform,
       os: os.release(),
     });
     ipcMain.on(SHELL_LOG_CHANNEL, (event, name, fields) => {
-      if (!isKiteSender(event, config.allowedOrigin) || typeof name !== 'string') return;
+      if (
+        !isKiteSender(event, config.allowedOrigin) ||
+        typeof name !== "string"
+      )
+        return;
       const safe = Object.fromEntries(
-        Object.entries(fields ?? {}).filter(([key, value]) =>
-          /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
-          (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null),
+        Object.entries(fields ?? {}).filter(
+          ([key, value]) =>
+            /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
+            (typeof value === "string" ||
+              typeof value === "number" ||
+              typeof value === "boolean" ||
+              value === null),
         ),
       );
-      shellLog?.log(name.slice(0, 64), safe as Record<string, string | number | boolean | null>);
+      shellLog?.log(
+        name.slice(0, 64),
+        safe as Record<string, string | number | boolean | null>,
+      );
     });
     // Windows 1.7.8 (ADR-0150): before any window (Windows names its taskbar button when the window appears), a
     // Start-menu shortcut that a development run left with this app's ID gets the development ID, so Windows names
     // the app from its own shortcut again ("Paramount AI" with our icon, not "Electron"). Installed app only.
-    if (process.platform === 'win32' && app.isPackaged && !process.windowsStore) {
+    if (
+      process.platform === "win32" &&
+      app.isPackaged &&
+      !process.windowsStore
+    ) {
       const relabelled = relabelDevShortcuts(
-        path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+        path.join(
+          app.getPath("appData"),
+          "Microsoft",
+          "Windows",
+          "Start Menu",
+          "Programs",
+        ),
         electronShortcutDeps(),
       );
       if (relabelled > 0)
-        shellLog.log('start-menu-dev-shortcuts-relabelled', { count: relabelled });
+        shellLog.log("start-menu-dev-shortcuts-relabelled", {
+          count: relabelled,
+        });
     }
     // ADR-0149: a window's page crashing or hanging, and the computer sleeping, waking, locking and unlocking.
-    app.on('render-process-gone', (_event, contents, details) => {
-      shellLog?.log('page-gone', {
+    app.on("render-process-gone", (_event, contents, details) => {
+      shellLog?.log("page-gone", {
         page: pageKind(contents.getURL()),
         reason: details.reason,
         exitCode: details.exitCode,
       });
     });
-    powerMonitor.on('suspend', () => shellLog?.log('suspend', { callActive }));
-    powerMonitor.on('resume', () => shellLog?.log('resume', { callActive }));
-    powerMonitor.on('lock-screen', () => shellLog?.log('lock-screen', { callActive }));
-    powerMonitor.on('unlock-screen', () => shellLog?.log('unlock-screen', { callActive }));
+    powerMonitor.on("suspend", () => shellLog?.log("suspend", { callActive }));
+    powerMonitor.on("resume", () => shellLog?.log("resume", { callActive }));
+    powerMonitor.on("lock-screen", () =>
+      shellLog?.log("lock-screen", { callActive }),
+    );
+    powerMonitor.on("unlock-screen", () =>
+      shellLog?.log("unlock-screen", { callActive }),
+    );
     allowOnlyOurPermissions(session.defaultSession, config.allowedOrigin);
     // 1.8.0 (ADR-0111): on a Mac the app menu's shortcuts reach every window, the overlay too; this menu has
     // no reload, close, minimise or developer tools. Windows keeps Electron's default.
-    if (process.platform === 'darwin') {
-      // Mac 1.8.1: with "Check for Updates…" under About.
+    if (process.platform === "darwin") {
+      // Mac 1.8.1: with "Check for Updatesâ€¦" under About.
       Menu.setApplicationMenu(
-        Menu.buildFromTemplate(macMenuTemplate(APP_NAME, () => void checkForUpdatesNow())),
+        Menu.buildFromTemplate(
+          macMenuTemplate(APP_NAME, () => void checkForUpdatesNow()),
+        ),
       );
     }
     // v1.3.1 (ADR-0059): the streaming speech model ships in the installer. Its exact addresses are
@@ -835,15 +946,17 @@ function start(): void {
         process.env.KITE_BUNDLED_MODEL_DIR ??
         (app.isPackaged
           ? path.join(process.resourcesPath, BUNDLED_MODEL_FOLDER)
-          : path.join(__dirname, '..', 'native', BUNDLED_MODEL_FOLDER)),
+          : path.join(__dirname, "..", "native", BUNDLED_MODEL_FOLDER)),
       origin: config.allowedOrigin,
-      verifiedFile: path.join(app.getPath('userData'), VERIFIED_FILE),
+      verifiedFile: path.join(app.getPath("userData"), VERIFIED_FILE),
     });
     // Checked in the background now, so the first Connect does not wait for the hashing (about a
     // second, once per install: a file that passed is remembered).
     void bundledModel
       ?.verifyAll()
-      .then((result) => console.info('speech model: bundled files checked', result));
+      .then((result) =>
+        console.info("speech model: bundled files checked", result),
+      );
     // "Them": the page's getDisplayMedia gets system audio with no picker (Kite origin only). 1.5.0
     // (ADR-0068): a video-only request (the recording's screen) gets the display picked for recordings.
     allowSystemAudioLoopback(session.defaultSession, config.allowedOrigin, {
@@ -855,7 +968,8 @@ function start(): void {
     hotkeys = installHotkeys({
       globalShortcut,
       ipcMain,
-      sendToPage: (channel, action) => mainWindow?.webContents.send(channel, action),
+      sendToPage: (channel, action) =>
+        mainWindow?.webContents.send(channel, action),
       overlayAction: (action) => {
         if (compact) overlayShortcut(compact, action);
       },
@@ -869,7 +983,7 @@ function start(): void {
         // own window, so nothing is brought up here and the meeting keeps the keyboard.
         if (overlay?.isVisible()) return;
         if (!mainWindow) {
-          mainWindow = createMainWindow(config, '/ask-kite');
+          mainWindow = createMainWindow(config, "/ask-kite");
           return;
         }
         bringForward(mainWindow);
@@ -877,51 +991,62 @@ function start(): void {
       // 1.6.4 (ADR-0082): Ctrl+Shift+Space is the voice question, so it no longer gives the overlay the
       // keyboard (v1.1.0 to 1.6.3 it did, for typing in the chat box): the meeting keeps it.
       allowedOrigin: config.allowedOrigin,
-      // Mac 1.8.3 (ADR-0139): a Mac holds the Windows keys with Command (⌘) for Ctrl (⌃ in 1.8.1 and 1.8.2).
-      accelerators: globalHotkeys(process.platform === 'darwin'),
+      // Mac 1.8.3 (ADR-0139): a Mac holds the Windows keys with Command (âŒ˜) for Ctrl (âŒƒ in 1.8.1 and 1.8.2).
+      accelerators: globalHotkeys(process.platform === "darwin"),
       ownKeys: {
-        askKite: hotkeyAccelerator('ask-kite', process.platform === 'darwin'),
-        transcript: hotkeyAccelerator('transcript', process.platform === 'darwin'),
+        askKite: hotkeyAccelerator("ask-kite", process.platform === "darwin"),
+        transcript: hotkeyAccelerator(
+          "transcript",
+          process.platform === "darwin",
+        ),
       },
       // ADR-0139: on a Mac Ask AI's key is held only during a call, like the others (Windows: always, ADR-0030).
-      askKiteDuringCallOnly: !askKiteHeldOutsideCalls(process.platform === 'darwin'),
+      askKiteDuringCallOnly: !askKiteHeldOutsideCalls(
+        process.platform === "darwin",
+      ),
       // ADR-0055 (amended 26 Nov 2026): the tray offers "Turn click-through off" during a call.
       onCallChange: (on) => appTray?.setCall(on),
       // ADR-0149: keys on, off, taken and regained go to the shell's log; on a Mac, the key apps running.
       log: (event, fields) => shellLog?.log(event, fields),
-      ...(process.platform === 'darwin' ? { keyApps: macKeyApps } : {}),
+      ...(process.platform === "darwin" ? { keyApps: macKeyApps } : {}),
     });
     // The compact live window and screen-share protection (Day 5); the shell remembers the
     // window's position and size and the protection setting in its own small file.
-    const store = createStore(path.join(app.getPath('userData'), 'kite-shell.json'));
+    const store = createStore(
+      path.join(app.getPath("userData"), "kite-shell.json"),
+    );
     const shield = createProtection(store, process.platform, os.release());
     protection = shield;
     // v1.3.0 (ADR-0055): every window, including any created later (by Electron itself or by future
     // code), gets the protection setting as it is created. Owners still attach their own windows too;
     // attaching twice changes nothing. Tray-only windows stay out of taskbar/Dock buttons.
-    app.on('browser-window-created', (_event, window) => {
+    app.on("browser-window-created", (_event, window) => {
       shield.attach(window);
       // ADR-0149: a page that stops answering (and comes back) is worth a line in the log.
-      window.on('unresponsive', () =>
-        shellLog?.log('page-unresponsive', { page: pageKind(window.webContents.getURL()) }),
+      window.on("unresponsive", () =>
+        shellLog?.log("page-unresponsive", {
+          page: pageKind(window.webContents.getURL()),
+        }),
       );
-      window.on('responsive', () =>
-        shellLog?.log('page-responsive', { page: pageKind(window.webContents.getURL()) }),
+      window.on("responsive", () =>
+        shellLog?.log("page-responsive", {
+          page: pageKind(window.webContents.getURL()),
+        }),
       );
       // 1.7.2 (ADR-0106): Windows is shutting down or signing out: nothing holds the app open. (Not
       // query-session-end: another app may still cancel the shutdown after it.)
-      window.on('session-end', () => {
+      window.on("session-end", () => {
         systemEnding = true;
       });
       // A window opening while the app finishes its uploads (a shortcut, a link) means it is in use again.
       if (runningOn && !quitting) wakeFromBackground();
     });
     // macOS and Linux: the system is powering off.
-    powerMonitor.on('shutdown', () => {
+    powerMonitor.on("shutdown", () => {
       systemEnding = true;
     });
     // 1.8.0 (ADR-0111): the macOS permissions for the page's permission screen, and their states in the
-    // log at each start (ADR-0109 §5: the real-Mac test checks they survive an update). Nothing is asked
+    // log at each start (ADR-0109 Â§5: the real-Mac test checks they survive an update). Nothing is asked
     // here: macOS's questions come only after the person presses a button.
     const macPermissionDeps: MacPermissionDeps = {
       platform: process.platform,
@@ -944,7 +1069,8 @@ function start(): void {
       systemPreferences,
       platform: process.platform,
       ipcMain,
-      getWindow: () => compact?.window() ?? mainWindow ?? home?.window() ?? null,
+      getWindow: () =>
+        compact?.window() ?? mainWindow ?? home?.window() ?? null,
       // Mac 1.8.1 / Windows 1.7.5: a fallback when the pointer cannot be read (screenshot.ts pickDisplay()).
       getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
       allowedOrigin: config.allowedOrigin,
@@ -954,7 +1080,7 @@ function start(): void {
         const windows = BrowserWindow.getAllWindows();
         // 1.8.0 (ADR-0111): on a Mac the screen capture ignores content protection (Private too), so the
         // windows are made see-through for the moment instead, and put back as they were.
-        if (process.platform === 'darwin') {
+        if (process.platform === "darwin") {
           return hideByOpacity(
             windows,
             (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -964,7 +1090,9 @@ function start(): void {
         const wanted = shield.state().on;
         if (wanted) return () => undefined;
         for (const window of windows) window.setContentProtection(true);
-        await new Promise((resolve) => setTimeout(resolve, PROTECTION_SETTLE_MS));
+        await new Promise((resolve) =>
+          setTimeout(resolve, PROTECTION_SETTLE_MS),
+        );
         return () => {
           for (const window of windows) {
             if (!window.isDestroyed()) window.setContentProtection(false);
@@ -980,16 +1108,17 @@ function start(): void {
       },
       screen,
       kiteUrl: config.kiteUrl,
-      preloadPath: path.join(__dirname, 'preload.js'),
+      preloadPath: path.join(__dirname, "preload.js"),
       appVersion: app.getVersion(),
       platform: process.platform,
       snapTo: (preset) => compact?.snapTo(preset),
     });
     compact = createCompactWindows({
-      createWindow: (options) => new BrowserWindow({ ...options, icon: appIconPath(__dirname) }),
+      createWindow: (options) =>
+        new BrowserWindow({ ...options, icon: appIconPath(__dirname) }),
       screen,
       kiteUrl: config.kiteUrl,
-      preloadPath: path.join(__dirname, 'preload.js'),
+      preloadPath: path.join(__dirname, "preload.js"),
       appVersion: app.getVersion(),
       store,
       protection: shield,
@@ -997,14 +1126,16 @@ function start(): void {
       allWindows: () => BrowserWindow.getAllWindows(),
       snap,
       // v1.3.1 (ADR-0058): jumps between the six places slide over 150 ms, unless the system asks for
-      // reduced motion (Windows: Settings → Accessibility → Visual effects → Animation effects off).
-      slideJumps: () => !systemPreferences.getAnimationSettings().prefersReducedMotion,
+      // reduced motion (Windows: Settings â†’ Accessibility â†’ Visual effects â†’ Animation effects off).
+      slideJumps: () =>
+        !systemPreferences.getAnimationSettings().prefersReducedMotion,
       // The overlay is gone: never leave the user with the main window still minimised.
       onClosed: () => {
         snap.close();
         // v1.3.0 (ADR-0055): a call from the panel's Connect card: the panel comes back instead, and
         // the main window closes itself once the notes are saved.
-        if (mainWindow?.isMinimized() && !callWindowFromPanel) mainWindow.restore();
+        if (mainWindow?.isMinimized() && !callWindowFromPanel)
+          mainWindow.restore();
       },
       onInteractiveChange: (active) => hotkeys?.setConflictKeysActive(active),
     });
@@ -1027,26 +1158,31 @@ function start(): void {
       allowedOrigin: config.allowedOrigin,
       modelDir:
         process.env.KITE_ACCURATE_MODEL_DIR ??
-        path.join(app.getPath('userData'), 'models', MODEL_FOLDER),
+        path.join(app.getPath("userData"), "models", MODEL_FOLDER),
       // Installed: shipped next to the app (extraResources); development: staged by the build.
       nativeDir: app.isPackaged
-        ? path.join(process.resourcesPath, 'sherpa-onnx')
-        : path.join(__dirname, '..', 'native', 'sherpa-onnx'),
-      workerPath: path.join(__dirname, 'accurate-worker.js'),
+        ? path.join(process.resourcesPath, "sherpa-onnx")
+        : path.join(__dirname, "..", "native", "sherpa-onnx"),
+      workerPath: path.join(__dirname, "accurate-worker.js"),
       fork: (modulePath, env) => {
         const child = utilityProcess.fork(modulePath, [], {
           env,
           serviceName: `${APP_NAME} accurate transcription`,
-          stdio: 'ignore',
+          stdio: "ignore",
         });
         // 1.5.1 (ADR-0069): below-normal priority, so the live speech engine (in the page) always comes
         // first on a busy computer. A failure only leaves the normal priority.
-        runBelowNormal(child, 'accurate');
+        runBelowNormal(child, "accurate");
         return child as unknown as WorkerProcess;
       },
     });
     // ADR-0042: one toggle, one state, every window.
-    installProtection(ipcMain, shield, () => BrowserWindow.getAllWindows(), config.allowedOrigin);
+    installProtection(
+      ipcMain,
+      shield,
+      () => BrowserWindow.getAllWindows(),
+      config.allowedOrigin,
+    );
     // 1.5.0 (ADR-0068): meeting recording. The files go to Documents/Paramount AI/Recordings (or
     // KITE_RECORDINGS_DIR, for tests), never anywhere else; a background process finalises them.
     recordings = installRecordings({
@@ -1055,16 +1191,20 @@ function start(): void {
       session: session.defaultSession,
       folder: () =>
         process.env.KITE_RECORDINGS_DIR ??
-        path.join(app.getPath('documents'), APP_NAME, 'Recordings'),
-      dataFolder: app.getPath('userData'),
+        path.join(app.getPath("documents"), APP_NAME, "Recordings"),
+      dataFolder: app.getPath("userData"),
       store,
       forkWorker: () => {
-        const child = utilityProcess.fork(path.join(__dirname, 'recording-worker.js'), [], {
-          serviceName: `${APP_NAME} recording finaliser`,
-          stdio: 'ignore',
-        });
+        const child = utilityProcess.fork(
+          path.join(__dirname, "recording-worker.js"),
+          [],
+          {
+            serviceName: `${APP_NAME} recording finaliser`,
+            stdio: "ignore",
+          },
+        );
         // 1.6.3 (ADR-0077): below-normal priority too, so finalising a recording never slows a call.
-        runBelowNormal(child, 'recording finaliser');
+        runBelowNormal(child, "recording finaliser");
         return child as unknown as FinaliseProcess;
       },
       openPlayer,
@@ -1103,7 +1243,8 @@ function start(): void {
         // ADR-0131: the uploads being done asks nothing (no update question pops up on its own).
       },
       startTimer: (run, ms) => setInterval(run, ms),
-      stopTimer: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+      stopTimer: (handle) =>
+        clearInterval(handle as ReturnType<typeof setInterval>),
     });
     exitControl = control;
     const trayImage = nativeImage.createFromPath(
@@ -1114,7 +1255,7 @@ function start(): void {
         platform: process.platform,
       }),
     );
-    if (trayImage.isEmpty()) console.warn('desktop: tray icon file missing');
+    if (trayImage.isEmpty()) console.warn("desktop: tray icon file missing");
     appTray = installTray(
       {
         createTray: (image) => new Tray(image),
@@ -1122,7 +1263,7 @@ function start(): void {
         // The menu bar wants a small picture (the .ico on Windows already has every size). 1.8.0
         // (ADR-0111): 18 px and 36 px in one picture, so it is sharp on a Retina screen.
         image:
-          process.platform === 'win32'
+          process.platform === "win32"
             ? trayImage
             : menuBarImage(trayImage, () => nativeImage.createEmpty()),
         onOpen: showFront,
@@ -1133,11 +1274,11 @@ function start(): void {
         // holds the mode) turns it off, so the next pointer move does not pass clicks again.
         onClickThroughOff: () => {
           compact?.setClickThrough(false);
-          mainWindow?.webContents.send(HOTKEY_CHANNEL, 'click-through-off');
+          mainWindow?.webContents.send(HOTKEY_CHANNEL, "click-through-off");
         },
-        // Windows 1.7.5: "Check for Updates…" in the tray (the Mac has it in the app menu). Not for a Microsoft
+        // Windows 1.7.5: "Check for Updatesâ€¦" in the tray (the Mac has it in the app menu). Not for a Microsoft
         // Store install, which the Store updates.
-        ...(process.platform === 'win32' && !process.windowsStore
+        ...(process.platform === "win32" && !process.windowsStore
           ? { onCheckForUpdates: () => void checkForUpdatesNow() }
           : {}),
         // ADR-0149: "Show log file" opens the log's folder with the file selected (the user sends it to us).
@@ -1151,53 +1292,55 @@ function start(): void {
     // v1.1.0 (ADR-0041): the panel's own buttons, and the pages it opens. Each value is checked.
     ipcMain.handle(OPEN_PAGES_CHANNEL, (event, page: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
-      if (typeof page !== 'string' || !PAGES_WINDOW_PATH.test(page)) {
-        throw new Error('Not a Kite page');
+      if (typeof page !== "string" || !PAGES_WINDOW_PATH.test(page)) {
+        throw new Error("Not a Kite page");
       }
       openPages(config, page);
     });
     // v1.3.0 (ADR-0055): the Connect card starts a call in the main window; the panel asks for its size.
     ipcMain.handle(OPEN_CALL_WINDOW_CHANNEL, (event, sessionId: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
-      if (!isSessionId(sessionId)) throw new Error('Not a session');
+      if (!isSessionId(sessionId)) throw new Error("Not a session");
       openCallWindow(config, sessionId);
     });
     // ADR-0160: the call window opened ahead of Connect, and let go when the card is left. Only for the panel.
     ipcMain.handle(PREPARE_CALL_WINDOW_CHANNEL, (event, sessionId: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
-      if (!isSessionId(sessionId)) throw new Error('Not a session');
-      if (BrowserWindow.fromWebContents(event.sender) !== home?.window()) return;
+      if (!isSessionId(sessionId)) throw new Error("Not a session");
+      if (BrowserWindow.fromWebContents(event.sender) !== home?.window())
+        return;
       prepareCallWindow(config, sessionId);
     });
     ipcMain.handle(RELEASE_CALL_WINDOW_CHANNEL, (event) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
       prepared.release();
     });
     ipcMain.handle(SIZE_PANEL_CHANNEL, (event, size: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
-      if (!isPanelSize(size)) throw new Error('Not a size');
+      if (!isPanelSize(size)) throw new Error("Not a size");
       // Only the panel may resize itself this way.
-      if (BrowserWindow.fromWebContents(event.sender) !== home?.window()) return;
+      if (BrowserWindow.fromWebContents(event.sender) !== home?.window())
+        return;
       home?.resize(size);
     });
     ipcMain.handle(WINDOW_CONTROL_CHANNEL, (event, action: unknown) => {
       if (!isKiteSender(event, config.allowedOrigin)) {
-        throw new Error('Only the Kite page can do this');
+        throw new Error("Only the Kite page can do this");
       }
-      if (!isWindowControl(action)) throw new Error('Not a window action');
+      if (!isWindowControl(action)) throw new Error("Not a window action");
       const window = BrowserWindow.fromWebContents(event.sender);
       if (!window) return;
-      if (action === 'minimize') {
+      if (action === "minimize") {
         window.minimize();
         return;
       }
@@ -1226,24 +1369,30 @@ function start(): void {
 
     home = createHomeWindow({
       createWindow: (options) => {
-        const window = new BrowserWindow({ ...options, icon: appIconPath(__dirname) });
+        const window = new BrowserWindow({
+          ...options,
+          icon: appIconPath(__dirname),
+        });
         shield.attach(window);
         // 1.7.2 (ADR-0106): closing the panel with nothing else open is the user exiting (its Exit button,
         // Alt+F4, the taskbar's Close). With Drive work left, the app runs on instead of losing it.
-        window.on('close', (event) => {
-          if (panelCloseIsExit(window) && exitControl?.requestExit() === 'background') {
+        window.on("close", (event) => {
+          if (
+            panelCloseIsExit(window) &&
+            exitControl?.requestExit() === "background"
+          ) {
             event.preventDefault();
           }
         });
         // ADR-0160: a window opened ahead never outlives the Connect card it was opened for: the panel closing
         // (it would keep the app running, unseen) or loading another page (a sign-out, a reload) ends it.
-        window.on('closed', () => prepared.release());
-        window.webContents.on('did-navigate', () => prepared.release());
+        window.on("closed", () => prepared.release());
+        window.webContents.on("did-navigate", () => prepared.release());
         return window;
       },
       screen,
       kiteUrl: config.kiteUrl,
-      preloadPath: path.join(__dirname, 'preload.js'),
+      preloadPath: path.join(__dirname, "preload.js"),
       appVersion: app.getVersion(),
       store,
       // A rolled-back web app has no /home: behave as a 1.0.x shell does.
@@ -1275,32 +1424,39 @@ function start(): void {
 
     // Updates (Day 6, ADR-0028): installed builds only; tests turn them off. Store builds
     // (process.windowsStore) are updated by the Microsoft Store, which forbids self-updating.
-    if (app.isPackaged && !process.windowsStore && process.env.KITE_NO_UPDATE_CHECK !== '1') {
+    if (
+      app.isPackaged &&
+      !process.windowsStore &&
+      process.env.KITE_NO_UPDATE_CHECK !== "1"
+    ) {
       updater = startUpdater({
         ipcMain,
         allowedOrigin: config.allowedOrigin,
         getWindow: () => mainWindow ?? home?.window() ?? null,
         // 1.7.2 (ADR-0106): never restart into an update while Drive uploads are left.
         uploadsBusy: () => runningOn || (exitControl?.hasWork() ?? false),
-        // 1.8.0 (ADR-0109 §5): the real-Mac update test's feed on this computer, if one is set.
-        testFeed: testUpdateFeed(process.env.KITE_TEST_UPDATE_FEED, readTestFeedFile()),
+        // 1.8.0 (ADR-0109 Â§5): the real-Mac update test's feed on this computer, if one is set.
+        testFeed: testUpdateFeed(
+          process.env.KITE_TEST_UPDATE_FEED,
+          readTestFeedFile(),
+        ),
       });
     }
     // macOS convention: clicking the Dock icon re-opens a window if none is open.
-    app.on('activate', showFront);
+    app.on("activate", showFront);
   });
 
   // Global shortcuts must be released before the app exits (Electron docs). 1.5.0: open recordings
   // are closed with what they hold; the next start finalises them.
-  app.on('will-quit', () => {
+  app.on("will-quit", () => {
     prepared.release();
     hotkeys?.releaseAll();
     recordings?.manager.closeAllNow();
   });
 
   // Quit when the window is closed, except on macOS, where apps stay in the Dock.
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
   });
 }
 
