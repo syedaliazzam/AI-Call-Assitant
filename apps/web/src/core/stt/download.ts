@@ -7,7 +7,7 @@
  * Used by: src/core/stt/stt.worker.ts (runs inside the worker)
  * Depends on: fetch, Cache Storage and Web Crypto (injectable, so tests run in Node);
  *             src/core/stt/models.ts (DownloadFile)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §7.1 (core/stt); ADR-0020
+ * Architecture: docs/architecture/kite-architecture-v3.1.md Â§7.1 (core/stt); ADR-0020
  *
  * Memory: Web Crypto cannot hash a stream, so each file is read whole into one buffer of its
  * pinned size (no second copy) and hashed once. The largest file (the encoder) briefly takes
@@ -15,16 +15,17 @@
  * hash again (that would add about a second per load); the cache key contains the SHA-256, so
  * a new pin never reuses an old file.
  */
-import type { DownloadFile } from './models';
+import type { DownloadFile } from "./models";
 
 /** Cache Storage bucket for verified speech-to-text files. */
-export const STT_CACHE_NAME = 'kite-stt-v2';
+export const STT_CACHE_NAME = "kite-stt-v2";
 
 /** Buckets from earlier versions, deleted on load to free disk space (Day 1 spike: ~290 MB). */
-export const OLD_STT_CACHE_NAMES: readonly string[] = ['kite-stt-v1'];
+export const OLD_STT_CACHE_NAMES: readonly string[] = ["kite-stt-v1"];
 
 /** Why a download failed. */
-export type DownloadErrorKind = 'checksum' | 'network' | 'quota' | 'aborted' | 'timeout';
+export type DownloadErrorKind =
+  "checksum" | "network" | "quota" | "aborted" | "timeout";
 
 /** Maximum time allowed for one model file request. */
 export const DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -45,7 +46,7 @@ export class ModelDownloadError extends Error {
    */
   constructor(kind: DownloadErrorKind, file: string, message: string) {
     super(message);
-    this.name = 'ModelDownloadError';
+    this.name = "ModelDownloadError";
     this.kind = kind;
     this.file = file;
   }
@@ -59,7 +60,7 @@ export interface DownloadProgress {
   loadedBytes: number;
   /** Bytes in all files. */
   totalBytes: number;
-  /** loadedBytes ÷ totalBytes, 0…1. */
+  /** loadedBytes Ã· totalBytes, 0â€¦1. */
   fraction: number;
 }
 
@@ -91,7 +92,7 @@ export interface DownloadDeps {
   /** Cache Storage. */
   caches: CacheStorage;
   /** Web Crypto's digest functions. */
-  subtle: Pick<SubtleCrypto, 'digest'>;
+  subtle: Pick<SubtleCrypto, "digest">;
   /** Origin used to build cache keys, for example 'http://localhost:3000'. */
   origin: string;
 }
@@ -118,7 +119,10 @@ export interface DownloadOptions {
  * @returns An absolute URL to use as the cache key.
  * Called from: downloadModelFiles(); tests
  */
-export function cacheKey(origin: string, file: Pick<DownloadFile, 'name' | 'sha256'>): string {
+export function cacheKey(
+  origin: string,
+  file: Pick<DownloadFile, "name" | "sha256">,
+): string {
   return `${origin}/__kite-stt-cache__/${file.sha256}/${encodeURIComponent(file.name)}`;
 }
 
@@ -127,7 +131,7 @@ export function cacheKey(origin: string, file: Pick<DownloadFile, 'name' | 'sha2
  *
  * @param loaded Bytes done.
  * @param total  Bytes in total.
- * @returns 0…1 (1 when there is nothing to do).
+ * @returns 0â€¦1 (1 when there is nothing to do).
  * Called from: downloadModelFiles(); the dev page progress bar
  */
 export function progressFraction(loaded: number, total: number): number {
@@ -145,11 +149,16 @@ export function progressFraction(loaded: number, total: number): number {
  */
 export async function sha256Hex(
   bytes: ArrayBuffer | Uint8Array,
-  subtle: Pick<SubtleCrypto, 'digest'>,
+  subtle: Pick<SubtleCrypto, "digest">,
 ): Promise<string> {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const digest = await subtle.digest('SHA-256', view as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const digest = await subtle.digest(
+    "SHA-256",
+    view as Uint8Array<ArrayBuffer>,
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 /**
@@ -175,12 +184,24 @@ function withDefaults(deps: Partial<DownloadDeps> = {}): DownloadDeps {
  * @param signal The abort signal, to tell cancellation from network failure.
  * @returns A typed error.
  */
-function asDownloadError(error: unknown, file: string, signal?: AbortSignal): ModelDownloadError {
+function asDownloadError(
+  error: unknown,
+  file: string,
+  signal?: AbortSignal,
+): ModelDownloadError {
   if (error instanceof ModelDownloadError) return error;
   if (signal?.aborted)
-    return new ModelDownloadError('aborted', file, `Download of ${file} was cancelled`);
-  const reason = error instanceof Error ? error.message : 'unknown error';
-  return new ModelDownloadError('network', file, `Could not download ${file}: ${reason}`);
+    return new ModelDownloadError(
+      "aborted",
+      file,
+      `Download of ${file} was cancelled`,
+    );
+  const reason = error instanceof Error ? error.message : "unknown error";
+  return new ModelDownloadError(
+    "network",
+    file,
+    `Could not download ${file}: ${reason}`,
+  );
 }
 
 /**
@@ -228,7 +249,8 @@ export async function downloadModelFiles(
 
   const results: DownloadedFile[] = [];
   for (const file of files) {
-    if (signal?.aborted) throw new ModelDownloadError('aborted', file.name, 'Download cancelled');
+    if (signal?.aborted)
+      throw new ModelDownloadError("aborted", file.name, "Download cancelled");
     const key = cacheKey(deps.origin, file);
 
     // 1. Cache: only verified files are ever stored, so a size check is enough here.
@@ -253,21 +275,36 @@ export async function downloadModelFiles(
       let lastError: unknown;
       for (let attempt = 1; attempt <= DOWNLOAD_MAX_ATTEMPTS; attempt += 1) {
         const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-        const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const requestSignal = signal
+          ? AbortSignal.any([signal, timeout])
+          : timeout;
         try {
-          response = await deps.fetch(file.url, { signal: requestSignal, redirect: 'follow' });
+          response = await deps.fetch(file.url, {
+            signal: requestSignal,
+            redirect: "follow",
+          });
           if (response.ok && response.body) break;
-          lastError = new ModelDownloadError('network', file.name, `HTTP ${response.status} for ${file.name}`);
+          lastError = new ModelDownloadError(
+            "network",
+            file.name,
+            `HTTP ${response.status} for ${file.name}`,
+          );
         } catch (error) {
           lastError = error;
           if (signal?.aborted) throw error;
-          if (timeout.aborted) lastError = new ModelDownloadError('timeout', file.name, `Timed out downloading ${file.name}`);
+          if (timeout.aborted)
+            lastError = new ModelDownloadError(
+              "timeout",
+              file.name,
+              `Timed out downloading ${file.name}`,
+            );
         }
       }
-      if (!response?.ok || !response.body) throw lastError ?? new Error('No response');
+      if (!response?.ok || !response.body)
+        throw lastError ?? new Error("No response");
       if (!response.ok || !response.body) {
         throw new ModelDownloadError(
-          'network',
+          "network",
           file.name,
           `HTTP ${response.status} for ${file.name}`,
         );
@@ -279,7 +316,7 @@ export async function downloadModelFiles(
         if (received + value.length > file.bytes) {
           await reader.cancel();
           throw new ModelDownloadError(
-            'checksum',
+            "checksum",
             file.name,
             `${file.name} is larger than expected`,
           );
@@ -293,7 +330,7 @@ export async function downloadModelFiles(
     }
     if (received !== file.bytes) {
       throw new ModelDownloadError(
-        'checksum',
+        "checksum",
         file.name,
         `${file.name} has ${received} bytes, expected ${file.bytes}`,
       );
@@ -303,7 +340,7 @@ export async function downloadModelFiles(
     const actual = await sha256Hex(bytes, deps.subtle);
     if (actual !== file.sha256) {
       throw new ModelDownloadError(
-        'checksum',
+        "checksum",
         file.name,
         `${file.name} does not match its pinned SHA-256 (expected ${file.sha256}, got ${actual})`,
       );
@@ -313,11 +350,14 @@ export async function downloadModelFiles(
     try {
       await cache?.put(key, new Response(bytes));
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+      if (
+        error instanceof DOMException &&
+        error.name === "QuotaExceededError"
+      ) {
         throw new ModelDownloadError(
-          'quota',
+          "quota",
           file.name,
-          'Not enough disk space to store the speech model (about 205 MB needed)',
+          "Not enough disk space to store the speech model (about 205 MB needed)",
         );
       }
       throw asDownloadError(error, file.name, signal);
