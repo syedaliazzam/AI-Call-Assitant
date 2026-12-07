@@ -1,4 +1,11 @@
-/** Optional Accurate transcription model download. It is never started automatically. */
+/**
+ * File: apps/web/src/features/home/AccurateDownload.tsx
+ * Purpose: Offers the optional Accurate transcription model without blocking first-run Connect.
+ * Used by: src/features/home/HomePanel.tsx, src/features/home/Launcher.tsx
+ * Depends on: src/platform (accurate), src/core/storage/transcriptionPrefs.ts, src/ui/Button.tsx
+ * Architecture: docs/decisions/ADR-0066-accurate-on-them-by-default.md
+ */
+
 'use client';
 
 import type { AccurateStatus } from '@kite/shared';
@@ -17,9 +24,7 @@ function megabytes(bytes: number): string { return `${Math.round(bytes / 1_000_0
 
 /**
  * Offers the optional 661 MB model without making first-run calls wait for it.
- * @returns The download card, or null when unavailable or ready.
- */
-export function AccurateDownload() {
+ * @returns The download card, or null when unavailable or ready.`n * Called from: HomePanel.tsx and Launcher.tsx.`n */`nexport function AccurateDownload() {
   const [status, setStatus] = useState<AccurateStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const engine = getPlatform().accurate;
