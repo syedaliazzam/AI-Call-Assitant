@@ -89,10 +89,7 @@ describe('createHotkeys', () => {
     const statuses = hotkeys.enable();
     expect(statuses.every((status) => status.registered)).toBe(true);
     expect([...callbacks.keys()].sort()).toEqual(
-      [
-        ...CALL_HOTKEY_VALUES,
-        ...Object.values(LEGACY_CONFLICT_HOTKEYS).flat(),
-      ].sort(),
+      [...CALL_HOTKEY_VALUES, ...Object.values(LEGACY_CONFLICT_HOTKEYS).flat()].sort(),
     );
     press('CommandOrControl+Enter');
     // ADR-0174: Ctrl+Shift+Left jumps a spot and Ctrl+Alt+Left is the previous answer; the nudge is Ctrl+Alt+Shift+Left.
@@ -119,9 +116,7 @@ describe('createHotkeys', () => {
     });
     hotkeys.disable();
     expect(globalShortcut.unregister).not.toHaveBeenCalledWith('CommandOrControl+Alt+Y');
-    expect(globalShortcut.unregister).toHaveBeenCalledTimes(
-      CALL_HOTKEY_COUNT - 1 + LEGACY_COUNT,
-    );
+    expect(globalShortcut.unregister).toHaveBeenCalledTimes(CALL_HOTKEY_COUNT - 1 + LEGACY_COUNT);
   });
 
   it('counts an accelerator the OS refuses outright as not registered', () => {
@@ -775,8 +770,7 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     });
     expect([...callbacks.keys()]).toEqual([ASK_KITE_HOTKEY]);
     await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), true);
-    for (const key of CALL_HOTKEY_VALUES)
-      expect(callbacks.has(key), key).toBe(true);
+    for (const key of CALL_HOTKEY_VALUES) expect(callbacks.has(key), key).toBe(true);
     for (const key of callbacks.keys()) expect(key, key).toMatch(/^CommandOrControl\+/);
     expect(callbacks.has('CommandOrControl+Alt+H')).toBe(false);
     await handlers.get(SET_HOTKEYS_CHANNEL)!(eventFrom(`${ORIGIN}/live/s1`), false);
