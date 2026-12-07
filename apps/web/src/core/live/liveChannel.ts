@@ -31,6 +31,7 @@ import {
   type ScreenshotScreen,
   type TargetChoice,
 } from '@kite/shared';
+import type { CompassChatState } from '@kite/shared';
 import {
   isCompassCommand,
   isCompassPanel,
@@ -366,6 +367,16 @@ export interface CompactState {
   saved?: CompactSaved;
 }
 
+/** A manual Compass side-chat command from the overlay. */
+export interface CompassChatCommand {
+  /** Command type. */
+  type: 'compass-chat';
+  /** The action. */
+  action: 'toggle' | 'message' | 'close';
+  /** The user's question for message. */
+  question?: string;
+}
+
 /** A command without details. */
 export interface SimpleCommand {
   /**
@@ -661,7 +672,8 @@ export type CompactCommand =
   // ADR-0178: editing answers and Saved answers.
   | EditAnswerCommand
   | PresentCommand
-  | SavedAnswerCommand;
+  | SavedAnswerCommand
+  | CompassChatCommand;
 
 /** One message on the channel. */
 type Message =
@@ -682,6 +694,14 @@ type Message =
       kind: 'levels';
       /** The levels. */
       levels: CompactLevels;
+    }
+  | {
+      /** ADR-0180: manual Compass chat state. */
+      kind: 'compass-chat';
+      /**
+       *
+       */
+      state: CompassChatState;
     }
   | {
       /** ADR-0166: what the Compass card shows (null: Compass is not in the call). */
@@ -722,6 +742,8 @@ export interface LiveChannel {
    * @param panel The card, or null when Compass is not in the call.
    */
   publishCompass(panel: CompassPanel | null): void;
+  /** Publishes the manual Compass side-chat state. */
+  publishCompassChat(state: CompassChatState): void;
   /**
    * Sends a command (compact view).
    *
@@ -746,6 +768,8 @@ export interface LiveChannel {
    * @param listener Called with each update.
    */
   onCompass(listener: (panel: CompassPanel | null) => void): void;
+  /** Listens for manual Compass chat state. */
+  onCompassChat(listener: (state: CompassChatState) => void): void;
   /**
    * Listens for commands (live page).
    *
@@ -783,6 +807,16 @@ export function isCommand(value: unknown): value is CompactCommand {
     note: unknown;
   }> | null;
   if (!command || typeof command.type !== 'string') return false;
+  if (command.type === 'compass-chat') {
+    const action = (value as { action?: unknown }).action;
+    if (action === 'toggle' || action === 'close') return true;
+    return (
+      action === 'message' &&
+      typeof command.question === 'string' &&
+      command.question.trim() !== '' &&
+      command.question.length <= 2_000
+    );
+  }
   // ADR-0166: the Compass card's buttons.
   if (command.type === 'compass') return isCompassCommand(value);
   if (command.type === 'rate') {
@@ -941,6 +975,28 @@ export function isState(value: unknown): value is CompactState {
 }
 
 /**
+ * Validates the small manual Compass state crossing the BroadcastChannel.
+ * @param value Candidate state.
+ * @returns Whether the value is a valid manual Compass state.
+ * Called from: openLiveChannel(); tests
+ */
+export function isCompassChatState(value: unknown): value is CompassChatState {
+  const state = value as Partial<CompassChatState> | null;
+  return (
+    !!state &&
+    typeof state.enabled === 'boolean' &&
+    (state.status === 'idle' || state.status === 'streaming' || state.status === 'error') &&
+    Array.isArray(state.messages) &&
+    state.messages.every(
+      (message) =>
+        !!message &&
+        (message.role === 'user' || message.role === 'assistant') &&
+        typeof message.text === 'string',
+    )
+  );
+}
+
+/**
  * 1.5.1 (ADR-0069): the overlay gets the call's state at most this often, ms. Before 1.5.1 every grey word
  * and every streamed piece of an answer was sent at once, and the overlay re-rendered for each: it used
  * 0.6–0.9 of a CPU core on the test laptop (0.09 in v1.3.2), taken from the live speech engine. The
@@ -986,6 +1042,7 @@ export function openLiveChannel(
   const commandListeners: ((command: CompactCommand) => void)[] = [];
   const levelListeners: ((levels: CompactLevels) => void)[] = [];
   const compassListeners: ((panel: CompassPanel | null) => void)[] = [];
+  const compassChatListeners: ((state: CompassChatState) => void)[] = [];
   port.onmessage = (event: MessageEvent) => {
     const message = event.data as Partial<Message> | null;
     if (message?.kind === 'state' && isState(message.state)) {
@@ -998,6 +1055,8 @@ export function openLiveChannel(
       typeof message.levels?.them === 'number'
     ) {
       for (const listener of levelListeners) listener(message.levels);
+    } else if (message?.kind === 'compass-chat' && isCompassChatState(message.state)) {
+      for (const listener of compassChatListeners) listener(message.state);
     } else if (message?.kind === 'compass' && isCompassPanel(message.panel)) {
       for (const listener of compassListeners) listener(message.panel);
     }
@@ -1053,6 +1112,8 @@ export function openLiveChannel(
       timer ??= setTimeout(flush, wait);
     },
     publishLevels: (levels) => port.postMessage({ kind: 'levels', levels } satisfies Message),
+    publishCompassChat: (state) =>
+      port.postMessage({ kind: 'compass-chat', state } satisfies Message),
     publishCompass: (panel) => {
       pendingCompass = panel;
       const wait = compassSentAt + publishEveryMs - Date.now();
@@ -1062,6 +1123,7 @@ export function openLiveChannel(
     send: (command) => port.postMessage({ kind: 'command', command } satisfies Message),
     onState: (listener) => stateListeners.push(listener),
     onLevels: (listener) => levelListeners.push(listener),
+    onCompassChat: (listener) => compassChatListeners.push(listener),
     onCompass: (listener) => compassListeners.push(listener),
     onCommand: (listener) => commandListeners.push(listener),
     close: () => {

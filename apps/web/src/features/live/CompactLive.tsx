@@ -13,7 +13,12 @@
  */
 'use client';
 
-import type { OverlayLayout, OverlayPreset, OverlayResizeStep } from '@kite/shared';
+import type {
+  CompassChatState,
+  OverlayLayout,
+  OverlayPreset,
+  OverlayResizeStep,
+} from '@kite/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { authClient } from '@/core/auth/authClient';
 import {
@@ -121,6 +126,22 @@ function createCompassStore(): CompassStore & {
   };
 }
 
+function createCompassChatStore() {
+  let current: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => current,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (state: CompassChatState) => {
+      current = state;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 /**
  * The overlay, connected to the live page of the same session.
  *
@@ -136,6 +157,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   const [controlStyle, changeControlStyle] = useState(getOverlayControlStyle);
   const [fade] = useState(getOverlayFade);
   const [panels, setPanels] = useState<OverlayPanels>(getOverlayPanels);
+  const [compassHotkey, setCompassHotkey] = useState(0);
   // The pointer is over the overlay: a state (not a ref) so the panel's background opacity
   // re-paints when fading is on and the pointer comes and goes (ADR-0033). It starts false: the
   // overlay opens without the pointer on it (v1.0.2 started it true, which kept the panel solid).
@@ -144,6 +166,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   const root = useRef<HTMLDivElement>(null);
   const levels = useMemo(() => createLevelStore(), []);
   const compass = useMemo(() => createCompassStore(), []);
+  const compassChat = useMemo(() => createCompassChatStore(), []);
   // The latest state, for the shortcut handler (added once).
   const stateRef = useRef<CompactState | null>(null);
   useEffect(() => {
@@ -191,13 +214,14 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     link.onState(setState);
     link.onLevels(levels.set);
     link.onCompass(compass.set);
+    link.onCompassChat(compassChat.set);
     // Ask the live page for what it shows now (it answers with a state update).
     link.send({ type: 'hello' });
     return () => {
       link.close();
       channel.current = null;
     };
-  }, [sessionId, levels, compass]);
+  }, [sessionId, levels, compass, compassChat]);
 
   // The picture-in-picture window has no route of its own to give the email. It is only for the menu.
   useEffect(() => {
@@ -256,6 +280,8 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         // ADR-0122: the overlay's chat bar opens (the live page counts it, as for the global key). ADR-0082 to
         // ADR-0122 Ask AI opened in its own window here.
         channel.current?.send({ type: 'open-chat' });
+      } else if (action === 'compass') {
+        setCompassHotkey((count) => count + 1);
       } else if (action === 'record') {
         // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R with the overlay focused: the bars ask Start or Stop.
         channel.current?.send({ type: 'record-prompt' });
@@ -315,6 +341,9 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         fontScale={fontScale}
         levels={levels}
         compass={compass}
+        compassChat={compassChat}
+        compassHotkey={compassHotkey}
+        onCompassChat={(command) => channel.current?.send(command)}
         onCommand={(command) => channel.current?.send(command)}
         onMode={(mode) => getPlatform().setOverlayMode(mode)}
         onLayout={(layout: OverlayLayout) => getPlatform().setOverlayLayout(layout)}

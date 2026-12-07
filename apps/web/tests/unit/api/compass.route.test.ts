@@ -31,6 +31,7 @@ vi.mock('@/server/compass/company', () => ({
 
 import { GET as access } from '../../../app/api/compass/access/route';
 import { POST as live } from '../../../app/api/compass/live/route';
+import { POST as chat } from '../../../app/api/compass/chat/route';
 import { POST as plan } from '../../../app/api/compass/plan/route';
 import { POST as results } from '../../../app/api/compass/results/route';
 import { POST as signals } from '../../../app/api/compass/signals/route';
@@ -155,6 +156,29 @@ describe('who may ask', () => {
     expect((await results(post({}))).status).toBe(403);
     expect(fake).not.toHaveBeenCalled();
     expect(countCompassRun).not.toHaveBeenCalled();
+  });
+
+  it('rejects manual chat before any model call when Compass is disabled', async () => {
+    const fake = openai(() => new Response('{}'));
+    vi.stubEnv('KITE_COMPASS_ENABLED', 'false');
+    const response = await chat(
+      post({
+        callId: 'call-1',
+        brief: {
+          meetingType: 'general',
+          company: '',
+          role: '',
+          description: '',
+          instructions: '',
+        },
+        lines: [],
+        messages: [],
+        question: 'What remains?',
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'disabled' });
+    expect(fake).not.toHaveBeenCalled();
   });
 
   it('GET access says allowed and ready, nothing else', async () => {
