@@ -60,7 +60,7 @@ export function CompassAdminPage({
     return (
       <CompanyInstructions
         versions={data.versions}
-        readOnly={!data.tablesReady}
+        readOnly={!data.coachReady}
         onSave={actions.saveInstructions}
       />
     );
@@ -102,7 +102,7 @@ export function CompassAdminPage({
 
       <CompanyInstructions
         versions={data.versions}
-        readOnly={!data.tablesReady}
+        readOnly={!data.coachReady}
         onSave={actions.saveInstructions}
       />
       <CompanyTemplates

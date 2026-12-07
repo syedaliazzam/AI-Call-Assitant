@@ -74,6 +74,7 @@ import type { AnswerModel, Session, StoredDocument } from '@/core/storage/types'
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform } from '@/platform';
 import { useCompassChat } from './useCompassChat';
+import { practiceAnswers } from '@/core/compass/chatRequest';
 import { AnswerPanel } from './AnswerPanel';
 import { openOverlay, startsCallsInOverlay, type OverlayAtStart } from './openOverlay';
 import { ChatBox, type ChatBoxHandle } from './ChatBox';
@@ -407,13 +408,13 @@ export function LiveAnswers(props: LiveAnswersProps) {
     [answers, saved],
   );
   // ADR-0165: Compass, when this session uses it (a read-only listener on the transcript). In practice the
-  // assistant's finished answers stand in for the other side.
-  const finishedAnswers = useMemo(
-    () =>
-      answers.entries
-        .filter((item) => item.status === 'done' && item.mode !== 'screenshot')
-        .map((item) => ({ id: item.id, text: item.text, at: item.askedAt })),
-    [answers.entries],
+  // assistant's finished answers stand in for the other side. ADR-0182 (C-18): never its private answers (meta.target
+  // 'kite', such as a "what's left?" typed in the main box): they were never said on the call.
+  const finishedAnswers = useMemo(() => practiceAnswers(answers.entries), [answers.entries]);
+  // ADR-0182 (C-14): the session's CV, for the Compass chat (the documents summary leaves it out).
+  const resumeText = useMemo(
+    () => props.documents.find((document) => document.kind === 'resume')?.text,
+    [props.documents],
   );
   const compass = useCompass({
     session: props.session,
@@ -432,6 +433,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
     transcript: props.transcript,
     callStartedAt: props.callStartedAt,
     callId: props.callId ?? props.session.id,
+    resume: resumeText,
+    voiceNames: props.voiceNames,
+    answers: finishedAnswers,
   });
   const compassChatRef = useRef(compassChat);
   const compassRef = useRef(compass);

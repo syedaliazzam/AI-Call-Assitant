@@ -89,7 +89,7 @@ export interface CompassSignalView {
 
 /** The page's server actions. */
 export interface CompassAdminActions {
-  /** Saves the instructions. */
+  /** Saves the coach instruction (ADR-0182). */
   saveInstructions: (text: string, note: string) => Promise<CompassActionResult>;
   /** Saves a company template. */
   saveTemplate: (input: unknown) => Promise<CompassActionResult>;
@@ -101,9 +101,11 @@ export interface CompassAdminActions {
 export interface CompassAdminData {
   /** False until migration 0012 has run: everything is then read only. */
   tablesReady: boolean;
+  /** ADR-0182: false until migration 0014 has run: the coach instruction is then read only (the default is used). */
+  coachReady: boolean;
   /** Who may use Compass. */
   status: CompassStatusView;
-  /** The instructions' versions, newest (in force) first. */
+  /** ADR-0182: the coach instruction's versions, newest (in force) first. */
   versions: InstructionsVersionView[];
   /** The company's templates. */
   templates: CompassTemplate[];

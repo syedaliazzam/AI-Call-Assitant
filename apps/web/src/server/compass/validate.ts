@@ -236,6 +236,8 @@ const chatSchema = z
         instructions: z.string().max(COMPASS_LIMITS.chatInstructions),
         contactName: z.string().max(COMPASS_LIMITS.chatContactName).optional(),
         documentsSummary: z.string().max(COMPASS_LIMITS.chatSummary).optional(),
+        // ADR-0182 (C-14): the CV's start.
+        resume: z.string().max(COMPASS_LIMITS.chatResume).optional(),
       })
       .strict(),
     lines: z

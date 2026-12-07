@@ -2,8 +2,10 @@
  * Tests apps/web/src/features/live/overlay/CompassChatPanel.tsx (ADR-0180 fixes of 8 Dec 2026): each failure has its
  * own sentence and short code, with Retry only where asking again can help; fast typing keeps every character and
  * the call window gets the draft after a pause, at once when the panel closes or swaps; Enter sends and empties the
- * box (the sent text never becomes the call window's draft); every line of a reply is shown, numbered lines as a list in place, and a cut reply says so. Rendered in
- * happy-dom. Invented content only.
+ * box (the sent text never becomes the call window's draft); every line of a reply is shown, numbered lines as a
+ * list in place, and a cut reply says so. ADR-0182: Shift+Enter keeps writing, Esc closes after copying the draft,
+ * chips send their question, the no-transcript banner follows the state, and the a11y roles (C-20) are there.
+ * Rendered in happy-dom. Invented content only.
  *
  * @vitest-environment happy-dom
  */
@@ -143,6 +145,92 @@ describe('typing', () => {
     // The sent text never becomes the call window's draft, even after the pause.
     act(() => vi.advanceTimersByTime(DRAFT_SYNC_MS));
     expect(spies.onDraft).not.toHaveBeenCalledWith('Is the budget agreed?');
+  });
+});
+
+/**
+ * Presses a key in the box.
+ *
+ * @param key      The key.
+ * @param shiftKey Whether Shift is held.
+ * @returns Whether the default action was kept (false: the panel prevented it).
+ */
+function press(key: string, shiftKey = false): boolean {
+  let kept = true;
+  act(() => {
+    kept = host
+      .querySelector('textarea')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+      );
+  });
+  return kept;
+}
+
+describe('keys and chips', () => {
+  it('Shift+Enter keeps writing (a new line), Enter sends', () => {
+    const spies = render(BASE);
+    type('First line');
+    expect(press('Enter', true)).toBe(true);
+    expect(spies.onMessage).not.toHaveBeenCalled();
+    expect(press('Enter')).toBe(false);
+    expect(spies.onMessage).toHaveBeenCalledWith('First line');
+  });
+
+  it('Esc closes the panel and copies the unsent draft first', () => {
+    const spies = render(BASE);
+    type('half');
+    press('Escape');
+    expect(spies.onDraft).toHaveBeenLastCalledWith('half');
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    expect(spies.onDraft.mock.invocationCallOrder[0]!).toBeLessThan(
+      spies.onClose.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a chip sends its question and leaves the typed draft alone; chips wait while a reply streams', () => {
+    const spies = render(BASE);
+    type('my own words');
+    const chip = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Next question',
+    )!;
+    act(() => chip.click());
+    expect(spies.onMessage).toHaveBeenCalledWith('What should I ask next?');
+    expect(host.querySelector('textarea')!.value).toBe('my own words');
+    render({ ...BASE, status: 'streaming' });
+    const busy = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Goals')!;
+    expect(busy.disabled).toBe(true);
+  });
+
+  it('shows the no-transcript banner only while there is no transcript', () => {
+    render({ ...BASE, noTranscript: true });
+    expect(host.textContent).toContain('No transcript yet.');
+    render({ ...BASE, noTranscript: false });
+    expect(host.textContent).not.toContain('No transcript yet.');
+  });
+});
+
+describe('accessibility (ADR-0182, C-20)', () => {
+  it('has a polite message log, an alert for failures, a labelled box and a named close button', () => {
+    render({ ...BASE, status: 'error', error: 'network' });
+    const log = host.querySelector('[role="log"]')!;
+    expect(log.getAttribute('aria-live')).toBe('polite');
+    expect(log.textContent).toContain('What next?');
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain(FAILURE_TEXT.network.text);
+    const box = host.querySelector('textarea')!;
+    const label = host.querySelector(`label[for="${box.id}"]`)!;
+    expect(box.id).not.toBe('');
+    expect(label.textContent).toBe('Ask Compass privately');
+    expect(host.querySelector('button[aria-label="Close Compass"]')).not.toBeNull();
+  });
+
+  it('marks the log busy while a reply streams, and gives every button a visible focus ring', () => {
+    render({ ...BASE, status: 'streaming' });
+    expect(host.querySelector('[role="log"]')!.getAttribute('aria-busy')).toBe('true');
+    for (const button of host.querySelectorAll('button')) {
+      expect(button.className).toContain('focus-visible:');
+    }
+    expect(host.querySelector('textarea')!.className).toContain('focus-visible:');
   });
 });
 

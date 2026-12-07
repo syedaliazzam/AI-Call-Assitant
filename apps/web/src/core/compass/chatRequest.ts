@@ -4,10 +4,13 @@
  *          field is cut to its COMPASS_LIMITS.chat* limit (the same constants the server's schema uses), only the
  *          newest transcript lines are sent, the meeting type is normalised, and the chat history holds the newest
  *          non-empty messages starting with a question. Before this (8 Dec 2026) a session with a long documents
- *          summary, long instructions or a long line was refused (400) on every message.
- * Used by: src/features/live/useCompassChat.ts
- * Depends on: @kite/shared (limits, meetingTypeOf, types), src/core/storage/types.ts, src/core/transcript/transcript.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
+ *          summary, long instructions or a long line was refused (400) on every message. ADR-0182: the CV's start is
+ *          sent (C-14), "Them" lines keep their speaker's name, and in practice the assistant's answers said on the
+ *          call are the other side, "Them (assistant)", never its private answers (C-18).
+ * Used by: src/features/live/useCompassChat.ts, src/features/live/LiveAnswers.tsx (practiceAnswers())
+ * Depends on: @kite/shared (limits, meetingTypeOf, types), src/core/storage/types.ts,
+ *             src/core/transcript/{transcript,practice,voices}.ts, src/core/compass/lines.ts
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182
  *
  * Nothing here logs: the request is the user's content.
  */
@@ -20,10 +23,14 @@ import {
   type MeetingType,
 } from '@kite/shared';
 import type { Session } from '@/core/storage/types';
+import { heardOnlyUser } from '@/core/transcript/practice';
 import type { Utterance } from '@/core/transcript/transcript';
+import { whoOf } from '@/core/transcript/voices';
+import { answerLine, PRACTICE_THEM_LABEL, type AssistantAnswer } from './lines';
 
 /** The parts of a transcript line the request uses. */
-export type ChatLineSource = Pick<Utterance, 'id' | 'speaker' | 'text' | 'tStart'>;
+export type ChatLineSource = Pick<Utterance, 'id' | 'speaker' | 'text' | 'tStart'> &
+  Partial<Pick<Utterance, 'final' | 'voice'>>;
 
 /** What buildChatRequest() needs. */
 export interface ChatRequestInput {
@@ -39,6 +46,77 @@ export interface ChatRequestInput {
   history: readonly CompassChatMessage[];
   /** The new question. */
   question: string;
+  /** ADR-0182 (C-14): the session's CV text, if it has one (its start is sent). */
+  resume?: string;
+  /** ADR-0182 (C-18): the names given to the other side's voices (kept on each line, as the transcript shows). */
+  voiceNames?: Readonly<Record<string, string>>;
+  /**
+   * ADR-0182 (C-18): the assistant's finished answers that were said on the call (practiceAnswers()); in practice
+   * they are the other side, labelled "Them (assistant)". Ignored once someone else is heard.
+   */
+  answers?: readonly AssistantAnswer[];
+}
+
+/** An answer of the assistant as LiveAnswers holds it (only the fields practiceAnswers() reads). */
+export interface ChatAnswerSource {
+  /** Its id. */
+  id: string;
+  /** 'answer', 'chat' or 'screenshot'. */
+  mode: string;
+  /** 'done' once finished. */
+  status: string;
+  /** Its text. Never logged. */
+  text: string;
+  /** When it was asked (Unix ms). */
+  askedAt: number;
+  /** Its question type and reader, once they arrived. */
+  meta?:
+    | {
+        /** Who the answer is for: 'kite' marks a private answer for the user to read, never said on the call. */
+        target?: string;
+      }
+    | undefined;
+}
+
+/** One line before the newest are picked: its wire fields, its words, and when it started (Unix ms). */
+interface LineSource {
+  /** The id, speaker and name. */
+  line: Omit<CompassLine, 'at' | 'text'>;
+  /** The words (not cut yet). */
+  text: string;
+  /** When it started, or when the answer was asked (Unix ms). */
+  time: number;
+}
+
+/**
+ * ADR-0182 (C-18): the assistant's answers that stand in for the other side in practice: finished, not from a
+ * screenshot, and not private. A private answer (meta.target 'kite': a for-you-only reply, such as a "what's left?"
+ * typed in the main answer box) was never said on the call, so it must not read as the other side's speech.
+ *
+ * @param entries The call's answers.
+ * @returns The answers as practice lines' sources, oldest first as given.
+ * Called from: src/features/live/LiveAnswers.tsx (for the old Compass loop and the chat); tests
+ */
+export function practiceAnswers(entries: readonly ChatAnswerSource[]): AssistantAnswer[] {
+  return entries
+    .filter(
+      (entry) =>
+        entry.status === 'done' && entry.mode !== 'screenshot' && entry.meta?.target !== 'kite',
+    )
+    .map((entry) => ({ id: entry.id, text: entry.text, at: entry.askedAt }));
+}
+
+/**
+ * ADR-0182 (C-14): the CV to send: its first COMPASS_LIMITS.chatResume characters (roles, skills and results come
+ * first in a CV), or nothing.
+ *
+ * @param text The CV's text, or undefined.
+ * @returns The clipped text, or undefined when there is none.
+ * Called from: buildChatRequest(); tests
+ */
+export function chatResume(text: string | undefined): string | undefined {
+  const clipped = (text ?? '').trim().slice(0, COMPASS_LIMITS.chatResume).trim();
+  return clipped === '' ? undefined : clipped;
 }
 
 /**
@@ -78,27 +156,61 @@ export function chatHistory(messages: readonly CompassChatMessage[]): CompassCha
 /**
  * The transcript lines to send: the newest COMPASS_LIMITS.chatLines, each cut to its newest
  * COMPASS_LIMITS.chatLineChars characters (a long turn ends with what matters most), and no more than
- * COMPASS_LIMITS.chatLinesBytes of words in all (the oldest are left out first).
+ * COMPASS_LIMITS.chatLinesBytes of words in all (the oldest are left out first). ADR-0182 (C-18): each "Them" line
+ * keeps its speaker's name when the call has several voices, and in practice (nobody but the user heard) the
+ * assistant's answers are added in time order as "Them (assistant)".
  *
- * @param lines         The transcript's lines, oldest first.
- * @param callStartedAt When the call connected (Unix ms).
+ * @param lines              The transcript's lines, oldest first.
+ * @param callStartedAt      When the call connected (Unix ms).
+ * @param options.voiceNames The names given to the other side's voices.
+ * @param options.answers    The assistant's answers said on the call (practiceAnswers()).
  * @returns The lines, oldest first.
  * Called from: buildChatRequest(); tests
  */
-export function chatLines(lines: readonly ChatLineSource[], callStartedAt: number): CompassLine[] {
+export function chatLines(
+  lines: readonly ChatLineSource[],
+  callStartedAt: number,
+  options: {
+    voiceNames?: Readonly<Record<string, string>> | undefined;
+    answers?: readonly AssistantAnswer[] | undefined;
+  } = {},
+): CompassLine[] {
+  const who = whoOf(lines, options.voiceNames);
+  const sources: LineSource[] = lines.map((line) => {
+    const name = who(line);
+    return {
+      line: { id: line.id, speaker: line.speaker, ...(name ? { who: name } : {}) },
+      text: line.text,
+      time: line.tStart,
+    };
+  });
+  // A line without `final` counts as finished (the practice test only skips lines still being written).
+  const practice = heardOnlyUser(lines.map((line) => ({ ...line, final: line.final ?? true })));
+  if (practice) {
+    for (const answer of options.answers ?? []) {
+      const text = answerLine(answer.text);
+      if (text === '') continue;
+      sources.push({
+        line: { id: `a:${answer.id}`, speaker: 'them', who: PRACTICE_THEM_LABEL },
+        text,
+        time: answer.at,
+      });
+    }
+    // Stable: a line and an answer at the same moment keep their order (the line first).
+    sources.sort((a, b) => a.time - b.time);
+  }
   const encoder = new TextEncoder();
   const picked: CompassLine[] = [];
   let bytes = 0;
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
+  for (let index = sources.length - 1; index >= 0; index -= 1) {
     if (picked.length >= COMPASS_LIMITS.chatLines) break;
-    const line = lines[index]!;
-    const text = line.text.trim().slice(-COMPASS_LIMITS.chatLineChars);
+    const source = sources[index]!;
+    const text = source.text.trim().slice(-COMPASS_LIMITS.chatLineChars);
     bytes += encoder.encode(text).length;
     if (bytes > COMPASS_LIMITS.chatLinesBytes) break;
-    const seconds = Math.round((line.tStart - callStartedAt) / 1000);
+    const seconds = Math.round((source.time - callStartedAt) / 1000);
     picked.push({
-      id: line.id,
-      speaker: line.speaker,
+      ...source.line,
       text,
       // A line from before Connect (or a broken time) counts as the call's first second.
       at: Number.isFinite(seconds) ? Math.max(0, seconds) : 0,
@@ -118,6 +230,7 @@ export function buildChatRequest(input: ChatRequestInput): CompassChatRequest {
   const { session } = input;
   const contactName = (session.contactName ?? '').slice(0, COMPASS_LIMITS.chatContactName);
   const summary = (session.documentsSummary?.text ?? '').slice(0, COMPASS_LIMITS.chatSummary);
+  const resume = chatResume(input.resume);
   return {
     callId: input.callId,
     brief: {
@@ -128,8 +241,12 @@ export function buildChatRequest(input: ChatRequestInput): CompassChatRequest {
       instructions: (session.instructions ?? '').slice(0, COMPASS_LIMITS.chatInstructions),
       ...(contactName ? { contactName } : {}),
       ...(summary ? { documentsSummary: summary } : {}),
+      ...(resume ? { resume } : {}),
     },
-    lines: chatLines(input.lines, input.callStartedAt),
+    lines: chatLines(input.lines, input.callStartedAt, {
+      voiceNames: input.voiceNames,
+      answers: input.answers,
+    }),
     messages: chatHistory(input.history),
     question: input.question.trim().slice(0, COMPASS_LIMITS.chatQuestion),
   };

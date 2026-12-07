@@ -3,7 +3,8 @@
  * Purpose: Manual, in-memory Compass side-chat state and streaming requests (ADR-0180). Every action reads the
  *          state as it is now (a ref kept in step with every change), never a copy from the last render, so Send and
  *          Retry always act on the latest status. Retry replaces the failed question and reply with a new attempt,
- *          so exactly one copy of the question stays. The request body is built by core/compass/chatRequest.ts.
+ *          so exactly one copy of the question stays. The request body is built by core/compass/chatRequest.ts
+ *          (ADR-0182: with the CV, the speakers' names and, in practice, the assistant's answers as the other side).
  * Used by: src/features/live/LiveAnswers.tsx
  * Depends on: src/core/compass/client.ts, src/core/compass/chatRequest.ts, src/core/transcript/transcript.ts
  * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
@@ -13,6 +14,7 @@
 import type { CompassChatMessage, CompassChatState } from '@kite/shared';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { buildChatRequest } from '@/core/compass/chatRequest';
+import type { AssistantAnswer } from '@/core/compass/lines';
 import { fetchCompassAccess, streamCompassChat } from '@/core/compass/client';
 import type { Session } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
@@ -44,6 +46,9 @@ export interface CompassChatControls {
  * @param input.transcript    The live transcript.
  * @param input.callStartedAt When the call connected (Unix ms).
  * @param input.callId        The call's id (the provider's cache key).
+ * @param input.resume        ADR-0182: the session's CV text, if any (its start is sent).
+ * @param input.voiceNames    ADR-0182: the names given to the other side's voices.
+ * @param input.answers       ADR-0182: the assistant's answers said on the call (practice: the other side).
  * @param input.stream        The streaming request (tests replace it).
  * @param input.access        The access check (tests replace it).
  * @returns The current chat state and user actions.
@@ -54,6 +59,9 @@ export function useCompassChat({
   transcript,
   callStartedAt,
   callId,
+  resume,
+  voiceNames,
+  answers,
   stream = streamCompassChat,
   access = fetchCompassAccess,
 }: {
@@ -61,6 +69,9 @@ export function useCompassChat({
   transcript: Transcript;
   callStartedAt: number;
   callId: string;
+  resume?: string | undefined;
+  voiceNames?: Readonly<Record<string, string>> | undefined;
+  answers?: readonly AssistantAnswer[] | undefined;
   stream?: typeof streamCompassChat;
   access?: typeof fetchCompassAccess;
 }): CompassChatControls {
@@ -69,10 +80,18 @@ export function useCompassChat({
   const current = useRef<CompassChatState>(EMPTY);
   const abort = useRef<AbortController | null>(null);
   // The values a request needs, as they are now.
-  const context = useRef({ session, transcript, callStartedAt, callId });
+  const context = useRef({
+    session,
+    transcript,
+    callStartedAt,
+    callId,
+    resume,
+    voiceNames,
+    answers,
+  });
   useEffect(() => {
-    context.current = { session, transcript, callStartedAt, callId };
-  }, [session, transcript, callStartedAt, callId]);
+    context.current = { session, transcript, callStartedAt, callId, resume, voiceNames, answers };
+  }, [session, transcript, callStartedAt, callId, resume, voiceNames, answers]);
 
   /** Changes the state: the ref at once, React's copy for the next render. */
   const update = useCallback((change: (state: CompassChatState) => CompassChatState) => {
@@ -129,6 +148,9 @@ export function useCompassChat({
         callStartedAt: now.callStartedAt,
         history: before,
         question,
+        resume: now.resume,
+        voiceNames: now.voiceNames,
+        answers: now.answers,
       });
       update((state) => ({
         ...state,

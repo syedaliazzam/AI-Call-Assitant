@@ -617,6 +617,16 @@ export const COMPASS_LIMITS = {
   chatCompanyRole: 300,
   /** Characters of the other person's name in a chat request. */
   chatContactName: 200,
+  /**
+   * ADR-0182 (C-14): characters of the session's CV in a chat request (its start: roles, skills and results come
+   * first). The documents summary leaves the CV out (ADR-0067), so before this the coach never saw it.
+   */
+  chatResume: 4_000,
+  /**
+   * ADR-0182 (C-09, C-21): characters of the coach instruction an admin may save (its own table). The built-in
+   * default is about 2,000, so there is room to edit it.
+   */
+  coachInstruction: 5_000,
 } as const;
 
 /** A transcript line as Compass reads it. */
@@ -675,6 +685,8 @@ export interface CompassChatBrief {
   contactName?: string;
   /** The existing session document summary, if available. */
   documentsSummary?: string;
+  /** ADR-0182: the session's CV, its first COMPASS_LIMITS.chatResume characters, if it has one. Never logged. */
+  resume?: string;
 }
 
 /** Body of POST /api/compass/chat. */

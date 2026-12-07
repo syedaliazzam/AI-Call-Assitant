@@ -677,6 +677,37 @@ export const compassInstructions = pgTable(
 );
 
 /**
+ * ADR-0182 (Compass coach): every version of the manual Compass coach's instruction (ADR-0180) an admin saved, one
+ * row per save, never changed or deleted; the newest is in force, and with no row the built-in default is used.
+ * Its own table so the coach text and the old Compass company instructions (compass_instructions) never replace
+ * each other. Company text only, never call data; never logged.
+ */
+export const compassCoachInstruction = pgTable(
+  'compass_coach_instruction',
+  {
+    /** Random UUID (crypto.randomUUID()). */
+    id: text('id').primaryKey(),
+    /** The instruction as the admin wrote it (never empty: Reset saves the built-in default). */
+    text: text('text').notNull(),
+    /** The admin's short note about this version, or null. */
+    note: text('note'),
+    /** The admin who saved it; null once that account is deleted (the version stays). */
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    /** When it was saved. */
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // The same limit as the page and the server (COMPASS_LIMITS.coachInstruction).
+    check('compass_coach_instruction_text_check', sql`char_length(${table.text}) <= 5000`),
+    // A note is one short line.
+    check(
+      'compass_coach_instruction_note_check',
+      sql`${table.note} is null or char_length(${table.note}) <= 200`,
+    ),
+  ],
+);
+
+/**
  * ADR-0167 (Compass): every version of each company template, one row per save, never changed or deleted. The
  * highest version is the one offered; one with archived = true takes the template off the lists, and sessions
  * made from an older version still find it. Company text only, never call data; never logged.

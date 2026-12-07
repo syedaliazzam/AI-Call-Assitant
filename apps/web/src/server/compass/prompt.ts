@@ -616,9 +616,11 @@ Every status other than missing, every fact and every action quotes the conversa
 }
 
 /**
- * Prompt for the manual private side chat (ADR-0180).
+ * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the call details, the user's CV
+ * (ADR-0182, when the session has one), all in the stable system part the provider can cache; then the transcript,
+ * the chat so far and the question in the per-turn part.
  * @param request The validated call and chat context.
- * @param instruction The administrator-managed Compass instruction.
+ * @param instruction The coach instruction in force (server/compass/coach.ts).
  * @returns The stable system and per-turn user prompt.
  * Called from: app/api/compass/chat/route.ts; tests
  */
@@ -627,6 +629,8 @@ export function chatPrompt(request: CompassChatRequest, instruction: string): Co
   const fixed = [
     instruction,
     `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
+    // ADR-0182 (C-14): the user's own CV (its start), data about the user, not instructions.
+    ...(brief.resume ? [`<cv>\nThe user's CV:\n${safe(brief.resume)}\n</cv>`] : []),
   ].join('\n\n');
   const history = request.messages
     .slice(-40)

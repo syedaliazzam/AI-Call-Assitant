@@ -3,12 +3,11 @@
  * Purpose: POST /api/compass/chat (ADR-0180): a manual, private Compass side-chat reply streamed as SSE.
  *          The existing automatic Compass loop remains on its old endpoint until the later migration phase.
  * Used by: features/live/useCompassChat.ts
- * Depends on: src/server/compass/http.ts, src/server/compass/provider.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
+ * Depends on: src/server/compass/http.ts, src/server/compass/provider.ts, src/server/compass/coach.ts
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182
  */
-import { DEFAULT_COMPASS_CHAT_INSTRUCTION } from '@kite/shared';
+import { getCoachInstruction } from '@/server/compass/coach';
 import { compassFailure, compassFailureLog, withCompass } from '@/server/compass/http';
-import { getCompanyInstructions } from '@/server/compass/company';
 import { chatPrompt } from '@/server/compass/prompt';
 import { recordCompassUsage } from '@/server/compass/usage';
 import { parseCompassChat } from '@/server/compass/validate';
@@ -56,8 +55,9 @@ export function POST(request: Request): Promise<Response> {
     'live',
     parseCompassChat,
     async ({ data, userId, provider, startedAt }) => {
-      const instruction =
-        (await getCompanyInstructions()).trim() || DEFAULT_COMPASS_CHAT_INSTRUCTION;
+      // ADR-0182: the coach's own instruction (the built-in default until an admin saves one), never the old
+      // Compass company instructions.
+      const instruction = await getCoachInstruction();
       const prompt = chatPrompt(data, instruction);
       // Idle limit: the timer starts now and starts again with every piece that arrives.
       const idle = new AbortController();
@@ -105,6 +105,8 @@ export function POST(request: Request): Promise<Response> {
               lines: data.lines.length,
               messages: data.messages.length,
               questionChars: data.question.length,
+              // ADR-0182: the CV's size only, never its text.
+              resumeChars: data.brief.resume?.length ?? 0,
               code: compassFailure(error),
               ...compassFailureLog(error),
               idle: idle.signal.aborted,

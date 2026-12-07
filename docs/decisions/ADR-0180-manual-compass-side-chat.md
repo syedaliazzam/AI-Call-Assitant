@@ -36,6 +36,9 @@ limits were tighter than what a session holds. No design change; the fixes keep 
 - Every refused Compass request is logged with its route, code, field paths and sizes, never text.
 - The draft stays in the overlay panel while typing and is copied to the call window after a pause or on close.
 
+ADR-0182 (8 Dec 2026) moves the coach instruction to its own table and adds the CV, practice lines, the slot rule on
+close, accessibility and the admin box's counter.
+
 ## Validation
 
 Phase 1 uses changed-file lint, typecheck and focused endpoint/access/hotkey/slot tests. No evals, full suite or headless render is run.

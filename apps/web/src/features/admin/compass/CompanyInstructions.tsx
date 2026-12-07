@@ -1,7 +1,9 @@
 /**
  * File: apps/web/src/features/admin/compass/CompanyInstructions.tsx
- * Purpose: Admin → Compass's company instructions (ADR-0167): the text in force, an editor that saves a new
- *          version, and the earlier versions (each can be put back into the editor and saved again).
+ * Purpose: Admin → Compass's coach instruction (ADR-0180; its own store since ADR-0182): the text in force (the
+ *          built-in default when none is saved), an editor that saves a new version, Reset, and the earlier versions
+ *          (each can be put back into the editor and saved again). The box never cuts pasted text: it counts the
+ *          characters, warns at the limit and blocks Save above it (C-21).
  * Used by: ./CompassAdminPage.tsx
  * Depends on: ./types.ts, src/ui (Button, Input, Textarea), @kite/shared (limits)
  * Architecture: docs/decisions/ADR-0167-compass-setup-templates-and-admin.md
@@ -38,6 +40,15 @@ export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstr
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // ADR-0182 (C-21): the box never cuts pasted text (no maxLength); it counts, warns and blocks Save instead.
+  const limit = COMPASS_LIMITS.coachInstruction;
+  const over = text.length - limit;
+  const lengthWarning =
+    over > 0
+      ? `Too long by ${over.toLocaleString('en-US')} characters. Nothing was cut: shorten it before saving.`
+      : over === 0
+        ? `At the ${limit.toLocaleString('en-US')}-character limit.`
+        : undefined;
 
   /** Saves what is in the box as a new version. */
   function save() {
@@ -59,13 +70,18 @@ export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstr
         Sent to Compass with every private chat. It applies to the next message without a redeploy
         and never reaches the Answer assistant.
       </p>
+      {readOnly && (
+        <p role="status" className="text-helper text-ui-muted">
+          Read only until migration 0014 runs. Compass uses the built-in default until then.
+        </p>
+      )}
       <Textarea
         label="Instructions"
         rows={6}
-        counter
-        maxLength={COMPASS_LIMITS.companyInstructions}
         value={text}
         disabled={readOnly}
+        hint={`${text.length.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')} characters`}
+        {...(lengthWarning ? { error: lengthWarning } : {})}
         onChange={(event) => setText(event.target.value)}
       />
       <Input
@@ -76,7 +92,12 @@ export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstr
         onChange={(event) => setNote(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={save} disabled={readOnly || pending || text.trim() === inForce.trim()}>
+        <Button
+          onClick={save}
+          disabled={
+            readOnly || pending || over > 0 || text.trim() === '' || text.trim() === inForce.trim()
+          }
+        >
           {pending ? 'Saving…' : 'Save new version'}
         </Button>
         <Button
