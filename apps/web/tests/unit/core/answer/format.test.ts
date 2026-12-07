@@ -105,15 +105,29 @@ describe('the answer format decides the layout (ADR-0156)', () => {
   const SPOKEN =
     'Yes, I can hear you fine. I have spent six years building payment systems, most recently leading a team of four on a ledger service.\n\nBefore that I worked on card fraud checks, which is where I got into stream processing.';
 
-  it('shows spoken paragraphs with no bullets in the paragraph format, and never cuts the first one', () => {
+  it('shows spoken paragraphs with no bullets in the paragraph format, opening with one sentence (ADR-0181)', () => {
     const parts = splitAnswer(SPOKEN, true, 'paragraph');
     expect(parts.layout).toBe('paragraphs');
-    expect(parts.headline).toBe(
-      'Yes, I can hear you fine. I have spent six years building payment systems, most recently leading a team of four on a ledger service.',
-    );
+    // ADR-0181: the answer line is the opening sentence alone; the rest of its paragraph follows it.
+    expect(parts.headline).toBe('Yes, I can hear you fine.');
     expect(parts.bullets).toEqual([
+      'I have spent six years building payment systems, most recently leading a team of four on a ledger service.',
       'Before that I worked on card fraud checks, which is where I got into stream processing.',
     ]);
+  });
+
+  it('keeps a one-sentence opening line whole in the paragraph format, also while it streams', () => {
+    const streaming = splitAnswer(
+      'I would start with the data model, then the API',
+      false,
+      'paragraph',
+    );
+    expect(streaming.headline).toBe('I would start with the data model, then the API');
+    expect(streaming.bullets).toEqual([]);
+    // Once the second sentence starts, the first is the answer line, and it stays so.
+    const more = splitAnswer('I would start with the data model. Then I', false, 'paragraph');
+    expect(more.headline).toBe('I would start with the data model.');
+    expect(more.bullets).toEqual(['Then I']);
   });
 
   it('drops bullet marks the model wrote anyway in the paragraph format', () => {
@@ -475,5 +489,32 @@ describe('several questions in one answer (ADR-0133)', () => {
   it('is not labelled when only the answer line has a label', () => {
     const parts = splitAnswer('Short answer: yes.\n- The pilot covers two depots.', true);
     expect(parts.labelled).toBe(false);
+  });
+});
+
+describe('a Note is never the answer line (ADR-0181)', () => {
+  it('moves a Note the model wrote first to the note, and opens with the next line', () => {
+    for (const format of ['headline+bullets', 'bullets', 'paragraph', undefined] as const) {
+      const parts = splitAnswer(
+        'Note: they mean the 2023 migration.\nI moved our billing to Postgres.\n- It cut costs.',
+        true,
+        format,
+      );
+      expect(parts.note).toBe('they mean the 2023 migration.');
+      expect(parts.headline).toBe('I moved our billing to Postgres.');
+      expect(parts.bullets).toEqual(['It cut costs.']);
+    }
+  });
+
+  it('keeps a Note written last as the note', () => {
+    const parts = splitAnswer(
+      'I moved our billing to Postgres.\n- It cut costs.\nNote: check the year.',
+      true,
+    );
+    expect(parts.headline).toBe('I moved our billing to Postgres.');
+    expect(parts.note).toBe('check the year.');
+    expect(answerText('I moved our billing to Postgres.\nNote: check the year.')).toBe(
+      'I moved our billing to Postgres.',
+    );
   });
 });

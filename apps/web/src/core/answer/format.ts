@@ -7,6 +7,8 @@
  *          speakable parts back as plain text for Copy. ADR-0135 (was v1.1.0, ADR-0043): an answer line
  *          longer than 12 words shows its first sentence and the rest becomes the first bullet; a sentence
  *          is never split, and a line that only goes on with the sentence above is joined to it.
+ *          ADR-0181: the answer line is always the opening sentence to say: a "Note:" line the model put first
+ *          becomes the note (shown last), and in the "Read it out" format the first sentence is the answer line.
  * Used by: src/features/answers/AnswerBody.tsx, src/features/live/AnswerPanel.tsx,
  *          src/features/live/LiveAnswers.tsx (the overlay), src/core/review/conversation.ts
  * Depends on: src/core/transcript/display.ts (sentenceCase, chipWords: for the card's question)
@@ -45,7 +47,8 @@ export interface AnswerParts {
   bullets: string[];
   /**
    * ADR-0156: how the card lays the answer out. 'paragraphs' for the "Read it out" format (paragraph): the
-   * first line and the lines after it are spoken paragraphs, with no bullets and no cut answer line.
+   * first line and the lines after it are spoken paragraphs, with no bullets (ADR-0181: the answer line is
+   * the opening sentence).
    * 'bullets' otherwise (and always for a coding answer or code).
    */
   layout: AnswerLayout;
@@ -258,8 +261,9 @@ export function splitLongLine(line: string): { line: string; rest: string } {
  * @param finished True when no more text will come: a short one-line answer can then be cut too. While
  *                 it streams it could still become a paragraph, and would jump back.
  * @param format   ADR-0156: the user's answer format, when known. 'paragraph' lays the answer out as spoken
- *                 paragraphs (no bullets, the first line never cut), unless it holds code. Absent or another
- *                 format: an answer line, then bullets, as before.
+ *                 paragraphs (no bullets; see ADR-0181 below), unless it holds code. Absent or another
+ *                 format: an answer line, then bullets, as before. ADR-0181: with 'paragraph' the answer line
+ *                 is the first paragraph's opening sentence; the rest of that paragraph comes after it.
  * @returns The answer line (first non-empty line), bullets or paragraphs, code, complexity, what to say and
  *          note.
  * Called from: AnswerBody.tsx; LiveAnswers.tsx; answerText(); conversation.ts; tests
@@ -302,6 +306,12 @@ export function splitAnswer(text: string, finished = false, format?: AnswerForma
     if (headline === '' && bullets.length === 0 && code.length === 0) {
       // ADR-0156: a Tip as the very first line is dropped too (never the answer line).
       if (TIP_LABEL.test(plain(line.replace(BULLET_MARK, '')))) continue;
+      // ADR-0181: a Note is never the answer line: one the model wrote first is the note, shown last.
+      const first = plain(line.replace(BULLET_MARK, ''));
+      if (NOTE_LABEL.test(first)) {
+        note = first.replace(NOTE_LABEL, '');
+        continue;
+      }
       // A model sometimes labels the first line "Headline:"; the panel shows the headline itself.
       headline = plain(line.replace(BULLET_MARK, '')).replace(HEADLINE_LABEL, '');
       continue;
@@ -325,14 +335,25 @@ export function splitAnswer(text: string, finished = false, format?: AnswerForma
     finished && bullets.length === 0 && answerLineWords(headline) <= ONE_LINE_MAX_WORDS;
   // ADR-0133: several questions answered one labelled line each: shown as written, never cut.
   const labelled = labelOf(headline) !== null && bullets.some((bullet) => labelOf(bullet) !== null);
-  // ADR-0156: the "Read it out" format is spoken paragraphs: never bullets and never a cut answer line. A
-  // coding answer keeps its own shape (steps, code, complexity) in every format.
+  // ADR-0156: the "Read it out" format is spoken paragraphs: never bullets (ADR-0181: its opening sentence is
+  // cut off as the answer line, below). A coding answer keeps its own shape (steps, code, complexity) in every
+  // format.
   const layout: AnswerLayout =
     format === 'paragraph' && code.length === 0 && !keySteps ? 'paragraphs' : 'bullets';
   if (layout === 'bullets' && !labelled && (bullets.length > 0 || code.length > 0 || oneLine)) {
     const { line, rest } = splitLongLine(headline);
     headline = line;
     if (rest) bullets.unshift(rest);
+  }
+  // ADR-0181: in the "Read it out" format the answer line is the opening sentence alone (shown in bold); the rest of
+  // the first paragraph follows as a paragraph. Cut only between whole sentences, so it never jumps back while it
+  // streams: the cut appears once the second sentence has started.
+  if (layout === 'paragraphs' && !labelled) {
+    const cut = firstSentenceBreak(headline);
+    if (cut) {
+      bullets.unshift(headline.slice(cut.next).trim());
+      headline = headline.slice(0, cut.end).trim();
+    }
   }
   return {
     headline,

@@ -8,7 +8,8 @@
  * Used by: src/features/live/AnswerPanel.tsx, src/features/live/CompactView.tsx,
  *          src/features/review/ConversationSection.tsx, src/features/ask-kite/AskKitePage.tsx
  * Depends on: src/core/answer (format.ts, markdown.ts, claimCheck.ts), @kite/shared (AnswerTarget)
- * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md
+ * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md; ADR-0181 (the answer line is a bold
+ *               opening sentence at body size, never a title; the private note is labelled "Note:" and comes last)
  *
  * Answer text is rendered as text, never as HTML, so nothing in an answer can become markup. It is
  * only rendered (and copied when the user asks); never logged.
@@ -22,8 +23,8 @@ import { labelOf, splitAnswer, type AnswerFormat } from '@/core/answer/format';
 import { inlinePieces, markdownBlocks } from '@/core/answer/markdown';
 
 /**
- * Text sizes for each place an answer is shown. v1.0.2: during a call the answer line is 19 px bold
- * and the bullets 15–16 px, so the words to say stand out from everything around them.
+ * Text sizes for each place an answer is shown. ADR-0181: the answer line uses the body size in bold (it is the
+ * opening sentence to say, not a title); headline is the size of a private answer's Markdown headings.
  */
 const SIZES = {
   panel: { headline: 'text-[19px] font-bold', body: 'text-[15px]', small: 'text-[13px]' },
@@ -333,9 +334,10 @@ export function AnswerBody(props: AnswerBodyProps) {
       {!(props.hideEmptyHeadline && !headline) && (
         <h2
           aria-label={props.headlineLabel ?? 'Answer headline'}
-          // ADR-0156: in the "Read it out" layout the first line is a spoken paragraph, not a short headline,
-          // so it reads at body size (still in the heading colour, so the start of the answer stands out).
-          className={`leading-snug text-ui-heading [text-wrap:pretty] ${layout === 'paragraphs' ? `font-medium ${sizes.body}` : sizes.headline}`}
+          // ADR-0181: the first line is the opening sentence to say aloud, never a title: it reads as a bold
+          // sentence at the body's size in every layout, with no heading size of its own. It stays an h2 so
+          // screen readers can jump to the start of the answer.
+          className={`leading-snug font-bold text-ui-heading [text-wrap:pretty] ${sizes.body}`}
         >
           {props.answerLabel && <span className="mr-1.5 font-extrabold">Answer:</span>}
           {headline ? <Line text={headline} claims={claims} /> : '…'}
@@ -391,12 +393,13 @@ export function AnswerBody(props: AnswerBodyProps) {
         </p>
       )}
       {note && (
-        // For the user only, not to be said: set apart and muted.
+        // For the user only, not to be said: set apart, smaller and muted, after the words to say (ADR-0181:
+        // labelled "Note:", and never the first line).
         <p
           aria-label="Private note"
           className={`mt-2 border-t border-ui-border pt-1.5 italic text-ui-muted ${sizes.small}`}
         >
-          <span className="mr-1 text-[13px] font-medium not-italic">Just for you</span>
+          <span className="mr-1 text-[13px] font-medium not-italic">Note:</span>
           {note}
         </p>
       )}

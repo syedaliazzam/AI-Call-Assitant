@@ -202,10 +202,11 @@ function AnswerCard(props: AnswerCardProps) {
       aria-current="true"
       className="shrink-0 rounded-card border border-ui-accent bg-ui-surface p-4 shadow-card"
     >
+      {/* ADR-0181: a long question wraps inside the card (a long word or link breaks), never scrolled sideways. */}
       <p
         aria-label="Question"
         title={rawQuestion || undefined}
-        className="text-[15px] font-semibold leading-snug text-ui-text"
+        className="min-w-0 max-w-full whitespace-normal text-[15px] font-semibold leading-snug text-ui-text [overflow-wrap:anywhere]"
       >
         {question}
       </p>
