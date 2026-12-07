@@ -842,7 +842,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns 'ÃƒÂ¢Ã…â€™Ã‹Å“' on macOS, 'Ctrl+' on Windows and Linux.
      */
     hotkeyModifier() {
-      return bridge.os === 'mac' ? 'âŒ˜' : 'Ctrl+';
+      return bridge.os === 'mac' ? '\\u2318' : 'Ctrl+';
     },
 
     /**
