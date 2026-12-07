@@ -36,6 +36,8 @@ export interface CompassReply {
 export interface CompassProvider {
   /** The live model's id (for the usage record). */
   liveModel: string;
+  /** The model used by the manual private side chat. */
+  chatModel: string;
   /** The results model's id. */
   resultsModel: string;
   /**
@@ -48,6 +50,12 @@ export interface CompassProvider {
   liveTurn(
     prompt: CompassPrompt,
     schema: Readonly<Record<string, unknown>>,
+    cacheKey: string,
+    signal: AbortSignal,
+  ): AsyncGenerator<string, AnswerUsage, undefined>;
+  /** One plain-text manual Compass reply, streamed as soon as words arrive. */
+  chatTurn(
+    prompt: CompassPrompt,
     cacheKey: string,
     signal: AbortSignal,
   ): AsyncGenerator<string, AnswerUsage, undefined>;
@@ -128,6 +136,7 @@ function openaiProvider(
   });
   return {
     liveModel: env.modelLive,
+    chatModel: env.modelLive,
     resultsModel: env.modelResults,
     liveTurn: (prompt, schema, cacheKey, signal) =>
       openaiStream({
@@ -138,6 +147,16 @@ function openaiProvider(
         schemaName: 'compass_live',
         reasoning: 'none',
         maxTokens: COMPASS_MAX_TOKENS.live,
+        cacheKey,
+        signal,
+      }),
+    chatTurn: (prompt, cacheKey, signal) =>
+      openaiStream({
+        ...base,
+        model: env.modelLive,
+        prompt,
+        reasoning: 'none',
+        maxTokens: 300,
         cacheKey,
         signal,
       }),

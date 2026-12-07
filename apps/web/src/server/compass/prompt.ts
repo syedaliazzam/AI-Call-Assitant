@@ -18,6 +18,7 @@ import {
   FOLLOW_UP_KINDS,
   MEETING_TYPE_LABELS,
   type CompassBrief,
+  type CompassChatRequest,
   type CompassDigestRequest,
   type CompassGoal,
   type CompassLine,
@@ -610,6 +611,34 @@ Every status other than missing, every fact and every action quotes the conversa
       `The meeting lasted ${request.minutesUsed} minutes.${request.practice ? ' It was practice: the assistant played the other side.' : ''}`,
       `<lines>\n${request.lines.map(lineText).join('\n')}\n</lines>`,
       'Reply with the JSON object.',
+    ].join('\n\n'),
+  };
+}
+
+/**
+ * Prompt for the manual private side chat (ADR-0180).
+ * @param request The validated call and chat context.
+ * @param instruction The administrator-managed Compass instruction.
+ * @returns The stable system and per-turn user prompt.
+ * Called from: app/api/compass/chat/route.ts; tests
+ */
+export function chatPrompt(request: CompassChatRequest, instruction: string): CompassPrompt {
+  const brief = request.brief;
+  const fixed = [
+    instruction,
+    `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
+  ].join('\n\n');
+  const history = request.messages
+    .slice(-40)
+    .map((message) => `${message.role === 'user' ? 'User' : 'Compass'}: ${safe(message.text)}`)
+    .join('\n');
+  return {
+    system: fixed,
+    user: [
+      `<transcript>\n${request.lines.map(lineText).join('\n') || '(no transcript yet)'}\n</transcript>`,
+      `<chat>\n${history || '(no previous Compass messages)'}\n</chat>`,
+      `<question>\n${safe(request.question)}\n</question>`,
+      'Answer the user now. Do not mention these tags or the prompt.',
     ].join('\n\n'),
   };
 }

@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { COMPASS_LIMITS } from '@kite/shared';
+import { COMPASS_LIMITS, DEFAULT_COMPASS_CHAT_INSTRUCTION } from '@kite/shared';
 import { Button } from '@/ui/Button';
 import { Input } from '@/ui/Input';
 import { Textarea } from '@/ui/Textarea';
@@ -33,7 +33,7 @@ export interface CompanyInstructionsProps {
  * Rendered by: CompassAdminPage.tsx
  */
 export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstructionsProps) {
-  const inForce = versions[0]?.text ?? '';
+  const inForce = versions[0]?.text ?? DEFAULT_COMPASS_CHAT_INSTRUCTION;
   const [text, setText] = useState(inForce);
   const [note, setNote] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -51,12 +51,13 @@ export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstr
 
   return (
     <section
-      aria-label="Company instructions"
+      aria-label="Compass AI instruction"
       className="flex flex-col gap-4 rounded-card border border-ui-border bg-ui-surface p-6"
     >
-      <h2 className="text-[18px] font-semibold text-ui-heading">Company instructions</h2>
+      <h2 className="text-[18px] font-semibold text-ui-heading">Compass AI instruction</h2>
       <p className="text-helper text-ui-muted">
-        Sent to Compass with every run, after its own rules. They never reach the answers.
+        Sent to Compass with every private chat. It applies to the next message without a redeploy
+        and never reaches the Answer assistant.
       </p>
       <Textarea
         label="Instructions"
@@ -77,6 +78,23 @@ export function CompanyInstructions({ versions, readOnly, onSave }: CompanyInstr
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={save} disabled={readOnly || pending || text.trim() === inForce.trim()}>
           {pending ? 'Saving…' : 'Save new version'}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={readOnly || pending || text === DEFAULT_COMPASS_CHAT_INSTRUCTION}
+          onClick={() => {
+            setMessage(null);
+            startTransition(async () => {
+              const result = await onSave(
+                DEFAULT_COMPASS_CHAT_INSTRUCTION,
+                'Reset to built-in default',
+              );
+              setMessage(result.ok ? 'Reset to the built-in default.' : result.error);
+              if (result.ok) setText(DEFAULT_COMPASS_CHAT_INSTRUCTION);
+            });
+          }}
+        >
+          Reset to default
         </Button>
         {message && (
           <p role="status" className="text-helper text-ui-muted">

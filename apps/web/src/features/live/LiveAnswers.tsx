@@ -73,6 +73,7 @@ import { beforeVoiceQuestion, type HygieneState } from '@/core/live/hygiene';
 import type { AnswerModel, Session, StoredDocument } from '@/core/storage/types';
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform } from '@/platform';
+import { useCompassChat } from './useCompassChat';
 import { AnswerPanel } from './AnswerPanel';
 import { openOverlay, startsCallsInOverlay, type OverlayAtStart } from './openOverlay';
 import { ChatBox, type ChatBoxHandle } from './ChatBox';
@@ -418,13 +419,21 @@ export function LiveAnswers(props: LiveAnswersProps) {
     session: props.session,
     transcript: props.transcript,
     callStartedAt: props.callStartedAt,
-    callId: props.callId,
+    callId: props.callId ?? props.session.id,
     onDevice: props.onDevice ?? (props.rules ?? 'legacy') !== 'newest',
     voiceNames: props.voiceNames,
     themName: props.session.contactName ?? '',
     answers: finishedAnswers,
     answerWaiting: answers.waitingFirstWord,
+    manualOnly: true,
   });
+  const compassChat = useCompassChat({
+    session: props.session,
+    transcript: props.transcript,
+    callStartedAt: props.callStartedAt,
+    callId: props.callId ?? props.session.id,
+  });
+  const compassChatRef = useRef(compassChat);
   const compassRef = useRef(compass);
   useEffect(() => {
     compassRef.current = compass;
@@ -900,6 +909,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
       if (command.type === 'hello') {
         link.publish(compactStateRef.current);
         if (compassPanelRef.current) link.publishCompass(compassPanelRef.current);
+        link.publishCompassChat(compassChatRef.current.state);
+      } else if (command.type === 'compass-chat') {
+        if (command.action === 'message' && command.question)
+          compassChatRef.current.send(command.question);
+        else if (command.action === 'close') compassChatRef.current.close();
       } else if (command.type === 'compass') {
         compassRef.current.command(command);
         // ADR-0170: the overlay has no box to type in, so the plan is edited in the call window.
@@ -1017,6 +1031,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
     compassPanelRef.current = compassPanel;
     channel.current?.publishCompass(compassPanel);
   }, [compassPanel]);
+  useEffect(() => {
+    compassChatRef.current = compassChat;
+    channel.current?.publishCompassChat(compassChat.state);
+  }, [compassChat]);
   // The level bars get their own small message, a few times a second.
   const levelsSentAt = useRef(0);
   const levels = props.levels;

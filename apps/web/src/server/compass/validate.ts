@@ -15,6 +15,7 @@ import {
   COMPASS_TRIGGERS,
   FOLLOW_UP_KINDS,
   MEETING_TYPES,
+  type CompassChatRequest,
   type CompassDigestRequest,
   type CompassLiveRequest,
   type CompassPlanReply,
@@ -218,6 +219,36 @@ const liveSchema = z
   })
   .strict() satisfies z.ZodType<CompassLiveRequest>;
 
+/** POST /api/compass/chat (ADR-0180). */
+const chatSchema = z
+  .object({
+    callId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    brief: z
+      .object({
+        meetingType: meetingTypeSchema,
+        company: z.string().max(300),
+        role: z.string().max(300),
+        description: z.string().max(6_000),
+        instructions: z.string().max(2_000),
+        contactName: z.string().max(200).optional(),
+        documentsSummary: z.string().max(COMPASS_LIMITS.sessionSummary).optional(),
+      })
+      .strict(),
+    lines: z.array(lineSchema).max(COMPASS_LIMITS.chatLines),
+    messages: z
+      .array(
+        z
+          .object({
+            role: z.enum(['user', 'assistant']),
+            text: z.string().max(COMPASS_LIMITS.chatMessage),
+          })
+          .strict(),
+      )
+      .max(COMPASS_LIMITS.chatMessages),
+    question: z.string().trim().min(1).max(COMPASS_LIMITS.chatQuestion),
+  })
+  .strict() satisfies z.ZodType<CompassChatRequest>;
+
 /** POST /api/compass/plan. */
 const planSchema = z
   .object({
@@ -398,6 +429,15 @@ function check<T>(schema: z.ZodType<T>, body: unknown): CompassParsed<T> {
  */
 export const parseCompassLive = (body: unknown): CompassParsed<CompassLiveRequest> =>
   check(liveSchema, body);
+
+/**
+ * Checks a manual Compass chat request.
+ * @param body The JSON value.
+ * @returns The request, or the wrong fields.
+ * Called from: app/api/compass/chat/route.ts; tests
+ */
+export const parseCompassChat = (body: unknown): CompassParsed<CompassChatRequest> =>
+  check(chatSchema, body);
 
 /**
  * Checks a plan request.

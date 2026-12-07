@@ -57,6 +57,7 @@ export type HotkeyAction =
   | 'next'
   | 'ask-kite'
   | 'script-bar'
+  | 'compass'
   | 'screenshot-send'
   | 'click-through'
   | 'click-through-off'
@@ -78,6 +79,7 @@ export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
   'next',
   'ask-kite',
   'script-bar',
+  'compass',
   'screenshot-send',
   'click-through',
   'click-through-off',
@@ -128,6 +130,7 @@ export type CallHotkey =
   | 'zoom-out'
   | 'zoom-reset'
   | 'script-bar'
+  | 'compass'
   | 'click-through'
   | 'record'
   | OverlayAction;
@@ -201,6 +204,7 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   'overlay-toggle': 'CommandOrControl+Alt+Y',
   // v1.0.2 (ADR-0035).
   'script-bar': 'CommandOrControl+Alt+S',
+  compass: 'CommandOrControl+Alt+C',
   // v1.3.2: goes to the live page like the script bar.
   'click-through': 'CommandOrControl+Alt+X',
   // Desktop 1.5.0 (ADR-0068): the live page asks for consent first.
@@ -248,6 +252,7 @@ export const HOTKEYS_BEFORE_0161: Readonly<Record<CallHotkey | 'ask-kite', strin
   'zoom-reset': 'CommandOrControl+0',
   'overlay-toggle': 'CommandOrControl+Alt+Y',
   'script-bar': 'CommandOrControl+Alt+S',
+  compass: 'CommandOrControl+Alt+C',
   'click-through': 'CommandOrControl+Alt+X',
   record: 'CommandOrControl+Alt+R',
   'overlay-spot-left': 'CommandOrControl+Shift+Left',
@@ -279,6 +284,7 @@ export const HOTKEYS_0161: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
   'zoom-reset': 'CommandOrControl+Alt+;',
   'overlay-toggle': 'CommandOrControl+Alt+/',
   'script-bar': 'CommandOrControl+Alt+Shift+S',
+  compass: 'CommandOrControl+Alt+C',
   'click-through': 'CommandOrControl+Alt+Shift+X',
   record: 'CommandOrControl+Alt+Shift+E',
   'overlay-spot-left': 'CommandOrControl+Alt+Home',
@@ -651,6 +657,16 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       actions: ['script-bar'],
     },
     {
+      id: 'compass',
+      group: 'overlay',
+      icon: 'chat',
+      label: 'Open Compass',
+      description: 'Opens the private Compass side chat during a call.',
+      accelerator: keys.compass,
+      scope: 'global',
+      actions: ['compass'],
+    },
+    {
       // ADR-0174: Ctrl+Shift+arrows; Settings shows an older app's own keys.
       id: 'move',
       group: 'overlay',
@@ -821,6 +837,7 @@ export const PAGE_HANDLED_HOTKEYS: ReadonlySet<GlobalHotkey | 'transcript'> = ne
   'zoom-out',
   'zoom-reset',
   'script-bar',
+  'compass',
   'ask-kite',
   'voice-cancel',
   'transcript',

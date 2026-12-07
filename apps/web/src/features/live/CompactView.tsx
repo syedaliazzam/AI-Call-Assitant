@@ -108,6 +108,7 @@ import {
   type OverlayResizeStep,
   type ShareProtectionState,
 } from '@kite/shared';
+import type { CompassChatState } from '@kite/shared';
 import {
   useEffect,
   useLayoutEffect,
@@ -116,7 +117,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
+import type { CompactCommand, CompactState, CompassChatCommand } from '@/core/live/liveChannel';
 import {
   THEME_DEFAULTS,
   type ResolvedTheme,
@@ -199,6 +200,14 @@ import { BARS_ATTRIBUTE, GAP_ATTRIBUTE, useClickThrough } from './overlay/useCli
 import { usePairWindow } from './overlay/usePairWindow';
 import { usePopupDismiss } from './overlay/usePopupDismiss';
 import { WarningLine } from './overlay/WarningLine';
+import { CompassChatPanel } from './overlay/CompassChatPanel';
+
+type CompassChatStore = {
+  /** Returns current state. */
+  get: () => CompassChatState;
+  /** Subscribes to state changes. */
+  subscribe: (listener: () => void) => () => void;
+};
 
 /** The overlay's window-level settings (desktop app; a browser window cannot do these). */
 export interface OverlayWindowSettings {
@@ -274,6 +283,12 @@ export interface CompactViewProps {
   levels?: LevelStore;
   /** ADR-0166: where the Compass pieces read what to show (absent: no Compass). */
   compass?: CompassStore;
+  /** Manual private Compass chat state. */
+  compassChat?: CompassChatStore;
+  /** Sends a manual Compass chat command to the live page. */
+  onCompassChat?: (command: CompassChatCommand) => void;
+  /** Incremented by the desktop's Ctrl+Alt+C / Cmd+Opt+C focused shortcut. */
+  compassHotkey?: number;
   /** Puts text on the clipboard (tests pass a fake). */
   copy?: (text: string) => Promise<void>;
   /**
@@ -533,6 +548,9 @@ const CONTENT_STEP = 8;
 
 /** v1.3.2: what a click lands on to give the keyboard back afterwards (buttons, switches, links). */
 const RELEASING = 'button, a, [role="switch"], [role="menuitem"]';
+const subscribeNever = () => () => {};
+const EMPTY_COMPASS_CHAT: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+const emptyCompassChat = () => EMPTY_COMPASS_CHAT;
 
 /**
  * The overlay.
@@ -543,6 +561,26 @@ const RELEASING = 'button, a, [role="switch"], [role="menuitem"]';
  */
 export function CompactView(props: CompactViewProps) {
   const { state, onCommand, mac = false, panels, onPanels, onMove } = props;
+  const compassChatState = useSyncExternalStore(
+    props.compassChat?.subscribe ?? subscribeNever,
+    props.compassChat?.get ?? emptyCompassChat,
+    emptyCompassChat,
+  );
+  const [compassChatOpen, setCompassChatOpen] = useState(false);
+  const manualCompass = compassChatState.enabled;
+  const previousCompassHotkey = useRef(props.compassHotkey ?? 0);
+  useEffect(() => {
+    const next = props.compassHotkey ?? 0;
+    if (next !== previousCompassHotkey.current) {
+      previousCompassHotkey.current = next;
+      if (manualCompass) {
+        onPanels({ ...panels, transcript: false });
+        // The native shortcut arrives as an external event; synchronise the shared slot after that event.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setCompassChatOpen((open) => !open);
+      }
+    }
+  }, [props.compassHotkey, manualCompass, onPanels, panels]);
   // 1.5.2 (ADR-0070): a screen recording with Private off: a warning bar, and a hint on the Rec pill.
   const privateOff = usePrivateOffWhileRecording(state?.recording);
   // ADR-0085: Private off during the call (where it can be on), recording or not: an amber line.
@@ -683,7 +721,8 @@ export function CompactView(props: CompactViewProps) {
   const compass = props.compass ?? NO_COMPASS;
   const compassPresent = useCompassPresent(compass) && !state?.ended;
   // Turned off for this call (⋮): the overlay is exactly as without it, but for the ⋮ switch.
-  const compassIn = useCompassShown(compass) && compassPresent;
+  const compassShown = useCompassShown(compass);
+  const compassIn = !manualCompass && compassShown && compassPresent;
   const [compassWidth, setWidth] = useState(getCompassWidth);
   const [compassCollapsed, setCollapsedCompass] = useState(() => getCompassCollapsed(mac));
   // ADR-0173: the whole left side hidden (the green transcript button, Ctrl+Alt+T), and whether the transcript was
@@ -704,7 +743,7 @@ export function CompactView(props: CompactViewProps) {
   const compassOpen =
     compassIn && !compassCollapsed && !leftHidden && (wideScreen || !panels.transcript);
   const tabsOnTranscript = compassIn && !compassCollapsed && panels.transcript && !wideScreen;
-  const sideOpen = panels.transcript || compassOpen;
+  const sideOpen = panels.transcript || compassOpen || compassChatOpen;
   const rowMin = compassOpen
     ? compassWidth +
       ANSWER_BESIDE_COMPASS +
@@ -740,6 +779,14 @@ export function CompactView(props: CompactViewProps) {
    * the tab that was open, or Compass beside the transcript on a wide screen. Without Compass: the transcript as ever.
    */
   const toggleLeft = () => {
+    if (manualCompass) {
+      if (compassChatOpen) setCompassChatOpen(false);
+      else {
+        onPanels({ ...panels, transcript: false });
+        setCompassChatOpen(true);
+      }
+      return;
+    }
     if (!compassIn) {
       openTranscript(!panels.transcript);
       return;
@@ -1266,13 +1313,19 @@ export function CompactView(props: CompactViewProps) {
       state={state}
       chips={chips}
       // ADR-0173: with Compass in the call the button is the whole left side's.
-      transcriptOpen={panels.transcript || compassOpen}
+      transcriptOpen={panels.transcript || compassChatOpen || compassOpen}
       onTranscript={toggleLeft}
       answerOpen={panels.answer}
       onAnswer={(open) => onPanels({ ...panels, answer: open })}
       leftSide={compassIn}
       mac={mac}
       levels={levels}
+      compassChat={manualCompass}
+      compassChatOpen={compassChatOpen}
+      onCompassChat={() => {
+        onPanels({ ...panels, transcript: false });
+        setCompassChatOpen((open) => !open);
+      }}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it
@@ -1642,7 +1695,40 @@ export function CompactView(props: CompactViewProps) {
                         onCommit={setCompassWidth}
                       />
                     )}
-                    {panels.transcript && (
+                    {compassChatOpen && (
+                      <div
+                        ref={transcriptPanel}
+                        data-panel=""
+                        data-transcript-panel=""
+                        data-fixed-panel=""
+                        className={`${piece} @container relative flex min-h-0 max-h-full shrink-0 flex-col overflow-hidden`}
+                        style={{
+                          width: both
+                            ? `calc(${dockedSplit * 100}% - ${dockedSplit * 2}px)`
+                            : '100%',
+                          height: both
+                            ? (pairWindowSize?.height ?? PANEL_HEIGHT.default)
+                            : (transcriptWindowSize?.height ?? PANEL_HEIGHT.default),
+                        }}
+                      >
+                        <CompassChatPanel
+                          state={compassChatState}
+                          onMessage={(question) =>
+                            props.onCompassChat?.({
+                              type: 'compass-chat',
+                              action: 'message',
+                              question,
+                            })
+                          }
+                          onClose={() => {
+                            setCompassChatOpen(false);
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'close' });
+                          }}
+                        />
+                        <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
+                      </div>
+                    )}
+                    {panels.transcript && !compassChatOpen && (
                       <div
                         ref={transcriptPanel}
                         data-panel=""
@@ -1683,7 +1769,7 @@ export function CompactView(props: CompactViewProps) {
                         <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
                       </div>
                     )}
-                    {panels.transcript && panels.answer && (
+                    {(panels.transcript || compassChatOpen) && panels.answer && (
                       <PanelSplit
                         ratio={dockedSplit}
                         area={panelsArea}

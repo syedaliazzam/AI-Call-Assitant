@@ -10,7 +10,7 @@
 import { hotkeyLabel } from '@kite/shared';
 import { useLayoutEffect, useRef } from 'react';
 import type { CompactChip, CompactState } from '@/core/live/liveChannel';
-import { ExpandIcon } from '@/ui/icons';
+import { ExpandIcon, SparkIcon } from '@/ui/icons';
 import { shownAccelerator, useHeldHotkeys } from '@/ui/shownKeys';
 import { ICON_BUTTON, LevelBars, tipShortcut, type LevelStore } from './parts';
 
@@ -34,6 +34,12 @@ export interface StatusBarProps {
   mac: boolean;
   /** Live audio levels for the waveform. */
   levels?: LevelStore;
+  /** Manual Compass is available for this session. */
+  compassChat?: boolean;
+  /** Whether the manual Compass side chat is open. */
+  compassChatOpen?: boolean;
+  /** Opens or closes manual Compass. */
+  onCompassChat?: () => void;
 }
 
 /** Maximum live phrases kept in the row. */
@@ -137,6 +143,18 @@ export function StatusBar(props: StatusBarProps) {
         </span>
         <WordsLine state={state} chips={props.chips} />
       </span>
+      {props.compassChat && (
+        <button
+          type="button"
+          className={`${ICON_BUTTON} ${props.compassChatOpen ? 'ring-2 ring-ui-indicator' : ''}`}
+          aria-label={`${props.compassChatOpen ? 'Close' : 'Open'} Compass`}
+          aria-pressed={props.compassChatOpen}
+          data-tip="Private Compass"
+          onClick={props.onCompassChat}
+        >
+          <SparkIcon />
+        </button>
+      )}
       <button
         type="button"
         className={`${ICON_BUTTON} ${props.answerOpen ? 'ring-2 ring-ui-indicator' : ''}`}

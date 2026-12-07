@@ -113,6 +113,7 @@ const PAGE_KEYS = [
   'zoom-out',
   'zoom-reset',
   'script-bar',
+  'compass',
   'ask-kite',
 ] as const satisfies readonly (HotkeyAction & KeycapHotkey)[];
 

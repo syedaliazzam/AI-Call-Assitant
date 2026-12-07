@@ -13,6 +13,7 @@ import {
   normaliseTemplate,
   type AnswerUsage,
   type CompassAccessResponse,
+  type CompassChatRequest,
   type CompassDigestRequest,
   type CompassDigestResponse,
   type CompassErrorBody,
@@ -221,6 +222,88 @@ export type CompassRunEnd =
       /** Why. */
       code: CompassErrorCode;
     };
+
+/**
+ * Streams one manual Compass chat reply.
+ * @param body The chat request.
+ * @param onText Receives the accumulated reply.
+ * @param signal Cancels the stream.
+ * @param fetchImpl Fetch implementation.
+ * @returns How the stream ended.
+ * Called from: features/live/useCompassChat.ts; tests
+ */
+export async function streamCompassChat(
+  body: CompassChatRequest,
+  onText: (text: string) => void,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<CompassRunEnd> {
+  return streamText('/api/compass/chat', body, onText, signal, fetchImpl);
+}
+
+/**
+ * Reads a text SSE stream shared by the manual Compass chat and its tests.
+ * @param path API path.
+ * @param body Request body.
+ * @param onText Receives the accumulated reply.
+ * @param signal Cancels the stream.
+ * @param fetchImpl Fetch implementation.
+ * @returns How the stream ended.
+ */
+async function streamText(
+  path: string,
+  body: unknown,
+  onText: (text: string) => void,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+): Promise<CompassRunEnd> {
+  try {
+    const response = await fetchImpl(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok || !response.body) return { ok: false, code: await codeOf(response) };
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let end = buffer.indexOf('\n\n');
+      while (end >= 0) {
+        const event = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        end = buffer.indexOf('\n\n');
+        const name = /^event: (.*)$/m.exec(event)?.[1];
+        const data = /^data: (.*)$/m.exec(event)?.[1];
+        if (!name || !data) continue;
+        const payload = JSON.parse(data) as {
+          text?: string;
+          usage?: AnswerUsage;
+          ms?: number;
+          code?: CompassErrorCode;
+        };
+        if (name === 'delta' && payload.text) {
+          text += payload.text;
+          onText(text);
+        } else if (name === 'done' && payload.usage) {
+          return { ok: true, usage: payload.usage, ms: payload.ms ?? 0 };
+        } else if (name === 'error') {
+          return {
+            ok: false,
+            code: payload.code && CODES.includes(payload.code) ? payload.code : 'retry_later',
+          };
+        }
+      }
+    }
+    return { ok: false, code: 'retry_later' };
+  } catch {
+    return { ok: false, code: 'retry_later' };
+  }
+}
 
 /**
  * Streams one live run. The text so far is handed over each time some arrives.

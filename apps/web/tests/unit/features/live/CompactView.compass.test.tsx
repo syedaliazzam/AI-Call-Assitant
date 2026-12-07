@@ -19,6 +19,7 @@ import {
   type CompactState,
 } from '@/core/live/liveChannel';
 import type { OverlayPanels } from '@/core/storage/overlayPrefs';
+import type { CompassChatState } from '@kite/shared';
 
 vi.mock('@/platform', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -120,6 +121,11 @@ const store = {
     return () => listeners.delete(listener);
   },
 };
+const MANUAL_CHAT_DISABLED: CompassChatState = { enabled: false, status: 'idle', messages: [] };
+const manualChatStore = {
+  get: (): CompassChatState => MANUAL_CHAT_DISABLED,
+  subscribe: () => () => {},
+};
 
 let host: HTMLDivElement;
 let root: Root;
@@ -146,6 +152,7 @@ function draw(withCompass = true) {
         }}
         onLayout={(layout) => layouts.push(layout)}
         {...(withCompass ? { compass: store } : {})}
+        compassChat={manualChatStore}
       />,
     );
   });
@@ -202,6 +209,7 @@ describe('without Compass', () => {
     draw();
     expect(host.innerHTML).toBe(before);
     expect(host.querySelector('[data-compass-panel], [data-compass-strip]')).toBeNull();
+    expect(host.querySelector('[aria-label*="Compass"]')).toBeNull();
     expect(layouts.at(-1)).toMatchObject({ transcript: false, answer: false });
   });
 

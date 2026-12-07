@@ -55,6 +55,8 @@ export interface CompassInput {
   answers: readonly AssistantAnswer[];
   /** True while an answer request waits for its first word. */
   answerWaiting: boolean;
+  /** ADR-0180: manual side chat mode does not start the legacy live loop. */
+  manualOnly?: boolean;
 }
 
 /** What useCompass() returns. */
@@ -158,7 +160,7 @@ export function useCompass(input: CompassInput): CompassControl {
   const sessionId = session.id;
 
   useEffect(() => {
-    if (!wanted || !desktop || !callId) return;
+    if (input.manualOnly || !wanted || !desktop || !callId) return;
     let active = true;
     let loop: CompassLoop | null = null;
     // The edits of the plan the session's last call used: not counted again (ADR-0173).
@@ -253,7 +255,7 @@ export function useCompass(input: CompassInput): CompassControl {
       setPanel(null);
       setEditing(null);
     };
-  }, [wanted, desktop, callId, sessionId, callStartedAt, transcript]);
+  }, [wanted, desktop, callId, sessionId, callStartedAt, transcript, input.manualOnly]);
 
   const command = useCallback(
     (next: CompassCommand) => {

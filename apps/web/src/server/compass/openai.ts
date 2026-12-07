@@ -26,9 +26,9 @@ export interface OpenAICompassInput {
   /** The prompt. Never logged. */
   prompt: CompassPrompt;
   /** The strict JSON schema of the reply. */
-  schema: Readonly<Record<string, unknown>>;
+  schema?: Readonly<Record<string, unknown>>;
   /** The schema's name. */
-  schemaName: string;
+  schemaName?: string;
   /** The reasoning setting: 'none' for live runs. */
   reasoning: 'none' | 'low';
   /** Most output tokens. */
@@ -143,10 +143,14 @@ async function send(input: OpenAICompassInput, stream: boolean): Promise<Respons
       ],
       max_completion_tokens: input.maxTokens,
       reasoning_effort: input.reasoning,
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: input.schemaName, strict: true, schema: input.schema },
-      },
+      ...(input.schema && input.schemaName
+        ? {
+            response_format: {
+              type: 'json_schema',
+              json_schema: { name: input.schemaName, strict: true, schema: input.schema },
+            },
+          }
+        : {}),
       // Not kept in OpenAI's stored completions.
       store: false,
       ...(input.cacheKey ? { prompt_cache_key: input.cacheKey } : {}),
