@@ -15,7 +15,7 @@
  *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
  *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
  *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150)
- * Architecture: docs/architecture/kite-architecture-v3.1.md Ã‚Â§7.3 (main.ts), Ã‚Â§8.3
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
  * Settings and the call itself (it holds the audio and the speech engine, so it runs the call while
@@ -162,7 +162,7 @@ let hotkeys: HotkeyController | null = null;
 let shellLog: ShellLog | null = null;
 
 /**
- * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'Ã¢â‚¬Â¦), for the
+ * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'…), for the
  * log: never an id or a full address.
  *
  * @param url The window's address.
@@ -218,20 +218,14 @@ function electronShortcutDeps(): ShortcutRepairDeps {
     read: (file) => {
       try {
         const details = shell.readShortcutLink(file);
-        return {
-          target: details.target,
-          appUserModelId: details.appUserModelId,
-        };
+        return { target: details.target, appUserModelId: details.appUserModelId };
       } catch {
         return null;
       }
     },
     // 'update' changes only the properties given; the target is passed back unchanged.
     setId: (file, info, id) =>
-      shell.writeShortcutLink(file, 'update', {
-        target: info.target,
-        appUserModelId: id,
-      }),
+      shell.writeShortcutLink(file, 'update', { target: info.target, appUserModelId: id }),
   };
 }
 
@@ -288,14 +282,14 @@ let systemEnding = false;
 const PROTECTION_SETTLE_MS = 120;
 
 /**
- * Mac 1.8.1 / Windows 1.7.5: "Check for UpdatesÃ¢â‚¬Â¦" (the Mac app menu, the Windows tray). Checks now and shows
+ * Mac 1.8.1 / Windows 1.7.5: "Check for Updates…" (the Mac app menu, the Windows tray). Checks now and shows
  * what it found in a message box over the focused Paramount AI window; a downloaded update gets the usual Restart
  * now / Later question instead (never during a call or while Drive uploads are left). Logs the outcome only.
  *
- * Called from: the Mac menu's and the tray's "Check for UpdatesÃ¢â‚¬Â¦" (start())
+ * Called from: the Mac menu's and the tray's "Check for Updates…" (start())
  */
 async function checkForUpdatesNow(): Promise<void> {
-  // ADR-0131: this box opens only because the user chose "Check for UpdatesÃ¢â‚¬Â¦"; nothing else in the shell opens
+  // ADR-0131: this box opens only because the user chose "Check for Updates…"; nothing else in the shell opens
   // a message box or a system notification on its own.
   const outcome = updater ? await updater.checkNow() : 'unavailable';
   console.info(`[kite] manual update check: ${outcome}`);
@@ -304,12 +298,7 @@ async function checkForUpdatesNow(): Promise<void> {
     next: updater?.foundVersion() ?? null,
   });
   if (!reply) return;
-  const box = {
-    type: 'info' as const,
-    title: 'Paramount AI',
-    ...reply,
-    buttons: ['OK'],
-  };
+  const box = { type: 'info' as const, title: 'Paramount AI', ...reply, buttons: ['OK'] };
   const parent = BrowserWindow.getFocusedWindow();
   await (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box));
 }
@@ -520,10 +509,7 @@ function createPagesWindow(
   }
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
     // Log the code only; the URL is known from the configuration.
-    console.error('desktop: page failed to load', {
-      errorCode,
-      errorDescription,
-    });
+    console.error('desktop: page failed to load', { errorCode, errorDescription });
   });
   void window.loadURL(new URL(page, config.kiteUrl).toString());
   return window;
@@ -552,7 +538,7 @@ function createMainWindow(config: DesktopConfig, page = '/', minimized = false):
  */
 function adoptMainWindow(window: BrowserWindow): BrowserWindow {
   // v1.0.4 (ADR-0040): one call view at a time. Bringing this window back (the taskbar, the Dock, or
-  // the overlay's Ã¢â€¹Â®) hides the overlay, which would otherwise float over it; minimising it brings
+  // the overlay's ⋮) hides the overlay, which would otherwise float over it; minimising it brings
   // the overlay back, so the user is never left with neither during a call.
   window.on('restore', () => compact?.window()?.hide());
   window.on('minimize', () => compact?.window()?.showInactive());
@@ -587,7 +573,7 @@ function adoptMainWindow(window: BrowserWindow): BrowserWindow {
 }
 
 /**
- * 1.8.0 (ADR-0109 Ã‚Â§5): the text of the test-feed file in the app's data folder (the real-Mac update test),
+ * 1.8.0 (ADR-0109 §5): the text of the test-feed file in the app's data folder (the real-Mac update test),
  * or null when there is none. testUpdateFeed() then accepts it only for an address on this computer.
  *
  * @returns The file's text, or null.
@@ -704,7 +690,7 @@ function prepareCallWindow(config: DesktopConfig, sessionId: string): void {
  */
 function start(): void {
   // Before anything that uses the folder: the single-instance lock lives in it, and an upgrade from
-  // 1.1.0 must find its sessions, settings and sign-in where they are (spec Ã‚Â§2).
+  // 1.1.0 must find its sessions, settings and sign-in where they are (spec §2).
   const dataFolder = pinnedDataFolder({
     isPackaged: app.isPackaged,
     hasUserDataDirSwitch: app.commandLine.hasSwitch('user-data-dir'),
@@ -820,9 +806,7 @@ function start(): void {
         electronShortcutDeps(),
       );
       if (relabelled > 0)
-        shellLog.log('start-menu-dev-shortcuts-relabelled', {
-          count: relabelled,
-        });
+        shellLog.log('start-menu-dev-shortcuts-relabelled', { count: relabelled });
     }
     // ADR-0149: a window's page crashing or hanging, and the computer sleeping, waking, locking and unlocking.
     app.on('render-process-gone', (_event, contents, details) => {
@@ -840,7 +824,7 @@ function start(): void {
     // 1.8.0 (ADR-0111): on a Mac the app menu's shortcuts reach every window, the overlay too; this menu has
     // no reload, close, minimise or developer tools. Windows keeps Electron's default.
     if (process.platform === 'darwin') {
-      // Mac 1.8.1: with "Check for UpdatesÃ¢â‚¬Â¦" under About.
+      // Mac 1.8.1: with "Check for Updates…" under About.
       Menu.setApplicationMenu(
         Menu.buildFromTemplate(macMenuTemplate(APP_NAME, () => void checkForUpdatesNow())),
       );
@@ -897,7 +881,7 @@ function start(): void {
       // 1.6.4 (ADR-0082): Ctrl+Shift+Space is the voice question, so it no longer gives the overlay the
       // keyboard (v1.1.0 to 1.6.3 it did, for typing in the chat box): the meeting keeps it.
       allowedOrigin: config.allowedOrigin,
-      // Mac 1.8.3 (ADR-0139): a Mac holds the Windows keys with Command (Ã¢Å’Ëœ) for Ctrl (Ã¢Å’Æ’ in 1.8.1 and 1.8.2).
+      // Mac 1.8.3 (ADR-0139): a Mac holds the Windows keys with Command (⌘) for Ctrl (⌃ in 1.8.1 and 1.8.2).
       accelerators: globalHotkeys(process.platform === 'darwin'),
       ownKeys: {
         askKite: hotkeyAccelerator('ask-kite', process.platform === 'darwin'),
@@ -923,14 +907,10 @@ function start(): void {
       shield.attach(window);
       // ADR-0149: a page that stops answering (and comes back) is worth a line in the log.
       window.on('unresponsive', () =>
-        shellLog?.log('page-unresponsive', {
-          page: pageKind(window.webContents.getURL()),
-        }),
+        shellLog?.log('page-unresponsive', { page: pageKind(window.webContents.getURL()) }),
       );
       window.on('responsive', () =>
-        shellLog?.log('page-responsive', {
-          page: pageKind(window.webContents.getURL()),
-        }),
+        shellLog?.log('page-responsive', { page: pageKind(window.webContents.getURL()) }),
       );
       // 1.7.2 (ADR-0106): Windows is shutting down or signing out: nothing holds the app open. (Not
       // query-session-end: another app may still cancel the shutdown after it.)
@@ -945,7 +925,7 @@ function start(): void {
       systemEnding = true;
     });
     // 1.8.0 (ADR-0111): the macOS permissions for the page's permission screen, and their states in the
-    // log at each start (ADR-0109 Ã‚Â§5: the real-Mac test checks they survive an update). Nothing is asked
+    // log at each start (ADR-0109 §5: the real-Mac test checks they survive an update). Nothing is asked
     // here: macOS's questions come only after the person presses a button.
     const macPermissionDeps: MacPermissionDeps = {
       platform: process.platform,
@@ -1021,7 +1001,7 @@ function start(): void {
       allWindows: () => BrowserWindow.getAllWindows(),
       snap,
       // v1.3.1 (ADR-0058): jumps between the six places slide over 150 ms, unless the system asks for
-      // reduced motion (Windows: Settings > Accessibility > Visual effects > Animation effects off).
+      // reduced motion (Windows: Settings → Accessibility → Visual effects → Animation effects off).
       slideJumps: () => !systemPreferences.getAnimationSettings().prefersReducedMotion,
       // The overlay is gone: never leave the user with the main window still minimised.
       onClosed: () => {
@@ -1159,7 +1139,7 @@ function start(): void {
           compact?.setClickThrough(false);
           mainWindow?.webContents.send(HOTKEY_CHANNEL, 'click-through-off');
         },
-        // Windows 1.7.5: "Check for UpdatesÃ¢â‚¬Â¦" in the tray (the Mac has it in the app menu). Not for a Microsoft
+        // Windows 1.7.5: "Check for Updates…" in the tray (the Mac has it in the app menu). Not for a Microsoft
         // Store install, which the Store updates.
         ...(process.platform === 'win32' && !process.windowsStore
           ? { onCheckForUpdates: () => void checkForUpdatesNow() }
@@ -1250,10 +1230,7 @@ function start(): void {
 
     home = createHomeWindow({
       createWindow: (options) => {
-        const window = new BrowserWindow({
-          ...options,
-          icon: appIconPath(__dirname),
-        });
+        const window = new BrowserWindow({ ...options, icon: appIconPath(__dirname) });
         shield.attach(window);
         // 1.7.2 (ADR-0106): closing the panel with nothing else open is the user exiting (its Exit button,
         // Alt+F4, the taskbar's Close). With Drive work left, the app runs on instead of losing it.
@@ -1309,7 +1286,7 @@ function start(): void {
         getWindow: () => mainWindow ?? home?.window() ?? null,
         // 1.7.2 (ADR-0106): never restart into an update while Drive uploads are left.
         uploadsBusy: () => runningOn || (exitControl?.hasWork() ?? false),
-        // 1.8.0 (ADR-0109 Ã‚Â§5): the real-Mac update test's feed on this computer, if one is set.
+        // 1.8.0 (ADR-0109 §5): the real-Mac update test's feed on this computer, if one is set.
         testFeed: testUpdateFeed(process.env.KITE_TEST_UPDATE_FEED, readTestFeedFile()),
       });
     }

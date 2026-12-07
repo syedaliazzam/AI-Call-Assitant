@@ -1,12 +1,12 @@
 /**
  * File: apps/web/src/features/live/overlay/LiveMenu.tsx
- * Purpose: The Ã¢â€¹Â® menu during a call (spec S16): the email, Dashboard Ã¢â€ â€”, Get help Ã¢â€ â€”, Private, Display Ã¢â‚¬Âº
+ * Purpose: The ⋮ menu during a call (spec S16): the email, Dashboard ↗, Get help ↗, Private, Display ›
  *          (Zoom, Theme, Opacity and Answer text size, in DisplaySheet.tsx since 17 Nov 2026, so the menu stays
  *          one complete card on a laptop screen), Auto answer, Answer preferences and Edit session, then
  *          Open call window and Reset position. ADR-0094: a Model row (Fast / Smart, the current one checked;
  *          Smart disabled with "Turned off by your admin" when an admin has turned it off). An entry shows only where it can work: a browser's
  *          picture-in-picture window has no opacity, a shell before 1.1.0 no separate pages window.
- *          v1.3.0 (ADR-0056): in desktop 1.3.0 a Position row, a 2 Ãƒâ€” 3 grid of the overlay's six
+ *          v1.3.0 (ADR-0056): in desktop 1.3.0 a Position row, a 2 × 3 grid of the overlay's six
  *          positions with the current one highlighted, replaces Reset position. ADR-0095: a Voice switch after Auto
  *          answer (removed by ADR-0123); the Model row also offers Fastest (Groq),
  *          and is one row showing the current model that opens its three choices in place. Desktop 1.5.0
@@ -19,7 +19,7 @@
  * Depends on: @kite/shared (ShareProtectionState), lucide-react, ./ModelChoice.tsx, src/core/storage (types),
  *             src/core/live/liveChannel.ts, src/features/privacy/usePrivate.ts,
  *             src/ui (PanelMenu, icons)
- * Architecture: docs/design/paramount-ai-ui-spec.md Ã‚Â§3 (S16); ADR-0041, ADR-0042, ADR-0145
+ * Architecture: docs/design/paramount-ai-ui-spec.md §3 (S16); ADR-0041, ADR-0042, ADR-0145
  */
 'use client';
 
@@ -51,22 +51,14 @@ import { MenuAction, MenuBlock, MenuList, MenuSwitch } from '@/ui/PanelMenu';
 import { modelEntry } from '@/core/session/modelChoices';
 import { modelOf, ModelOptions } from './ModelChoice';
 
-/** The Ã¢â€¹Â® menu's recording types (desktop 1.5.0, ADR-0068). */
-export const RECORDING_TYPE_OPTIONS: readonly {
-  value: RecordingKind;
-  label: string;
-}[] = [
+/** The ⋮ menu's recording types (desktop 1.5.0, ADR-0068). */
+export const RECORDING_TYPE_OPTIONS: readonly { value: RecordingKind; label: string }[] = [
   { value: 'screen', label: 'Screen + audio' },
   { value: 'audio', label: 'Audio only' },
 ];
 
 /** The icons in the rows this file adds. */
-const ICON = {
-  size: 16,
-  strokeWidth: 1.75,
-  'aria-hidden': true,
-  className: 'shrink-0',
-} as const;
+const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true, className: 'shrink-0' } as const;
 const OPACITY_STEP = 0.05;
 
 /** Each position's name, for its button (ADR-0056). */
@@ -80,7 +72,7 @@ export const POSITION_NAMES: Readonly<Record<OverlayPreset, string>> = {
 };
 
 /**
- * The Position row (v1.3.0, ADR-0056): six small screens in a 2 Ãƒâ€” 3 grid, each with a bar where the
+ * The Position row (v1.3.0, ADR-0056): six small screens in a 2 × 3 grid, each with a bar where the
  * overlay would sit; the current one is highlighted. A click puts the overlay there.
  *
  * @param props.position The current position (null until the shell says).
@@ -183,7 +175,7 @@ export interface LiveMenuProps {
    * browser, an older desktop app).
    */
   onClickThrough?: ((on: boolean) => void) | undefined;
-  /** v1.3.2: true on macOS, for the shortcut's words (Ã¢Å’Ëœ for Ctrl). */
+  /** v1.3.2: true on macOS, for the shortcut's words (⌘ for Ctrl). */
   mac?: boolean;
   /** Opens the answer preferences. */
   onPreferences: () => void;

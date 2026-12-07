@@ -7,7 +7,7 @@
  * Used by: src/core/stt/stt.worker.ts (runs inside the worker)
  * Depends on: fetch, Cache Storage and Web Crypto (injectable, so tests run in Node);
  *             src/core/stt/models.ts (DownloadFile)
- * Architecture: docs/architecture/kite-architecture-v3.1.md Ã‚Â§7.1 (core/stt); ADR-0020
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §7.1 (core/stt); ADR-0020
  *
  * Memory: Web Crypto cannot hash a stream, so each file is read whole into one buffer of its
  * pinned size (no second copy) and hashed once. The largest file (the encoder) briefly takes
@@ -59,7 +59,7 @@ export interface DownloadProgress {
   loadedBytes: number;
   /** Bytes in all files. */
   totalBytes: number;
-  /** loadedBytes ÃƒÂ· totalBytes, 0Ã¢â‚¬Â¦1. */
+  /** loadedBytes ÷ totalBytes, 0…1. */
   fraction: number;
 }
 
@@ -127,7 +127,7 @@ export function cacheKey(origin: string, file: Pick<DownloadFile, 'name' | 'sha2
  *
  * @param loaded Bytes done.
  * @param total  Bytes in total.
- * @returns 0Ã¢â‚¬Â¦1 (1 when there is nothing to do).
+ * @returns 0…1 (1 when there is nothing to do).
  * Called from: downloadModelFiles(); the dev page progress bar
  */
 export function progressFraction(loaded: number, total: number): number {
@@ -255,10 +255,7 @@ export async function downloadModelFiles(
         const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
         const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
         try {
-          response = await deps.fetch(file.url, {
-            signal: requestSignal,
-            redirect: 'follow',
-          });
+          response = await deps.fetch(file.url, { signal: requestSignal, redirect: 'follow' });
           if (response.ok && response.body) break;
           lastError = new ModelDownloadError(
             'network',

@@ -19,7 +19,7 @@
  * Used by: src/security.ts secureWebPreferences() (loaded as the window's preload, dist/preload.js)
  * Depends on: electron (contextBridge, ipcRenderer); @kite/shared (KiteDesktopApi,
  *             HOTKEY_ACTIONS); src/channels.ts
- * Architecture: docs/architecture/kite-architecture-v3.1.md Ã‚Â§3.3, Ã‚Â§7.3 (preload.ts)
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §3.3, §7.3 (preload.ts)
  *
  * This preload is sandboxed: it can use contextBridge and a limited `process`
  * (argv, platform), but not Node modules or app.getVersion().
@@ -220,12 +220,7 @@ export function onDriveUploadProgress(
       typeof p.sent === 'number' &&
       typeof p.total === 'number'
     ) {
-      handler({
-        recordingId: p.recordingId,
-        track: p.track,
-        sent: p.sent,
-        total: p.total,
-      });
+      handler({ recordingId: p.recordingId, track: p.track, sent: p.sent, total: p.total });
     }
   };
   ipcRenderer.on(DRIVE_PROGRESS_EVENT, listener);
@@ -266,7 +261,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   setOverlayCollapsed: (collapsed: boolean) =>
     ipcRenderer.invoke(OVERLAY_COLLAPSE_CHANNEL, collapsed === true),
   minimizeMainWindow: () => ipcRenderer.invoke(MINIMIZE_MAIN_CHANNEL),
-  // v1.0.4 (ADR-0040): the overlay's Ã¢â€ºÂ¶ and its menu's "Open call window".
+  // v1.0.4 (ADR-0040): the overlay's ⛶ and its menu's "Open call window".
   showCallWindow: () => ipcRenderer.invoke(SHOW_CALL_WINDOW_CHANNEL),
   // v1.0.2 (ADR-0035): presets, page-driven resizing and modes. Only a string or four plain fields
   // cross (copied here, so no page object is passed on); the shell checks each value again.
@@ -286,10 +281,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   windowControl: (action: WindowControlAction) =>
     ipcRenderer.invoke(WINDOW_CONTROL_CHANNEL, String(action)),
   moveOverlay: (dx: number, dy: number) =>
-    ipcRenderer.invoke(OVERLAY_MOVE_CHANNEL, {
-      dx: Number(dx),
-      dy: Number(dy),
-    }),
+    ipcRenderer.invoke(OVERLAY_MOVE_CHANNEL, { dx: Number(dx), dy: Number(dy) }),
   setChatHotkey: (on: boolean) => ipcRenderer.invoke(CHAT_HOTKEY_CHANNEL, on === true),
   // 1.6.4 (ADR-0082): only a boolean crosses.
   setVoiceCancelHotkey: (on: boolean) =>

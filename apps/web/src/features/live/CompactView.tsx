@@ -1,8 +1,8 @@
 /**
  * File: apps/web/src/features/live/CompactView.tsx
- * Purpose: The overlay (the compact live view; spec S13Ã¢â‚¬â€œS16, ADR-0029, ADR-0041): separate pieces rather
+ * Purpose: The overlay (the compact live view; spec S13–S16, ADR-0029, ADR-0041): separate pieces rather
  *          than one window-sized panel. Bar 1 (status, Rec, Chat, Auto answer and Click-through toggles, move,
- *          compact, timer, Ã¢â€¹Â® and Exit; ADR-0082: no Answer or Screenshot buttons, the shortcuts do those;
+ *          compact, timer, ⋮ and Exit; ADR-0082: no Answer or Screenshot buttons, the shortcuts do those;
  *          ADR-0122: Chat is back and opens the chat bar right under bar 1, overlay/ChatBar.tsx), then bar 2,
  *          the transcript bar (ADR-0118, like ParakeetAI: always there during
  *          a call, always the live words as phrase chips, with the level, Clear and expand buttons;
@@ -16,8 +16,8 @@
  * Used by: src/features/live/CompactLive.tsx (desktop overlay window; browser picture-in-picture)
  * Depends on: src/core/live/liveChannel.ts (types), @kite/shared, src/core/storage (overlayPrefs,
  *             appearancePrefs), src/features/live/overlay/*
- * Architecture: docs/design/paramount-ai-ui-spec.md Ã‚Â§3 (S13Ã¢â‚¬â€œS16);
- *               docs/architecture/kite-architecture-v3.1.md Ã‚Â§5, Ã‚Â§4 (protection);
+ * Architecture: docs/design/paramount-ai-ui-spec.md §3 (S13–S16);
+ *               docs/architecture/kite-architecture-v3.1.md §5, §4 (protection);
  *               ADR-0029, ADR-0041, ADR-0045
  *
  * Bar 1 is the window's drag handle (the desktop window has no frame); its buttons opt out. Nothing
@@ -30,15 +30,15 @@
  * v1.3.2: the panels are as tall as what they show (up to the height the window allows), and the page
  * tells the shell that height (OverlayLayout.contentHeight), so the window is exactly its visible box;
  * the space beside a narrower panel stays a gap. A click on a panel's button gives the keyboard back to
- * the app that had it (onReleaseFocus). Click-through mode (W, Ã¢â€¹Â® or Ctrl+Alt+X, held by the live page):
+ * the app that had it (onReleaseFocus). Click-through mode (W, ⋮ or Ctrl+Alt+X, held by the live page):
  * ADR-0055 (amended 26 Nov 2026): the whole overlay passes every click to the app behind (the bars, the chat
  * bar, the script bar, the panels and W's spot), nothing in it reacts to the pointer, and bar 1 shows a hint
- * that takes no clicks ("Click-through on Ã¢â‚¬â€ press Ctrl+Alt+X to turn off"). While another app holds that
+ * that takes no clicks ("Click-through on — press Ctrl+Alt+X to turn off"). While another app holds that
  * shortcut, the bars keep their clicks as before (v1.3.2), so W can turn it off.
  *
  * ADR-0056 (desktop 1.3.0): the overlay sits at one of six positions. On the bottom row everything is
  * mirrored: bar 1 at the bottom edge, the chat bar and bar 2 above it, the panels above them, and the
- * menus open upward (theme.css .k-overlay-up); the window grows upward to fit them. The Ã¢â€¹Â® menu has the
+ * menus open upward (theme.css .k-overlay-up); the window grows upward to fit them. The ⋮ menu has the
  * Position grid, and Ctrl+Alt+T turns the transcript on or off while the bars have focus.
  *
  * 1.6.3 (ADR-0075): on the bottom row the panels sit on the bars, as they hang from them on the top row
@@ -53,7 +53,7 @@
  * Ctrl+Alt+T open and close the full transcript.)
  * The page is as tall as its window at every UI zoom (.k-zoom-screen), so zooming never adds a scrollbar.
  *
- * ADR-0094: bar 1's model chip and the Ã¢â€¹Â® menu's Model row switch the answer model (Fast / Smart) for the
+ * ADR-0094: bar 1's model chip and the ⋮ menu's Model row switch the answer model (Fast / Smart) for the
  * next answers; once the live page has switched, a short toast says so under bar 1 (above it on the bottom
  * row), and the window grows for it as it does for a menu.
  *
@@ -83,7 +83,7 @@
  *
  * 27 Nov 2026 (ADR-0124 and ADR-0119 amended, like ParakeetAI): the answer, alone or with the transcript, lines up
  * by the position's column again (left, centre, right). Opening the transcript opens the answer beside it. The
- * pair is one row about 1.4 Ãƒâ€” bar 1's width (at least 720 CSS px, never wider than the window), and the window
+ * pair is one row about 1.4 × bar 1's width (at least 720 CSS px, never wider than the window), and the window
  * grows for it and narrows back afterwards through the shell's resize steps, with the bars held at their width
  * (overlay/usePairWindow.ts). The pair stacks only in a window under 600 CSS px that cannot grow.
  *
@@ -211,7 +211,7 @@ type CompassChatStore = {
 
 /** The overlay's window-level settings (desktop app; a browser window cannot do these). */
 export interface OverlayWindowSettings {
-  /** The chosen panel-background opacity, 0.4Ã¢â‚¬â€œ1 (ADR-0033). */
+  /** The chosen panel-background opacity, 0.4–1 (ADR-0033). */
   opacity: number;
   /** The opacity to paint right now: with fading on, lower when the pointer is elsewhere. */
   panelAlpha: number;
@@ -255,7 +255,7 @@ export interface CompactViewProps {
    * Null until the shell says; absent where there are no positions.
    */
   position?: OverlayPreset | null;
-  /** Puts the overlay at one of the six positions (the Ã¢â€¹Â® grid; desktop 1.3.0). */
+  /** Puts the overlay at one of the six positions (the ⋮ grid; desktop 1.3.0). */
   onPosition?: (preset: OverlayPreset) => void;
   /** Moves the window by a distance; given only where the shell can make the icon (1.2.0). */
   onMove?: ((dx: number, dy: number) => void) | undefined;
@@ -315,7 +315,7 @@ type Popup = DeviceList | 'menu' | 'preferences' | 'display' | 'record' | 'recor
  */
 export const OVERLAY_MAX_POPUP_HEIGHT = 900;
 
-/** ADR-0094: how long the model toast stays, ms (the --k-toast-ms token's 3 s, spec Ã‚Â§1 motion). */
+/** ADR-0094: how long the model toast stays, ms (the --k-toast-ms token's 3 s, spec §1 motion). */
 export const MODEL_TOAST_MS = 3_000;
 
 /**
@@ -329,12 +329,7 @@ const UNDER_BAR = 'w-0 min-w-full';
 export const OVERLAY_BARS_WIDTH = 700;
 
 /** Panel height limits as a share of the visible display and room left for the bars. */
-const PANEL_HEIGHT = {
-  min: 200,
-  default: 330,
-  displayShare: 0.7,
-  barsReserve: 150,
-} as const;
+const PANEL_HEIGHT = { min: 200, default: 330, displayShare: 0.7, barsReserve: 150 } as const;
 
 /**
  * Keeps a panel height usable on the current display.
@@ -434,7 +429,7 @@ function extentOf(element: HTMLElement, up: boolean, height: number): number {
 /**
  * ADR-0107: how much of the window a floating menu, sheet or toast needs to show all it holds: its content
  * (scrollHeight) and its borders, from the edge the overlay grows from. On the bottom row the visible box
- * was measured before, which the menu's own max height had already squeezed (the Ã¢â€¹Â® menu showed two rows),
+ * was measured before, which the menu's own max height had already squeezed (the ⋮ menu showed two rows),
  * and the 2 px of borders were never counted (a scrollbar showed in every menu at rest).
  *
  * @param element The floating element (its own box scrolls when it is too tall).
@@ -633,12 +628,7 @@ export function CompactView(props: CompactViewProps) {
     if (!view) return;
     const fitHeights = () => {
       const fit = (size: OverlayWindowSize | null): OverlayWindowSize | null =>
-        size
-          ? {
-              ...size,
-              height: clampPanelHeight(size.height, view.screen.availHeight),
-            }
-          : null;
+        size ? { ...size, height: clampPanelHeight(size.height, view.screen.availHeight) } : null;
       setAnswerWindowSize(fit);
       setTranscriptWindowSize(fit);
       setPairWindowSize(fit);
@@ -684,11 +674,7 @@ export function CompactView(props: CompactViewProps) {
       }
       if (props.onResize) {
         if (step.edge.includes('s') || step.edge.includes('n'))
-          props.onResize({
-            ...step,
-            edge: step.edge.includes('s') ? 's' : 'n',
-            dx: 0,
-          });
+          props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
       }
       return;
     }
@@ -711,11 +697,7 @@ export function CompactView(props: CompactViewProps) {
     };
     if (panels.answer && panels.transcript) {
       if (vertical && props.onResize)
-        props.onResize({
-          ...step,
-          edge: step.edge.includes('s') ? 's' : 'n',
-          dx: 0,
-        });
+        props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
       const pairSize = {
         width: Math.max(600, Math.min(widthLimit, pairResizeStart.current + horizontal)),
         height: vertical ? size.height : (pairWindowSize?.height ?? PANEL_HEIGHT.default),
@@ -728,11 +710,7 @@ export function CompactView(props: CompactViewProps) {
       return;
     }
     if (vertical && props.onResize) {
-      props.onResize({
-        ...step,
-        edge: step.edge.includes('s') ? 's' : 'n',
-        dx: 0,
-      });
+      props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
     }
     if (which === 'answer') setAnswerWindowSize(size);
     else setTranscriptWindowSize(size);
@@ -749,7 +727,7 @@ export function CompactView(props: CompactViewProps) {
   // for Compass, the transcript and the answer side by side.
   const compass = props.compass ?? NO_COMPASS;
   const compassPresent = useCompassPresent(compass) && !state?.ended;
-  // Turned off for this call (Ã¢â€¹Â®): the overlay is exactly as without it, but for the Ã¢â€¹Â® switch.
+  // Turned off for this call (⋮): the overlay is exactly as without it, but for the ⋮ switch.
   const compassShown = useCompassShown(compass);
   const compassIn = !manualCompass && compassShown && compassPresent;
   const [compassWidth, setWidth] = useState(getCompassWidth);
@@ -846,7 +824,7 @@ export function CompactView(props: CompactViewProps) {
   const compassCommand = (command: CompassCommand): void => {
     onCommand(command);
   };
-  // ADR-0166: Ã¢â€¹Â® shows Compass on or off.
+  // ADR-0166: ⋮ shows Compass on or off.
   const compassOn = useSyncExternalStore(
     compass.subscribe,
     () => {
@@ -960,7 +938,7 @@ export function CompactView(props: CompactViewProps) {
   }, [mode]);
 
   // ADR-0119 amended (27 Nov 2026, like ParakeetAI): while the transcript and the answer sit side by side, the window
-  // grows for their row (about 1.4 Ãƒâ€” bar 1) on the side its position allows, and narrows back when they close; the
+  // grows for their row (about 1.4 × bar 1) on the side its position allows, and narrows back when they close; the
   // bars are held at their width meanwhile, so they never move. Only where the shell takes resize steps.
   usePairWindow({
     shown: panels.answer && panels.transcript,
@@ -1017,7 +995,7 @@ export function CompactView(props: CompactViewProps) {
     const forBars = noPanels && barsEnd.current ? extentOf(barsEnd.current, up, height) + 2 : 0;
     // ADR-0094: the model toast floats like a menu, so the window grows for it too while it shows.
     const forToast = toastElement.current ? popupExtentOf(toastElement.current, up, height) + 8 : 0;
-    // Never more than the shell accepts (17 Nov 2026: a taller Ã¢â€¹Â® menu made it refuse, and the menu was cut).
+    // Never more than the shell accepts (17 Nov 2026: a taller ⋮ menu made it refuse, and the menu was cut).
     setNeededHeight(
       Math.min(OVERLAY_MAX_POPUP_HEIGHT, Math.max(forPopup, forBars, forToast) * zoom),
     );
@@ -1214,7 +1192,7 @@ export function CompactView(props: CompactViewProps) {
   // ADR-0055: clicks pass through the gaps, except while a menu or list is open (a click beside it
   // closes it), in the icon and in the script bar.
   const clickThrough = props.onClickThrough;
-  // v1.3.2: Click-through mode, held by the live page (W, Ã¢â€¹Â® or Ctrl+Alt+X); only where clicks can pass, and
+  // v1.3.2: Click-through mode, held by the live page (W, ⋮ or Ctrl+Alt+X); only where clicks can pass, and
   // never once the call has ended.
   const passAll =
     clickThrough !== undefined && glass && (state?.clickThrough ?? false) && !state?.ended;
@@ -1233,7 +1211,7 @@ export function CompactView(props: CompactViewProps) {
   // a shortcut (Rec's consent) still takes its clicks.
   const inertPointer = passAll && !keepBars && popup === null;
 
-  // v1.3.2: a click on a panel's button (copy, Ã¢â€ Â Ã¢â€ â€™, a switch), or in Click-through mode on any of the
+  // v1.3.2: a click on a panel's button (copy, ← →, a switch), or in Click-through mode on any of the
   // bars' buttons, gives the keyboard back to the app that had it: the overlay keeps no focus it was not
   // asked to keep. Not when the click opened a box to type in (the report box).
   const releaseFocus = props.onReleaseFocus;
@@ -1253,7 +1231,7 @@ export function CompactView(props: CompactViewProps) {
       if (!target?.closest(RELEASING)) return;
       const inPanel = target.closest('[data-panel]') !== null;
       const inBars = target.closest(`[${BARS_ATTRIBUTE}]`) !== null;
-      // ADR-0122: Chat on bar 1 and the chat bar's Send and Ãƒâ€” always give the keyboard back to the meeting:
+      // ADR-0122: Chat on bar 1 and the chat bar's Send and × always give the keyboard back to the meeting:
       // only a click into the chat bar's box keeps it.
       const releases = target.closest('[data-releases-focus]') !== null;
       if (!inPanel && !releases && !(inBars && releaseAfterBars.current)) return;
@@ -1262,7 +1240,7 @@ export function CompactView(props: CompactViewProps) {
       setTimeout(() => {
         const active = document.activeElement;
         if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
-        // ADR-0105: not while a menu is open (the click opened it, Ã¢â€¹Â® in Click-through mode): losing focus
+        // ADR-0105: not while a menu is open (the click opened it, ⋮ in Click-through mode): losing focus
         // would close it at once. It is given back when the menu closes (below).
         if (popupOpen.current) return;
         releaseFocus();
@@ -1283,7 +1261,7 @@ export function CompactView(props: CompactViewProps) {
     hadPopup.current = popup !== null;
   }, [popup, passAll, releaseFocus]);
 
-  /** Opens the full call window (from Ã¢â€¹Â® only since v1.1.0): the live page brings it forward. */
+  /** Opens the full call window (from ⋮ only since v1.1.0): the live page brings it forward. */
   const openCallWindow = () => {
     setPopup(null);
     onCommand({ type: 'call-window' });
@@ -1447,7 +1425,7 @@ export function CompactView(props: CompactViewProps) {
                 : {})}
               {...(clickThrough && glass
                 ? {
-                    // ADR-0082: the Click-through toggle on bar 1 (as Ctrl+Alt+X and Ã¢â€¹Â® do).
+                    // ADR-0082: the Click-through toggle on bar 1 (as Ctrl+Alt+X and ⋮ do).
                     onClickThrough: (on: boolean) => onCommand({ type: 'click-through', on }),
                   }
                 : {})}
@@ -1544,7 +1522,7 @@ export function CompactView(props: CompactViewProps) {
             />
           )}
           {popup === 'display' && (
-            // Zoom, Theme, Opacity and Answer text size: a sheet of their own keeps the Ã¢â€¹Â® menu one complete card.
+            // Zoom, Theme, Opacity and Answer text size: a sheet of their own keeps the ⋮ menu one complete card.
             <DisplaySheet
               ref={popupElement}
               theme={props.theme ?? THEME_DEFAULTS.call}
@@ -1666,7 +1644,7 @@ export function CompactView(props: CompactViewProps) {
                 <div
                   {...{ [GAP_ATTRIBUTE]: '' }}
                   data-panels-block=""
-                  // ADR-0119 amended (27 Nov 2026, like ParakeetAI): with both open, one row about 1.4 Ãƒâ€” bar 1's
+                  // ADR-0119 amended (27 Nov 2026, like ParakeetAI): with both open, one row about 1.4 × bar 1's
                   // width (at least 720, never wider than the window: pairWidthStyle(); 100cqw is the root, the
                   // nearest container), with no 100 % cap; the window grows for it (usePairWindow()). It overflows
                   // bar 1's column on the side the position's column allows (centred: both sides), never the window.
@@ -1712,11 +1690,7 @@ export function CompactView(props: CompactViewProps) {
                         data-compass-panel=""
                         // Alone under the bars it asks the window for a fixed height (it scrolls inside).
                         {...(panels.answer ? {} : { 'data-min-height': COMPASS_ALONE_HEIGHT })}
-                        style={
-                          {
-                            '--k-compass-width': `${compassWidth}px`,
-                          } as CSSProperties
-                        }
+                        style={{ '--k-compass-width': `${compassWidth}px` } as CSSProperties}
                         // ADR-0166: its own width beside the others; as tall as the answer, scrolling inside.
                         className={`${piece} flex max-h-full min-h-0 flex-1 flex-col overflow-hidden ${both || panels.transcript ? '@min-[600px]/overlay:grow-0 @min-[600px]/overlay:shrink-0 @min-[600px]/overlay:basis-(--k-compass-width)' : ''} ${panels.answer ? '@min-[600px]/overlay:h-[var(--k-pair-height,auto)]' : 'h-[min(27rem,100%)]'}`}
                       >
@@ -1767,10 +1741,7 @@ export function CompactView(props: CompactViewProps) {
                           }
                           onClose={() => {
                             setCompassChatOpen(false);
-                            props.onCompassChat?.({
-                              type: 'compass-chat',
-                              action: 'close',
-                            });
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'close' });
                             props.onReleaseFocus?.();
                           }}
                           onDraft={(draft) =>
@@ -1781,16 +1752,10 @@ export function CompactView(props: CompactViewProps) {
                             })
                           }
                           onClear={() =>
-                            props.onCompassChat?.({
-                              type: 'compass-chat',
-                              action: 'clear',
-                            })
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'clear' })
                           }
                           onRetry={() =>
-                            props.onCompassChat?.({
-                              type: 'compass-chat',
-                              action: 'retry',
-                            })
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'retry' })
                           }
                         />
                         <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />

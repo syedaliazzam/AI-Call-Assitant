@@ -10,7 +10,7 @@
  * Used by: src/platform/index.ts (getPlatform)
  * Depends on: @kite/shared (KiteDesktopApi), src/platform/types.ts, errors.ts, media.ts,
  *             keymap.ts
- * Architecture: docs/architecture/kite-architecture-v3.1.md Ãƒâ€šÃ‚Â§3.3 (desktop column), Ãƒâ€šÃ‚Â§7.3
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §3.3 (desktop column), §7.3
  */
 import type {
   DesktopOs,
@@ -55,11 +55,7 @@ import type { MacPermissionsHost, Platform } from './types';
  * raises speech-to-text errors. A shell that cannot apply them ignores the request.
  */
 export const DESKTOP_DISPLAY_OPTIONS: DisplayCaptureOptions = {
-  audio: {
-    echoCancellation: false,
-    noiseSuppression: false,
-    autoGainControl: false,
-  },
+  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   video: true,
 };
 
@@ -72,8 +68,8 @@ export const DESKTOP_DISPLAY_OPTIONS: DisplayCaptureOptions = {
  */
 function noSystemAudioMessage(os: DesktopOs): string {
   return os === 'mac'
-    ? 'This version of macOS canÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢t share your computerÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s sound with Paramount AI (macOS 14.2 or later is needed). Use Paramount AI in Chrome and share the meeting tab with its audio instead.'
-    : 'Paramount AI couldnÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢t capture your computerÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s sound. Use Paramount AI in Chrome and share the meeting tab with its audio instead.';
+    ? 'This version of macOS can’t share your computer’s sound with Paramount AI (macOS 14.2 or later is needed). Use Paramount AI in Chrome and share the meeting tab with its audio instead.'
+    : 'Paramount AI couldn’t capture your computer’s sound. Use Paramount AI in Chrome and share the meeting tab with its audio instead.';
 }
 
 /**
@@ -86,8 +82,8 @@ function noSystemAudioMessage(os: DesktopOs): string {
  */
 function endedAudioMessage(os: DesktopOs): string {
   return os === 'mac'
-    ? 'Paramount AI is not allowed to record system audio. Allow Paramount AI under System Settings ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Privacy & Security ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Screen & System Audio Recording, then quit and reopen Paramount AI and connect again.'
-    : 'Paramount AI couldnÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢t capture your computerÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s sound. Try again; if it keeps failing, use Paramount AI in Chrome and share the meeting tab with its audio.';
+    ? 'Paramount AI is not allowed to record system audio. Allow Paramount AI under System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Paramount AI and connect again.'
+    : 'Paramount AI couldn’t capture your computer’s sound. Try again; if it keeps failing, use Paramount AI in Chrome and share the meeting tab with its audio.';
 }
 
 /**
@@ -141,12 +137,7 @@ export function screenOf(value: unknown): ScreenshotScreen | null {
   ) {
     return null;
   }
-  return {
-    id: screen.id,
-    number: screen.number!,
-    count: screen.count!,
-    picked: screen.picked!,
-  };
+  return { id: screen.id, number: screen.number!, count: screen.count!, picked: screen.picked! };
 }
 
 /** The desktop Platform, plus details about the shell that only exist on desktop. */
@@ -160,10 +151,7 @@ export interface DesktopPlatform extends Platform {
 }
 
 /** Protection state reported where it cannot be applied. */
-const UNSUPPORTED_PROTECTION: ShareProtectionState = {
-  on: false,
-  supported: false,
-};
+const UNSUPPORTED_PROTECTION: ShareProtectionState = { on: false, supported: false };
 
 /** A hotkey seen twice within this many ms (global shortcut and in-page key) counts once. */
 const DUPLICATE_PRESS_MS = 150;
@@ -176,22 +164,18 @@ export const TAKEN_RECHECK_MS = 15_000;
  *
  * @param accelerator For example 'CommandOrControl+Left'.
  * @param os          The desktop OS.
- * @returns For example 'ÃƒÂ¢Ã…â€™Ã‹Å“ÃƒÂ¢Ã¢â‚¬Â Ã‚Â' on macOS or 'Ctrl+ÃƒÂ¢Ã¢â‚¬Â Ã‚Â' on Windows.
+ * @returns For example '⌘←' on macOS or 'Ctrl+←' on Windows.
  * Called from: onHotkey() (taken shortcuts); tests
  */
 export function acceleratorLabel(accelerator: string, os: DesktopOs): string {
-  const keys: Record<string, string> = {
-    Left: 'ÃƒÂ¢Ã¢â‚¬Â Ã‚Â',
-    Right: 'ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢',
-    Enter: 'Enter',
-  };
+  const keys: Record<string, string> = { Left: '←', Right: '→', Enter: 'Enter' };
   const parts = accelerator.split('+').map((part) => {
-    if (part === 'CommandOrControl') return os === 'mac' ? 'ÃƒÂ¢Ã…â€™Ã‹Å“' : 'Ctrl';
-    // ADR-0110: a Mac's keys name ÃƒÂ¢Ã…â€™Ã†â€™ (Control), ÃƒÂ¢Ã…â€™Ã‹Å“ (Command) and ÃƒÂ¢Ã…â€™Ã‚Â¥ (Option) themselves.
-    if (part === 'Control') return os === 'mac' ? 'ÃƒÂ¢Ã…â€™Ã†â€™' : 'Ctrl';
-    if (part === 'Command') return 'ÃƒÂ¢Ã…â€™Ã‹Å“';
-    if (part === 'Alt') return os === 'mac' ? 'ÃƒÂ¢Ã…â€™Ã‚Â¥' : 'Alt';
-    if (part === 'Shift') return os === 'mac' ? 'ÃƒÂ¢Ã¢â‚¬Â¡Ã‚Â§' : 'Shift';
+    if (part === 'CommandOrControl') return os === 'mac' ? '⌘' : 'Ctrl';
+    // ADR-0110: a Mac's keys name ⌃ (Control), ⌘ (Command) and ⌥ (Option) themselves.
+    if (part === 'Control') return os === 'mac' ? '⌃' : 'Ctrl';
+    if (part === 'Command') return '⌘';
+    if (part === 'Alt') return os === 'mac' ? '⌥' : 'Alt';
+    if (part === 'Shift') return os === 'mac' ? '⇧' : 'Shift';
     return keys[part] ?? part;
   });
   return os === 'mac' ? parts.join('') : parts.join('+');
@@ -258,7 +242,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     },
 
     /**
-     * Day 5: a screenshot taken by the shell already scaled to ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¤ 1,568 px (apps/desktop/src/screenshot.ts). Mac
+     * Day 5: a screenshot taken by the shell already scaled to ≤ 1,568 px (apps/desktop/src/screenshot.ts). Mac
      * 1.8.1 / Windows 1.7.5: the display under the mouse pointer, and which screen it was; an older shell takes the
      * display under its window, ignores the request and names no screen (feature-detected by the result).
      *
@@ -287,7 +271,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
       if (result.code === 'permission-denied') {
         throw new CaptureError(
           'permission-denied',
-          'Paramount AI needs the Screen Recording permission: System Settings ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Privacy & Security ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Screen Recording ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ turn on Paramount AI, then reopen Paramount AI.',
+          'Paramount AI needs the Screen Recording permission: System Settings → Privacy & Security → Screen Recording → turn on Paramount AI, then reopen Paramount AI.',
         );
       }
       throw new CaptureError('failed', 'Paramount AI could not take a screenshot. Try again.');
@@ -330,7 +314,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     /**
      * Sets the overlay window's opacity (older shells ignore it).
      *
-     * @param opacity 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“1.
+     * @param opacity 0–1.
      */
     setOverlayOpacity(opacity: number) {
       void bridge.setOverlayOpacity?.(opacity).catch(() => undefined);
@@ -839,10 +823,10 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     /**
      * The hotkeys' modifier for labels.
      *
-     * @returns 'ÃƒÂ¢Ã…â€™Ã‹Å“' on macOS, 'Ctrl+' on Windows and Linux.
+     * @returns '⌘' on macOS, 'Ctrl+' on Windows and Linux.
      */
     hotkeyModifier() {
-      return bridge.os === 'mac' ? '\u2318' : 'Ctrl+';
+      return bridge.os === 'mac' ? '⌘' : 'Ctrl+';
     },
 
     /**

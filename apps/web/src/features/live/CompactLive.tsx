@@ -9,7 +9,7 @@
  * Depends on: src/core/live/liveChannel.ts, src/core/storage/overlayPrefs.ts,
  *             src/features/appearance/useAppearance.ts, src/features/privacy/usePrivate.ts, src/platform,
  *             src/features/live/CompactView.tsx
- * Architecture: docs/architecture/kite-architecture-v3.1.md Ã‚Â§5 (compact view), Ã‚Â§7.1; ADR-0029, ADR-0041
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (compact view), §7.1; ADR-0029, ADR-0041
  */
 'use client';
 
@@ -70,11 +70,11 @@ export interface CompactLiveProps {
 const subscribeNever = () => () => {};
 
 /**
- * Whether the shortcuts use Ã¢Å’Ëœ (macOS). Server render: not a Mac.
+ * Whether the shortcuts use ⌘ (macOS). Server render: not a Mac.
  *
  * @returns True on macOS.
  */
-const isMac = () => getPlatform().hotkeyModifier() === '\u2318';
+const isMac = () => getPlatform().hotkeyModifier() === '⌘';
 
 /**
  * Creates the store the level bars read, so the levels redraw only them.
@@ -127,12 +127,7 @@ function createCompassStore(): CompassStore & {
 }
 
 function createCompassChatStore() {
-  let current: CompassChatState = {
-    enabled: false,
-    status: 'idle',
-    messages: [],
-    draft: '',
-  };
+  let current: CompassChatState = { enabled: false, status: 'idle', messages: [], draft: '' };
   const listeners = new Set<() => void>();
   return {
     get: () => current,
@@ -269,15 +264,12 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
       else if (action === 'screenshot-send') {
         channel.current?.send({ type: 'voice', screenshot: true });
       } else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
-        // ADR-0082: the Ã¢â€¹Â® menu's Zoom, one step (every window follows the shared setting).
+        // ADR-0082: the ⋮ menu's Zoom, one step (every window follows the shared setting).
         stepZoom(action);
       } else if (action === 'voice-cancel') channel.current?.send({ type: 'voice-cancel' });
       else if (action === 'script-bar') {
         // Ctrl+Alt+S with the overlay focused: the live page holds the switch (v1.0.2).
-        channel.current?.send({
-          type: 'script-bar',
-          on: !(stateRef.current?.scriptBar ?? false),
-        });
+        channel.current?.send({ type: 'script-bar', on: !(stateRef.current?.scriptBar ?? false) });
       } else if (action === 'click-through') {
         // v1.3.2: Ctrl+Alt+X with the overlay focused (another app holds it globally): the live page
         // holds the switch.
@@ -349,12 +341,8 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     }
     try {
       check['speech provider'] =
-        (
-          await fetch('https://api.eu.deepgram.com', {
-            method: 'HEAD',
-            mode: 'no-cors',
-          })
-        ).type === 'opaque';
+        (await fetch('https://api.eu.deepgram.com', { method: 'HEAD', mode: 'no-cors' })).type ===
+        'opaque';
     } catch {
       check['speech provider'] = false;
     }
@@ -381,9 +369,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         mac={mac}
         email={email ?? askedEmail}
         {...(iconMode
-          ? {
-              onMove: (dx: number, dy: number) => getPlatform().moveOverlay(dx, dy),
-            }
+          ? { onMove: (dx: number, dy: number) => getPlatform().moveOverlay(dx, dy) }
           : {})}
         glass={windowControls}
         panels={panels}
@@ -455,7 +441,9 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
           {Object.entries(connectionCheck).map(([name, ok]) => (
             <div key={name} className="flex justify-between">
               <span>{name}</span>
-              <span className={ok ? 'text-green-500' : 'text-red-500'}>{ok ? 'Pass' : 'Fail'}</span>
+              <span className={ok ? 'text-ui-success' : 'text-ui-danger'}>
+                {ok ? 'Pass' : 'Fail'}
+              </span>
             </div>
           ))}
         </div>
