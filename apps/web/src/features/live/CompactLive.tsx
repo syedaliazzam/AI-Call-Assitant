@@ -8,7 +8,7 @@
  *          src/features/live/LiveAnswers.tsx (browser picture-in-picture)
  * Depends on: src/core/live/liveChannel.ts, src/core/storage/overlayPrefs.ts,
  *             src/features/appearance/useAppearance.ts, src/features/privacy/usePrivate.ts, src/platform,
- *             src/features/live/CompactView.tsx
+ *             src/features/live/CompactView.tsx, src/features/live/connectionCheck.ts
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (compact view), §7.1; ADR-0029, ADR-0041
  */
 'use client';
@@ -45,6 +45,7 @@ import { usePrivate } from '@/features/privacy/usePrivate';
 import { getPlatform } from '@/platform';
 import type { CompassPanel } from '@/core/compass/panel';
 import { CompactView } from './CompactView';
+import { checkResultView, speechModelResult, type CheckResult } from './connectionCheck';
 import { openDashboard } from '@/features/sync/dashboardLink';
 import type { CompassStore } from './overlay/CompassSide';
 import type { LevelStore } from './overlay/parts';
@@ -60,6 +61,12 @@ export interface CompactLiveProps {
   closeOnEnd?: boolean;
   /** The signed-in person's email, when the route knows it; otherwise it is asked for once. */
   email?: string;
+  /**
+   * Cloud transcription is on (the server has a Deepgram key), so the on-device speech model is
+   * optional. Unknown in the browser's picture-in-picture overlay: the check then uses its own
+   * token-endpoint result instead.
+   */
+  cloudStt?: boolean;
 }
 
 /**
@@ -149,7 +156,7 @@ function createCompassChatStore() {
  * @returns The view.
  * Rendered by: app/compact/[id]/page.tsx
  */
-export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLiveProps) {
+export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: CompactLiveProps) {
   const [state, setState] = useState<CompactState | null>(null);
   const [askedEmail, setAskedEmail] = useState<string | null>(null);
   const { state: protection, change: changeProtection } = usePrivate();
@@ -165,7 +172,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   // re-paints when fading is on and the pointer comes and goes (ADR-0033). It starts false: the
   // overlay opens without the pointer on it (v1.0.2 started it true, which kept the panel solid).
   const [hovered, setHovered] = useState(false);
-  const [connectionCheck, setConnectionCheck] = useState<Record<string, boolean> | null>(null);
+  const [connectionCheck, setConnectionCheck] = useState<Record<string, CheckResult> | null>(null);
   const channel = useRef<LiveChannel | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const levels = useMemo(() => createLevelStore(), []);
@@ -326,7 +333,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   );
   const releaseFocus = useCallback(() => getPlatform().releaseOverlayFocus(), []);
   const runConnectionCheck = useCallback(async () => {
-    const check: Record<string, boolean> = {};
+    const check: Record<string, CheckResult> = {};
     try {
       check['app server'] = (await fetch('/login', { method: 'HEAD', cache: 'no-store' })).ok;
     } catch {
@@ -346,11 +353,16 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     } catch {
       check['speech provider'] = false;
     }
+    // With cloud transcription on the model is only a fallback: missing is neutral, not a Fail.
+    // Without the route's flag (picture-in-picture), a token that could be minted means cloud is on.
+    const cloud = cloudStt ?? check['token endpoint'] === true;
+    let modelReady = false;
     try {
-      check['speech model'] = (await getPlatform().accurate?.status())?.state === 'ready';
+      modelReady = (await getPlatform().accurate?.status())?.state === 'ready';
     } catch {
-      check['speech model'] = false;
+      modelReady = false;
     }
+    check['speech model'] = speechModelResult(modelReady, cloud);
     try {
       check.microphone = !!navigator.mediaDevices?.getUserMedia;
     } catch {
@@ -359,7 +371,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     check['system audio'] =
       getPlatform().kind === 'desktop' || !!navigator.mediaDevices?.getDisplayMedia;
     setConnectionCheck(check);
-  }, []);
+  }, [cloudStt]);
 
   return (
     <div ref={root} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
@@ -438,14 +450,15 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
               Close
             </button>
           </div>
-          {Object.entries(connectionCheck).map(([name, ok]) => (
-            <div key={name} className="flex justify-between">
-              <span>{name}</span>
-              <span className={ok ? 'text-ui-success' : 'text-ui-danger'}>
-                {ok ? 'Pass' : 'Fail'}
-              </span>
-            </div>
-          ))}
+          {Object.entries(connectionCheck).map(([name, result]) => {
+            const view = checkResultView(result);
+            return (
+              <div key={name} className="flex justify-between">
+                <span>{name}</span>
+                <span className={view.className}>{view.label}</span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
