@@ -24,7 +24,10 @@ function megabytes(bytes: number): string { return `${Math.round(bytes / 1_000_0
 
 /**
  * Offers the optional 661 MB model without making first-run calls wait for it.
- * @returns The download card, or null when unavailable or ready.`n * Called from: HomePanel.tsx and Launcher.tsx.`n */`nexport function AccurateDownload() {
+ * @returns The download card, or null when unavailable or ready.
+ * Called from: HomePanel.tsx and Launcher.tsx.
+ */
+export function AccurateDownload() {
   const [status, setStatus] = useState<AccurateStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const engine = getPlatform().accurate;
