@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { fetchCompassAccess } from '@/core/compass/client';
 import {
   answerModelAccess,
   DEFAULT_MODEL_ACCESS,
@@ -104,6 +105,7 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
   // ADR-0095: Groq starts unavailable until the server says it has it. ADR-0099: the Gemini models
   // too, and the list is the classic one until the server says this account is in their rollout.
   const [access, setAccess] = useState<AnswerModelAccess>(DEFAULT_MODEL_ACCESS);
+  const [compassAllowed, setCompassAllowed] = useState(false);
   const instructions = draft.instructions.trim();
 
   // An admin can turn the deeper model, or Groq, off. The server enforces it either way: this only says so.
@@ -111,6 +113,19 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
     let cancelled = false;
     void answerModelAccess().then((next) => {
       if (!cancelled) setAccess(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // ADR-0180: the new manual side chat is enabled per session, but only accounts
+  // allowed by the server may see this control. Migration mode intentionally does
+  // not affect this row; it only hides the legacy Call plan UI.
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCompassAccess().then((result) => {
+      if (!cancelled) setCompassAllowed(result.allowed);
     });
     return () => {
       cancelled = true;
@@ -140,6 +155,36 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
             </div>
           }
         />
+        {compassAllowed && (
+          <Row
+            icon={<Sparkles {...ICON} />}
+            title="Use Compass for this call"
+            subtitle="Open the private manual Compass side chat"
+            control={
+              <Switch
+                checked={draft.compass?.enabled === true}
+                ariaLabel="Use Compass for this call"
+                onChange={(enabled) =>
+                  onChange({
+                    compass: enabled
+                      ? {
+                          ...(draft.compass ?? {
+                            meetingType: 'general',
+                            goal: '',
+                            goals: [],
+                            docIds: [],
+                          }),
+                          enabled: true,
+                        }
+                      : draft.compass
+                        ? { ...draft.compass, enabled: false }
+                        : undefined,
+                  })
+                }
+              />
+            }
+          />
+        )}
         <Row
           icon={<Cpu {...ICON} />}
           title="Select model"
