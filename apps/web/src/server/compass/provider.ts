@@ -53,11 +53,18 @@ export interface CompassProvider {
     cacheKey: string,
     signal: AbortSignal,
   ): AsyncGenerator<string, AnswerUsage, undefined>;
-  /** One plain-text manual Compass reply, streamed as soon as words arrive. */
+  /**
+   * One plain-text manual Compass reply, streamed as soon as words arrive.
+   * @param prompt   The prompt.
+   * @param cacheKey The call's id.
+   * @param signal   Aborts the request.
+   * @param onFinish Told why the reply ended ('length': it stopped at COMPASS_MAX_TOKENS.chat).
+   */
   chatTurn(
     prompt: CompassPrompt,
     cacheKey: string,
     signal: AbortSignal,
+    onFinish?: (reason: string | null) => void,
   ): AsyncGenerator<string, AnswerUsage, undefined>;
   /**
    * The planner.
@@ -107,6 +114,8 @@ export const COMPASS_MAX_TOKENS = {
    * device limit) are unchanged, and a reply only uses what it needs.
    */
   live: 600,
+  /** A manual side-chat reply (ADR-0180): about 80 words asked for; a reply cut here is marked as cut. */
+  chat: 300,
   /** A plan. */
   plan: 4_500,
   /** A digest (1,500 tokens, with room for the JSON around it). */
@@ -150,15 +159,16 @@ function openaiProvider(
         cacheKey,
         signal,
       }),
-    chatTurn: (prompt, cacheKey, signal) =>
+    chatTurn: (prompt, cacheKey, signal, onFinish) =>
       openaiStream({
         ...base,
         model: env.modelLive,
         prompt,
         reasoning: 'none',
-        maxTokens: 300,
+        maxTokens: COMPASS_MAX_TOKENS.chat,
         cacheKey,
         signal,
+        onFinish,
       }),
     plan: (prompt, schema, signal) =>
       json({

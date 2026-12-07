@@ -219,22 +219,28 @@ const liveSchema = z
   })
   .strict() satisfies z.ZodType<CompassLiveRequest>;
 
-/** POST /api/compass/chat (ADR-0180). */
+/**
+ * POST /api/compass/chat (ADR-0180). Every limit is a COMPASS_LIMITS.chat* value, the same constants the browser
+ * clips to (core/compass/chatRequest.ts), so a request built there always passes here.
+ */
 const chatSchema = z
   .object({
     callId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     brief: z
       .object({
         meetingType: meetingTypeSchema,
-        company: z.string().max(300),
-        role: z.string().max(300),
-        description: z.string().max(6_000),
-        instructions: z.string().max(2_000),
-        contactName: z.string().max(200).optional(),
-        documentsSummary: z.string().max(COMPASS_LIMITS.sessionSummary).optional(),
+        company: z.string().max(COMPASS_LIMITS.chatCompanyRole),
+        role: z.string().max(COMPASS_LIMITS.chatCompanyRole),
+        description: z.string().max(COMPASS_LIMITS.chatDescription),
+        // 5,000: the session's own limit (server/validate.ts), so the user's instructions are never cut.
+        instructions: z.string().max(COMPASS_LIMITS.chatInstructions),
+        contactName: z.string().max(COMPASS_LIMITS.chatContactName).optional(),
+        documentsSummary: z.string().max(COMPASS_LIMITS.chatSummary).optional(),
       })
       .strict(),
-    lines: z.array(lineSchema).max(COMPASS_LIMITS.chatLines),
+    lines: z
+      .array(lineSchema.extend({ text: z.string().max(COMPASS_LIMITS.chatLineChars) }).strict())
+      .max(COMPASS_LIMITS.chatLines),
     messages: z
       .array(
         z
@@ -405,6 +411,22 @@ export type CompassParsed<T> =
       message: string;
     };
 
+/** How a refusal's message starts; the field paths follow, separated by ", ". */
+export const INVALID_PREFIX = 'Invalid: ';
+
+/**
+ * The field paths named in a refusal's message (paths only, never values), for the log.
+ *
+ * @param message A CompassParsed refusal's message.
+ * @returns The paths, e.g. ['brief.documentsSummary', 'lines.12.text'].
+ * Called from: src/server/compass/http.ts (withCompass); tests
+ */
+export function invalidPaths(message: string): string[] {
+  return message.startsWith(INVALID_PREFIX)
+    ? message.slice(INVALID_PREFIX.length).split(', ').filter(Boolean)
+    : [];
+}
+
 /**
  * Checks a body against a schema.
  *
@@ -417,7 +439,7 @@ function check<T>(schema: z.ZodType<T>, body: unknown): CompassParsed<T> {
   const result = schema.safeParse(body);
   if (result.success) return { ok: true, data: result.data };
   const fields = result.error.issues.slice(0, 5).map((issue) => issue.path.join('.') || 'body');
-  return { ok: false, message: `Invalid: ${[...new Set(fields)].join(', ')}` };
+  return { ok: false, message: `${INVALID_PREFIX}${[...new Set(fields)].join(', ')}` };
 }
 
 /**

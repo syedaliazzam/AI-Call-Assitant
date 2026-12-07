@@ -1,6 +1,8 @@
 /**
  * File: apps/web/src/features/live/overlay/CompassChatPanel.tsx
- * Purpose: The polished manual Compass private side-chat panel (ADR-0180).
+ * Purpose: The polished manual Compass private side-chat panel (ADR-0180). The text being typed stays in this
+ *          panel and is copied to the call window after a pause or when the panel closes; each failure has its
+ *          own sentence and code, with Retry only where asking again can help; every line of a reply is shown.
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared, React
  * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
@@ -8,7 +10,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { CompassChatMessage, CompassChatState } from '@kite/shared';
+import {
+  COMPASS_LIMITS,
+  type CompassChatFailure,
+  type CompassChatMessage,
+  type CompassChatState,
+} from '@kite/shared';
 
 const CHIPS = [
   ['Goals', 'What are the goals of this call?'],
@@ -17,22 +24,68 @@ const CHIPS = [
   ['Next question', 'What should I ask next?'],
 ] as const;
 
+/**
+ * How long typing must pause before the draft is copied to the call window, ms. Each keystroke stays in this
+ * panel (ADR-0180 fixes, C-07): before, every keystroke went to the call window and back, and fast typing lost
+ * letters. The draft is also copied at once when the panel closes or swaps with Transcript.
+ */
+export const DRAFT_SYNC_MS = 300;
+
+/**
+ * What the panel says for each failure (ADR-0180 fixes, C-05), and whether asking again can help: only a busy,
+ * broken or silent reply can clear by itself. The short code is shown after the sentence.
+ */
+export const FAILURE_TEXT: Readonly<Record<CompassChatFailure, { text: string; retry: boolean }>> =
+  {
+    disabled: { text: 'Compass is off for this account or not set up.', retry: false },
+    limit: { text: "Today's Compass limit is reached.", retry: false },
+    unauthorized: { text: 'Sign in again to use Compass.', retry: false },
+    bad_request: { text: 'Compass could not read this call. Please report it.', retry: false },
+    internal: { text: 'Compass had a problem on the server.', retry: true },
+    retry_later: { text: 'Compass is busy or could not answer.', retry: true },
+    network: { text: 'No connection to Compass.', retry: true },
+    timeout: { text: 'Compass took too long to answer.', retry: true },
+    empty: { text: 'Compass gave an empty answer.', retry: true },
+  };
+
+/** A numbered line ("1. …" or "1) …"). */
+const NUMBERED = /^\s*\d+[.)]\s+/;
+
+/**
+ * A reply: every line is shown (ADR-0180 fixes, C-13); a run of numbered lines is a list in its place.
+ *
+ * @param props.message The reply.
+ * @param props.onMore  Asks for more detail.
+ * @returns The reply.
+ * Called from: CompassChatPanel
+ */
 function Reply({ message, onMore }: { message: CompassChatMessage; onMore: () => void }) {
-  const numbered = message.text.split('\n').filter((line) => /^\s*\d+[.)]\s+/.test(line));
-  return numbered.length > 1 ? (
+  // Groups the lines in order: plain text, and lists of consecutive numbered lines.
+  const blocks: { list: boolean; lines: string[] }[] = [];
+  for (const line of message.text.split('\n')) {
+    const list = NUMBERED.test(line);
+    const last = blocks[blocks.length - 1];
+    if (last && last.list === list) last.lines.push(list ? line.replace(NUMBERED, '') : line);
+    else blocks.push({ list, lines: [list ? line.replace(NUMBERED, '') : line] });
+  }
+  return (
     <div className="space-y-1">
-      <ol className="list-decimal space-y-1 pl-5">
-        {numbered.map((line) => (
-          <li key={line}>{line.replace(/^\s*\d+[.)]\s+/, '')}</li>
-        ))}
-      </ol>
-      <button type="button" className="text-xs text-ui-muted underline" onClick={onMore}>
-        More detail
-      </button>
-    </div>
-  ) : (
-    <div className="space-y-1">
-      <p className="whitespace-pre-wrap">{message.text}</p>
+      {blocks.map((block, index) =>
+        block.list ? (
+          <ol key={`${index}-list`} className="list-decimal space-y-1 pl-5">
+            {block.lines.map((line, at) => (
+              <li key={`${at}-${line}`}>{line}</li>
+            ))}
+          </ol>
+        ) : (
+          <p key={`${index}-text`} className="whitespace-pre-wrap">
+            {block.lines.join('\n')}
+          </p>
+        ),
+      )}
+      {message.cut && (
+        <p className="text-xs text-ui-muted">(Answer cut short at its length limit.)</p>
+      )}
       <button type="button" className="text-xs text-ui-muted underline" onClick={onMore}>
         More detail
       </button>
@@ -64,8 +117,39 @@ export function CompassChatPanel({
   const scroll = useRef<HTMLDivElement>(null);
   const previousCount = useRef(state.messages.length);
   const [scrolledUp, setScrolledUp] = useState(false);
+  // The text being typed lives here; the call window gets a copy (see DRAFT_SYNC_MS).
+  const [draft, setLocalDraft] = useState(state.draft);
+  const synced = useRef(state.draft);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef({ draft, onDraft });
+  useEffect(() => {
+    latest.current = { draft, onDraft };
+  });
+  /** Copies the draft to the call window now, when it changed. */
+  const flush = () => {
+    clearTimeout(pending.current);
+    pending.current = undefined;
+    const { draft: text, onDraft: copy } = latest.current;
+    if (text !== synced.current) {
+      synced.current = text;
+      copy(text);
+    }
+  };
+  /**
+   * Keeps a new draft here and copies it after a pause.
+   *
+   * @param text The whole text in the box.
+   */
+  const changeDraft = (text: string) => {
+    setLocalDraft(text);
+    latest.current = { ...latest.current, draft: text };
+    clearTimeout(pending.current);
+    pending.current = setTimeout(flush, DRAFT_SYNC_MS);
+  };
   useEffect(() => {
     input.current?.focus();
+    // Swapping with Transcript unmounts the panel: the draft is copied first, so it is there on the way back.
+    return () => flush();
   }, []);
   useEffect(() => {
     if (state.messages.length > previousCount.current && scroll.current)
@@ -75,6 +159,19 @@ export function CompassChatPanel({
   const send = (text: string) => {
     if (text.trim() && state.status !== 'streaming') onMessage(text);
   };
+  /** Sends what is typed and empties the box and the call window's copy. */
+  const sendDraft = () => {
+    if (!draft.trim() || state.status === 'streaming' || !state.enabled) return;
+    const text = draft;
+    changeDraft('');
+    flush();
+    send(text);
+  };
+  // An unknown code (a call window on another version) reads as the general, retryable failure.
+  const failure =
+    state.status === 'error'
+      ? (FAILURE_TEXT[state.error ?? 'retry_later'] ?? FAILURE_TEXT.retry_later)
+      : null;
   const jumpToLatest = () => {
     if (!scroll.current) return;
     scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -94,7 +191,11 @@ export function CompassChatPanel({
           <button
             type="button"
             className="text-xs text-ui-muted"
-            onClick={onClear}
+            onClick={() => {
+              changeDraft('');
+              flush();
+              onClear();
+            }}
             disabled={!state.messages.length}
           >
             Clear
@@ -102,7 +203,10 @@ export function CompassChatPanel({
           <button
             type="button"
             className="rounded px-2 py-1 text-ui-muted hover:bg-ui-overlay-button"
-            onClick={onClose}
+            onClick={() => {
+              flush();
+              onClose();
+            }}
             aria-label="Close Compass"
           >
             ×
@@ -144,12 +248,17 @@ export function CompassChatPanel({
             </p>
           ),
         )}
-        {state.status === 'error' && (
-          <div className="flex items-center gap-2 text-ui-danger">
-            <span>Compass could not answer.</span>
-            <button type="button" className="underline" onClick={onRetry}>
-              Retry
-            </button>
+        {failure && (
+          <div className="flex items-center gap-2 text-ui-danger" data-compass-error="">
+            <span>
+              {failure.text}{' '}
+              <span className="text-xs opacity-70">({state.error ?? 'retry_later'})</span>
+            </span>
+            {failure.retry && (
+              <button type="button" className="underline" onClick={onRetry}>
+                Retry
+              </button>
+            )}
           </div>
         )}
         {scrolledUp && (
@@ -179,28 +288,33 @@ export function CompassChatPanel({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            send(state.draft);
+            sendDraft();
           }}
         >
           <textarea
             ref={input}
-            value={state.draft}
-            onChange={(event) => onDraft(event.target.value)}
+            value={draft}
+            onChange={(event) => changeDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') onClose();
+              if (event.key === 'Escape') {
+                flush();
+                onClose();
+              }
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                send(state.draft);
+                sendDraft();
               }
             }}
             rows={2}
+            // The overlay channel refuses a longer question or draft (liveChannel.ts isCommand).
+            maxLength={COMPASS_LIMITS.chatQuestion}
             disabled={!state.enabled || state.status === 'streaming'}
             placeholder="Ask Compass privately…"
             className="h-14 w-full resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none"
           />
           <button
             type="submit"
-            disabled={!state.draft.trim() || !state.enabled || state.status === 'streaming'}
+            disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
             className="mt-1 rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40"
           >
             Ask
