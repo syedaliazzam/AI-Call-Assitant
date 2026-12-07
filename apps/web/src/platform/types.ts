@@ -86,6 +86,8 @@ export interface OtherSideStream {
  * getPlatform() (src/platform/index.ts) returns the right implementation at start-up.
  */
 export interface Platform {
+  /** Codes-only event for the desktop shell log; absent in a browser. */
+  shellLog?: (event: string, fields?: Record<string, number | string | boolean | null>) => void;
   /** Which implementation is running: inside the desktop app, or in Chrome / Edge. */
   kind: 'desktop' | 'browser';
 
@@ -606,6 +608,8 @@ export interface AccurateEngine {
    * @returns The status after starting.
    */
   download(): Promise<AccurateStatus>;
+  /** Pauses the download without deleting any partial files. */
+  cancel(): Promise<AccurateStatus>;
   /**
    * Deletes the downloaded model.
    *

@@ -165,6 +165,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
   // re-paints when fading is on and the pointer comes and goes (ADR-0033). It starts false: the
   // overlay opens without the pointer on it (v1.0.2 started it true, which kept the panel solid).
   const [hovered, setHovered] = useState(false);
+  const [connectionCheck, setConnectionCheck] = useState<Record<string, boolean> | null>(null);
   const channel = useRef<LiveChannel | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const levels = useMemo(() => createLevelStore(), []);
@@ -324,6 +325,41 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
     [],
   );
   const releaseFocus = useCallback(() => getPlatform().releaseOverlayFocus(), []);
+  const runConnectionCheck = useCallback(async () => {
+    const check: Record<string, boolean> = {};
+    try {
+      check['app server'] = (await fetch('/login', { method: 'HEAD', cache: 'no-store' })).ok;
+    } catch {
+      check['app server'] = false;
+    }
+    try {
+      check['token endpoint'] = (
+        await fetch('/api/stt/token', { method: 'POST', cache: 'no-store' })
+      ).ok;
+    } catch {
+      check['token endpoint'] = false;
+    }
+    try {
+      check['speech provider'] =
+        (await fetch('https://api.eu.deepgram.com', { method: 'HEAD', mode: 'no-cors' })).type ===
+        'opaque';
+    } catch {
+      check['speech provider'] = false;
+    }
+    try {
+      check['speech model'] = (await getPlatform().accurate?.status())?.state === 'ready';
+    } catch {
+      check['speech model'] = false;
+    }
+    try {
+      check.microphone = !!navigator.mediaDevices?.getUserMedia;
+    } catch {
+      check.microphone = false;
+    }
+    check['system audio'] =
+      getPlatform().kind === 'desktop' || !!navigator.mediaDevices?.getDisplayMedia;
+    setConnectionCheck(check);
+  }, []);
 
   return (
     <div ref={root} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
@@ -373,6 +409,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
         // ADR-0051: the dashboard is the web app, in the system browser.
         onDashboard={() => openDashboard('/')}
         onHelp={() => openDashboard('/help')}
+        onConnectionCheck={() => void runConnectionCheck()}
         onEditSession={() => openDashboard(`/sessions/${sessionId}/edit`)}
         onProtection={changeProtection}
         windowSettings={{
@@ -389,6 +426,28 @@ export function CompactLive({ sessionId, closeOnEnd = true, email }: CompactLive
           },
         }}
       />
+      {connectionCheck && (
+        <div
+          role="dialog"
+          aria-label="Connection check"
+          className="absolute inset-x-3 bottom-3 z-40 rounded-control border border-ui-border bg-ui-surface p-3 text-sm text-ui-text shadow-modal"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <strong>Connection check</strong>
+            <button type="button" onClick={() => setConnectionCheck(null)}>
+              Close
+            </button>
+          </div>
+          {Object.entries(connectionCheck).map(([name, ok]) => (
+            <div key={name} className="flex justify-between">
+              <span>{name}</span>
+              <span className={ok ? 'text-ui-success' : 'text-ui-danger'}>
+                {ok ? 'Pass' : 'Fail'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

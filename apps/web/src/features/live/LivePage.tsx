@@ -242,6 +242,7 @@ function modelErrorMessage(error: unknown): string {
   const code = (error as { code?: string }).code;
   switch (code) {
     case 'download-network':
+    case 'download-timeout':
       return 'Paramount AI couldn’t download the speech model. Check your internet connection, then try again.';
     case 'download-checksum':
       return 'The speech model download was damaged or changed. Try again.';

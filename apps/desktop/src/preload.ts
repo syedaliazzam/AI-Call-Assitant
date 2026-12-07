@@ -47,11 +47,13 @@ import {
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   ACCURATE_DOWNLOAD_CHANNEL,
+  ACCURATE_CANCEL_CHANNEL,
   ACCURATE_REMOVE_CHANNEL,
   ACCURATE_STATUS_CHANNEL,
   ACCURATE_TRANSCRIBE_CHANNEL,
   CAPTURE_SCREENSHOT_CHANNEL,
   CALL_ACTIVE_CHANNEL,
+  SHELL_LOG_CHANNEL,
   CHECK_HOTKEYS_CHANNEL,
   CLOSE_COMPACT_CHANNEL,
   GET_PROTECTION_CHANNEL,
@@ -331,12 +333,26 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   // shell checks its type and length again); the text comes back in memory only.
   accurateStatus: () => ipcRenderer.invoke(ACCURATE_STATUS_CHANNEL),
   accurateDownload: () => ipcRenderer.invoke(ACCURATE_DOWNLOAD_CHANNEL),
+  accurateCancel: () => ipcRenderer.invoke(ACCURATE_CANCEL_CHANNEL),
   accurateRemove: () => ipcRenderer.invoke(ACCURATE_REMOVE_CHANNEL),
   accurateTranscribe: (samples: Float32Array) =>
     ipcRenderer.invoke(
       ACCURATE_TRANSCRIBE_CHANNEL,
       samples instanceof Float32Array ? samples : new Float32Array(0),
     ),
+  shellLog: (event: string, fields?: Record<string, number | string | boolean | null>) => {
+    const safeFields = Object.fromEntries(
+      Object.entries(fields ?? {}).filter(
+        ([key, value]) =>
+          /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
+          (typeof value === 'string' ||
+            typeof value === 'number' ||
+            typeof value === 'boolean' ||
+            value === null),
+      ),
+    );
+    return ipcRenderer.send(SHELL_LOG_CHANNEL, String(event).slice(0, 64), safeFields);
+  },
   // 1.5.0 (ADR-0068): meeting recording. Only plain fields, ids, a track name and the encoded bytes
   // cross (copied here, so no page object is passed on); the shell checks each value again and writes
   // only into its Recordings folder, under names it makes itself.

@@ -66,6 +66,7 @@ describe('the exposed bridge', () => {
     expect(name).toBe('kiteDesktop');
     expect(Object.keys(api).sort()).toEqual([
       // v1.0.1 (ADR-0034): accurate transcription.
+      'accurateCancel',
       'accurateDownload',
       'accurateRemove',
       'accurateStatus',
@@ -141,6 +142,7 @@ describe('the exposed bridge', () => {
       'setTranscriptHotkey',
       // 1.6.4 (ADR-0082): Escape while a voice question listens.
       'setVoiceCancelHotkey',
+      'shellLog',
       'showCallWindow',
       // 1.6.0 (ADR-0072): the native "saved to Google Drive" notification.
       'showNotice',

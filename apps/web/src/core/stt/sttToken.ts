@@ -8,6 +8,7 @@
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C2; ADR-0076
  */
 import type { SttTokenErrorCode, SttTokenResponse } from '@kite/shared';
+import { getPlatform } from '@/platform';
 
 /** Longest wait for the token, ms (the grant itself measured 0.9–2.4 s from Pakistan). */
 export const TOKEN_TIMEOUT_MS = 8_000;
@@ -45,13 +46,19 @@ export class SttTokenError extends Error {
 export async function fetchSttToken(fetchImpl: typeof fetch = fetch): Promise<SttTokenResponse> {
   let response: Response;
   try {
+    getPlatform().shellLog?.('stt-token-start');
     response = await fetchImpl('/api/stt/token', {
       method: 'POST',
       cache: 'no-store',
       signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
-  } catch {
-    throw new SttTokenError('network', 'The token request failed');
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      getPlatform().shellLog?.('stt-token-failed', { kind: 'timeout' });
+      throw new SttTokenError('network', `Token endpoint timed out after ${TOKEN_TIMEOUT_MS} ms`);
+    }
+    getPlatform().shellLog?.('stt-token-failed', { kind: 'network' });
+    throw new SttTokenError('network', 'Could not reach the token endpoint (app server)');
   }
   if (!response.ok) {
     let code: SttTokenErrorCode = 'upstream_error';
@@ -61,7 +68,8 @@ export async function fetchSttToken(fetchImpl: typeof fetch = fetch): Promise<St
     } catch {
       // Not JSON: keep the generic code.
     }
-    throw new SttTokenError(code, `Token refused (${response.status})`);
+    getPlatform().shellLog?.('stt-token-failed', { kind: 'http', status: response.status });
+    throw new SttTokenError(code, `Token endpoint returned HTTP ${response.status}`);
   }
   const body = (await response.json()) as Partial<SttTokenResponse>;
   if (
@@ -72,6 +80,7 @@ export async function fetchSttToken(fetchImpl: typeof fetch = fetch): Promise<St
   ) {
     throw new SttTokenError('upstream_error', 'The token reply was incomplete');
   }
+  getPlatform().shellLog?.('stt-token-ready', { host: body.host });
   return {
     token: body.token,
     expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 60,

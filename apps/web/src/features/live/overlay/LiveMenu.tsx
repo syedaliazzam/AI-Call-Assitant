@@ -153,6 +153,8 @@ export interface LiveMenuProps {
   onDashboard?: (() => void) | undefined;
   /** Opens the user guide, likewise. */
   onHelp?: (() => void) | undefined;
+  /** Runs the read-only first-run connection check. */
+  onConnectionCheck?: (() => void) | undefined;
   /** Opens Edit session, likewise. */
   onEditSession?: (() => void) | undefined;
   /** Puts the overlay back at the top centre, where the window can do it (before desktop 1.3.0). */
@@ -242,6 +244,13 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
         )}
         {props.onHelp && (
           <MenuAction label="Get help" icon={<LifeBuoy {...ICON} />} out onSelect={props.onHelp} />
+        )}
+        {props.onConnectionCheck && (
+          <MenuAction
+            label="Run connection check"
+            icon={<LifeBuoy {...ICON} />}
+            onSelect={props.onConnectionCheck}
+          />
         )}
         <MenuSwitch
           label={PRIVATE_LABEL}

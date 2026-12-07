@@ -263,6 +263,8 @@ export interface CompactViewProps {
   onDashboard?: () => void;
   /** Opens the user guide, likewise. */
   onHelp?: () => void;
+  /** Runs the read-only connection check dialog. */
+  onConnectionCheck?: () => void;
   /** Opens Edit session, likewise. */
   onEditSession?: () => void;
   /** True for the see-through panels (the desktop window); otherwise they are solid. */
@@ -1462,6 +1464,14 @@ export function CompactView(props: CompactViewProps) {
                   ? () => {
                       setPopup(null);
                       props.onHelp?.();
+                    }
+                  : undefined
+              }
+              onConnectionCheck={
+                props.onConnectionCheck
+                  ? () => {
+                      setPopup(null);
+                      props.onConnectionCheck?.();
                     }
                   : undefined
               }

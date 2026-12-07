@@ -116,12 +116,16 @@ export const SIZE_PANEL_CHANNEL = 'kite:size-panel';
 
 /** The page says whether a live call is going on (send; a boolean). Updates wait for it. */
 export const CALL_ACTIVE_CHANNEL = 'kite:call-active';
+/** Renderer diagnostic event for the codes-only shell log. */
+export const SHELL_LOG_CHANNEL = 'kite:shell-log';
 
 /** v1.0.1 (ADR-0034): the accurate-transcription engine's state (invoke; returns AccurateStatus). */
 export const ACCURATE_STATUS_CHANNEL = 'kite:accurate-status';
 
 /** v1.0.1: start or resume the model download (invoke; returns AccurateStatus at once). */
 export const ACCURATE_DOWNLOAD_CHANNEL = 'kite:accurate-download';
+/** v1.0.1: pause the accurate model download without deleting partial files. */
+export const ACCURATE_CANCEL_CHANNEL = 'kite:accurate-cancel';
 
 /** v1.0.1: delete the downloaded model (invoke; returns AccurateStatus). */
 export const ACCURATE_REMOVE_CHANNEL = 'kite:accurate-remove';
