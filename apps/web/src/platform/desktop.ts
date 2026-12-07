@@ -197,6 +197,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     offersPlatformChoice: false,
     version: bridge.version,
     os: bridge.os,
+    shellLog: (event, fields) => bridge.shellLog?.(event, fields),
 
     // The page calls getUserMedia exactly as in a browser; the shell grants the microphone
     // permission for the Kite origin only (Stage 5, security.ts). Needed on Day 1 for the
@@ -692,6 +693,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         ? {
             status: () => bridge.accurateStatus!(),
             download: () => bridge.accurateDownload!(),
+            cancel: () => bridge.accurateCancel ? bridge.accurateCancel() : bridge.accurateStatus!(),
             remove: () => bridge.accurateRemove!(),
             transcribe: (samples: Float32Array) =>
               bridge.accurateTranscribe!(samples).catch(() => ({

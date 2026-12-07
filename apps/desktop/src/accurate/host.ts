@@ -18,6 +18,7 @@ import { ACCURATE_MAX_SECONDS, type AccurateResult, type AccurateStatus } from '
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import {
   ACCURATE_DOWNLOAD_CHANNEL,
+  ACCURATE_CANCEL_CHANNEL,
   ACCURATE_REMOVE_CHANNEL,
   ACCURATE_STATUS_CHANNEL,
   ACCURATE_TRANSCRIBE_CHANNEL,
@@ -73,6 +74,8 @@ export interface AccurateHost {
   status: () => Promise<AccurateStatus>;
   /** Starts or resumes the download. */
   download: () => Promise<AccurateStatus>;
+  /** Pauses the download while preserving partial files. */
+  cancel: () => Promise<AccurateStatus>;
   /** Deletes the model. */
   remove: () => Promise<AccurateStatus>;
   /** Transcribes one utterance. */
@@ -188,6 +191,12 @@ export function createAccurateHost(
     return status();
   };
 
+  const cancel = async (): Promise<AccurateStatus> => {
+    downloading?.abort();
+    downloading = null;
+    return status();
+  };
+
   /**
    * Starts the worker and loads the model once.
    *
@@ -262,7 +271,7 @@ export function createAccurateHost(
     return result;
   };
 
-  return { status, download, remove, transcribe };
+  return { status, download, cancel, remove, transcribe };
 }
 
 /**
@@ -339,6 +348,10 @@ export function installAccurate(deps: AccurateDeps): AccurateHost {
   deps.ipcMain.handle(
     ACCURATE_REMOVE_CHANNEL,
     guard(() => host.remove()),
+  );
+  deps.ipcMain.handle(
+    ACCURATE_CANCEL_CHANNEL,
+    guard(() => host.cancel()),
   );
   deps.ipcMain.handle(
     ACCURATE_TRANSCRIBE_CHANNEL,

@@ -24,7 +24,12 @@ export const STT_CACHE_NAME = 'kite-stt-v2';
 export const OLD_STT_CACHE_NAMES: readonly string[] = ['kite-stt-v1'];
 
 /** Why a download failed. */
-export type DownloadErrorKind = 'checksum' | 'network' | 'quota' | 'aborted';
+export type DownloadErrorKind = 'checksum' | 'network' | 'quota' | 'aborted' | 'timeout';
+
+/** Maximum time allowed for one model file request. */
+export const DOWNLOAD_TIMEOUT_MS = 30_000;
+/** Maximum number of attempts for one model file. */
+export const DOWNLOAD_MAX_ATTEMPTS = 3;
 
 /** A download failure, with the file it happened on. */
 export class ModelDownloadError extends Error {
@@ -244,7 +249,22 @@ export async function downloadModelFiles(
     const bytes = new Uint8Array(file.bytes);
     let received = 0;
     try {
-      const response = await deps.fetch(file.url, { signal, redirect: 'follow' });
+      let response: Response | undefined;
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= DOWNLOAD_MAX_ATTEMPTS; attempt += 1) {
+        const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+        const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        try {
+          response = await deps.fetch(file.url, { signal: requestSignal, redirect: 'follow' });
+          if (response.ok && response.body) break;
+          lastError = new ModelDownloadError('network', file.name, `HTTP ${response.status} for ${file.name}`);
+        } catch (error) {
+          lastError = error;
+          if (signal?.aborted) throw error;
+          if (timeout.aborted) lastError = new ModelDownloadError('timeout', file.name, `Timed out downloading ${file.name}`);
+        }
+      }
+      if (!response?.ok || !response.body) throw lastError ?? new Error('No response');
       if (!response.ok || !response.body) {
         throw new ModelDownloadError(
           'network',

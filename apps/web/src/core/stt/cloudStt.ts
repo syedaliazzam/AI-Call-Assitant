@@ -35,6 +35,7 @@
  * Architecture: docs/investigations/2026-11-13-production-readiness.md C1–C9; ADR-0076
  */
 import { TARGET_SAMPLE_RATE } from '../audio/resample';
+import { getPlatform } from '@/platform';
 import {
   CLOUD_CHUNK_SAMPLES,
   CLOUD_WORKLET_NAME,
@@ -508,10 +509,12 @@ export function createCloudStt(options: CloudSttOptions): CloudStt {
         state.kind = kind;
         return socket;
       } catch {
+        getPlatform().shellLog?.('deepgram-websocket-failed', { channel, optional });
         trace('socket-open-failed', { channel, ms: deps.now() - startedAt, optional, kind });
       }
     }
-    throw new Error('No socket opened');
+    getPlatform().shellLog?.('deepgram-websocket-failed', { kind: 'timeout' });
+    throw new Error(`Deepgram WebSocket failed (${reply.host}) after ${OPEN_TIMEOUT_MS} ms`);
   }
 
   /**

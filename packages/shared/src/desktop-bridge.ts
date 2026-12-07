@@ -47,6 +47,8 @@ export type DesktopOs = 'mac' | 'windows' | 'linux';
  * - Day 5: `captureScreenshot()`, `openCompactView(sessionId)`, `setShareProtection(on)`.
  */
 export interface KiteDesktopApi {
+  /** Writes a codes-only diagnostic event to the shell log. */
+  shellLog?: (event: string, fields?: Record<string, number | string | boolean | null>) => void;
   /** Version of the desktop shell, for example '0.1.0'. Shown in the sidebar footer (Stage 5). */
   version: string;
   /** Operating system the shell runs on. */
@@ -169,6 +171,8 @@ export interface KiteDesktopApi {
    * @returns The state after starting.
    */
   accurateDownload?: () => Promise<AccurateStatus>;
+  /** v1.0.1: pauses the accurate model download and preserves partial files. */
+  accurateCancel?: () => Promise<AccurateStatus>;
   /**
    * v1.0.1: deletes the downloaded model (and stops a download), freeing the disk space.
    *

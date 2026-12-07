@@ -87,6 +87,7 @@ import {
   PREPARE_CALL_WINDOW_CHANNEL,
   RELEASE_CALL_WINDOW_CHANNEL,
   SIZE_PANEL_CHANNEL,
+  SHELL_LOG_CHANNEL,
   WINDOW_CONTROL_CHANNEL,
 } from './channels';
 import { APP_NAME, loadConfig, pinnedDataFolder, type DesktopConfig } from './config';
@@ -781,6 +782,16 @@ function start(): void {
       version: app.getVersion(),
       platform: process.platform,
       os: os.release(),
+    });
+    ipcMain.on(SHELL_LOG_CHANNEL, (event, name, fields) => {
+      if (!isKiteSender(event, config.allowedOrigin) || typeof name !== 'string') return;
+      const safe = Object.fromEntries(
+        Object.entries(fields ?? {}).filter(([key, value]) =>
+          /^[a-z][a-z0-9-]{0,31}$/.test(key) &&
+          (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null),
+        ),
+      );
+      shellLog?.log(name.slice(0, 64), safe as Record<string, string | number | boolean | null>);
     });
     // Windows 1.7.8 (ADR-0150): before any window (Windows names its taskbar button when the window appears), a
     // Start-menu shortcut that a development run left with this app's ID gets the development ID, so Windows names
