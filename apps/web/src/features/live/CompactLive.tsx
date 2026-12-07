@@ -74,7 +74,7 @@ const subscribeNever = () => () => {};
  *
  * @returns True on macOS.
  */
-const isMac = () => getPlatform().hotkeyModifier() === 'Ã¢Å’Ëœ';
+const isMac = () => getPlatform().hotkeyModifier() === ' + [char]0x2318 + ';
 
 /**
  * Creates the store the level bars read, so the levels redraw only them.
