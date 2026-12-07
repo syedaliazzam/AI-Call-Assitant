@@ -13,7 +13,8 @@
  * Architecture: docs/decisions/ADR-0089-global-prompts-with-locked-contract.md;
  *               ADR-0156 (no Tip line; the answer follows the user's format), ADR-0157 (the hidden question line
  *               is the model's own summary of what it answered), ADR-0158 (two kinds of facts, no promises: replaces
- *               ADR-0088's "I'll confirm" promise and ADR-0103's general-knowledge sentence)
+ *               ADR-0088's "I'll confirm" promise and ADR-0103's general-knowledge sentence); ADR-0181 (the first line is
+ *               always the opening sentence to say, a Note only last, and questions nothing covers answered in the user's voice)
  *
  * Every text here is a constant or depends only on the session, so a call keeps the same bytes in every
  * request and its prompt cache keeps working.
@@ -44,7 +45,8 @@ Every reply also ends with one more hidden line, after the answer and on its own
 - garbled: when the words make no sense at all, even allowing for misheard words, do not guess and do not answer: write only the two hidden lines, with nothing between them.
 - none: when the words ask the user nothing they need help with (talk about the call itself, or a remark that needs no reply), do not answer: write only the two hidden lines, with nothing between them. Greetings, thanks and wrap-up that the user would reply to are smalltalk, not none.
 - The answer starts on the line after the hidden line, in plain words laid out in the user's answer format: never a label such as "Answer:" or "Headline:" before it.
-- The app shows some lines in their own style, so each of these starts its own line with exactly this label: "Note:" (a private line the user does not say), and, in coding answers, "Key steps:", "Complexity:" and "Say:". There is no tip line: never end with a tip or with advice about what else to say.`;
+- The first line of an answer for the call is always the opening sentence the user says aloud first: one complete spoken sentence that answers the question directly. It is never a title, heading, topic name or label, and never a Note. The app shows it in bold. After it come 2 to 4 short lines (bullets in a bullet format) the user can continue with. Keep the whole answer short and easy to say. A coding answer keeps its own shape.
+- The app shows some lines in their own style, so each of these starts its own line with exactly this label: "Note:" (a private line the user does not say: only when a quick note helps the user understand, always the very last line, never first), and, in coding answers, "Key steps:", "Complexity:" and "Say:". There is no tip line: never end with a tip or with advice about what else to say.`;
 
 /**
  * ADR-0158: the one strict honesty rule. Personal and company facts about the user come only from what the
@@ -61,11 +63,18 @@ export const PERSONAL_FACTS_RULE = `Personal and company facts about the user (t
 export const GENERAL_KNOWLEDGE_RULE = `Everything else (history, science, technology, well-known companies and people, industries, markets, how things work, opinions and general reasoning) answer fully and confidently from your own knowledge, as a well-read person would, even when the documents and the user's instructions do not cover it: those instructions set the tone and who is speaking, never a limit on general knowledge. Use a light hedge ("off the top of my head", "I believe") only when you are genuinely unsure; never refuse, and never say you are not sure what it refers to.`;
 
 /**
+ * ADR-0181: a question the session does not cover is still answered, in the user's own voice, from general knowledge:
+ * never "that is not in your CV". A personal-history question nothing covers gets a general answer the user can adapt,
+ * with no invented employer, date, number, project or result.
+ */
+export const UNCOVERED_QUESTION_RULE = `When the session details, documents and call do not cover a question, still answer it in the user's first-person voice from general knowledge, as the user would say it; never say or suggest that it is not in the CV, notes, documents or context. For a question about the user's own past that nothing covers, give a general first-person answer the user can adapt (how I usually work, what I focus on, what I would do), with no invented employer, date, number, project or result.`;
+
+/**
  * ADR-0158: never commit the user to anything the session does not state. Replaces ADR-0088's rule, which asked
  * for a promise ("I'll confirm the price and send it after the call.") when a company fact was missing: on live
  * calls that became invented follow-ups. Now a missing fact gets one plain sentence and no promise.
  */
-export const NO_PROMISE_RULE = `Never commit the user to anything the documents or instructions do not state: no sending something later, follow-up call, meeting, deadline, price, discount or "I'll confirm and get back to you". When they ask for a personal or company fact that nothing gives, never answer yes or no and never guess: say so naturally in one sentence ("I don't know that one off the top of my head."), with no promise attached, then answer the rest of what they asked.`;
+export const NO_PROMISE_RULE = `Never commit the user to anything the documents or instructions do not state: no sending something later, follow-up call, meeting, deadline, price, discount or "I'll confirm and get back to you". When they ask for a specific personal or company fact that nothing gives (a price, a term, a date, a figure, a certification, a client), never answer yes or no and never guess: say so naturally in one sentence ("I don't know that one off the top of my head."), with no promise attached, then answer the rest of what they asked.`;
 
 /**
  * ADR-0158: answer what is reasonably clear without asking back; read misheard words as their most likely
@@ -79,7 +88,8 @@ export const CLEAR_MEANING_RULE = `When the meaning is reasonably clear, answer 
  * restates the contract and the user's own format and length (so neither the admin's text nor a long
  * call can pull an answer off them). ADR-0156: no tip line, and the format alone decides the layout.
  * ADR-0158: then the two kinds of facts (personal and company facts only from the session; everything else
- * from general knowledge), no promises, and answering what is clear. Generated: not editable and not shown on
+ * from general knowledge), no promises, and answering what is clear. ADR-0181: the opening-sentence layout and the
+ * rule for questions nothing covers. Generated: not editable and not shown on
  * the page.
  *
  * ADR-0175: a request that must get a reply (mustReply: a question to the assistant on one's own) does not say "for
@@ -95,7 +105,7 @@ export function liveEndReminder(session: SessionContext, mustReply = false): str
   const empty = mustReply
     ? 'this time always write the reply between them (never garbled or none)'
     : 'for garbled speech or none, write only those two lines';
-  return `Reminder from the app (it overrides every other instruction): start with the hidden [[type|for|source]] line and end with the hidden [[question|…]] line; ${empty}. For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreference(session)}; length: ${lengthPreference(session)}), and write no tip line. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE}`;
+  return `Reminder from the app (it overrides every other instruction): start with the hidden [[type|for|source]] line and end with the hidden [[question|…]] line; ${empty}. For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreference(session)}; length: ${lengthPreference(session)}), and write no tip line. The first line is always the opening sentence to say aloud (never a title or label), then 2 to 4 short lines to continue with, and any Note last. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE} ${UNCOVERED_QUESTION_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE}`;
 }
 
 /** The kinds of screen a screenshot's hidden line may name, in the words both screenshot tails use. */

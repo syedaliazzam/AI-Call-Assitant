@@ -5,7 +5,8 @@
  * prompt's "Two kinds of facts" section). They replace ADR-0088's "I'll confirm and send it after the call"
  * promise: personal and company facts stay strict (never invented); everything else is answered from general
  * knowledge; nothing commits the user to a follow-up; a missing fact gets one plain sentence. Also checks that a
- * rollback (v-previous) keeps its own bytes. All session text is invented.
+ * rollback (v-previous) keeps its own bytes. ADR-0181: a question nothing covers is answered in the user's voice
+ * (UNCOVERED_QUESTION_RULE), and the first line is always the opening sentence to say. All session text is invented.
  */
 import type { AnswerRequest } from '@kite/shared';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +17,7 @@ import {
   LIVE_CONTRACT,
   NO_PROMISE_RULE,
   PERSONAL_FACTS_RULE,
+  UNCOVERED_QUESTION_RULE,
 } from '@/server/prompts/contract';
 import { DEFAULT_LIVE_PROMPT } from '@/server/prompts/defaults';
 import { CALL_REMINDER_PREVIOUS } from '@/server/prompts/rules-previous';
@@ -107,6 +109,7 @@ describe('the two kinds of facts (ADR-0158)', () => {
     const order = [
       PERSONAL_FACTS_RULE,
       GENERAL_KNOWLEDGE_RULE,
+      UNCOVERED_QUESTION_RULE,
       NO_PROMISE_RULE,
       CLEAR_MEANING_RULE,
     ].map((rule) => tail.indexOf(rule));
@@ -168,5 +171,44 @@ describe('clear meaning, mishearings and pushback (ADR-0158, Fixes 5 and 6)', ()
     expect(DEFAULT_LIVE_PROMPT).toContain(
       '- unclear: only when the words truly cannot be understood, even allowing for misheard words',
     );
+  });
+});
+
+describe('questions nothing covers, and the opening sentence (ADR-0181)', () => {
+  it("answers a question nothing covers in the user's voice, never pointing at the CV or context", () => {
+    expect(UNCOVERED_QUESTION_RULE).toContain("still answer it in the user's first-person voice");
+    expect(UNCOVERED_QUESTION_RULE).toContain(
+      'never say or suggest that it is not in the CV, notes, documents or context',
+    );
+    expect(DEFAULT_LIVE_PROMPT).toContain(
+      'Never say or hint that it is not in the CV, the notes, the documents or the context.',
+    );
+  });
+
+  it('gives a general answer to adapt for personal history nothing covers, with no invented facts', () => {
+    expect(UNCOVERED_QUESTION_RULE).toContain('general first-person answer the user can adapt');
+    expect(UNCOVERED_QUESTION_RULE).toContain(
+      'no invented employer, date, number, project or result',
+    );
+    // The "don't know" sentence is only for a specific fact, such as a price or a date.
+    expect(NO_PROMISE_RULE).toContain(
+      'a specific personal or company fact that nothing gives (a price',
+    );
+  });
+
+  it('makes the first line the opening sentence to say, with 2 to 4 lines after it and a Note only last', () => {
+    expect(LIVE_CONTRACT).toContain(
+      'The first line of an answer for the call is always the opening sentence the user says aloud first',
+    );
+    expect(LIVE_CONTRACT).toContain(
+      'It is never a title, heading, topic name or label, and never a Note.',
+    );
+    expect(LIVE_CONTRACT).toContain('After it come 2 to 4 short lines');
+    expect(LIVE_CONTRACT).toContain('always the very last line, never first');
+    const tail = tailOf(REQUEST);
+    expect(tail).toContain(
+      'The first line is always the opening sentence to say aloud (never a title or label), then 2 to 4 short lines to continue with, and any Note last.',
+    );
+    expect(allText(REQUEST)).toContain(UNCOVERED_QUESTION_RULE);
   });
 });

@@ -247,10 +247,13 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
               {/* Claude's cleaned question once it arrives; the raw words until then. ADR-0115: a muted
                   "Question:" label before it (Parakeet's word), inside the accent bar: smaller, lighter and
                   grey, so the question stays the title. The label is hidden from screen readers (the
-                  paragraph is already named "Question") and left out of a text selection (select-none). */}
+                  paragraph is already named "Question") and left out of a text selection (select-none).
+                  ADR-0181: a long question wraps inside the panel at every size: never clipped and never scrolled
+                  sideways (normal white space, breaks inside a long word or link, never wider than the panel). It
+                  does not change the panel's or the window's size: the scroll area's width is size-contained. */}
               <p
                 aria-label="Question"
-                className="border-l-2 border-ui-accent-fill pl-2.5 text-[15px] font-semibold leading-snug text-ui-heading"
+                className="min-w-0 max-w-full whitespace-normal border-l-2 border-ui-accent-fill pl-2.5 text-[15px] font-semibold leading-snug text-ui-heading [overflow-wrap:anywhere]"
               >
                 <span
                   aria-hidden="true"

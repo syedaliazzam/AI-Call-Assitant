@@ -1,8 +1,8 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.93.0"
+version: "4.94.0"
 status: "Current: the single document the team builds from"
-date: "2026-12-04"
+date: "2026-12-08"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
 authoritative_source: "docs/architecture/kite-architecture-v3.1.md"
 doc_label: "ARCHITECTURE AND BUILD PLAN"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.93.0, **Current**: the only document to build from |
+| Version | 4.94.0, **Current**: the only document to build from |
+| Changes in 4.94.0 | **Answers open with the sentence to say** (ADR-0181; web only). §6.1: the live contract, its end reminder, the format meanings and the default prompt make the first line always the opening sentence to say aloud (never a title or label), then 2 to 4 short lines, and a "Note:" only last; a question the session does not cover is answered in the user's first-person voice from general knowledge, never "not in your CV", with no invented personal facts. §5: the answer line is bold at body size (no heading size), the private note is labelled "Note:", and long question text wraps in the answer panels. No hotkey, overlay layout, content-protection, Compass or desktop change. |
 | Changes in 4.93.0 | **Stable cross-platform overlay and scoped editing keys** (ADR-0179; ADR-0174 amended; web, Windows 1.7.13, Mac 1.8.9). §5 / §7.3: the overlay reasserts topmost on lifecycle/display changes and while visible; Mac joins all Spaces/full-screen Spaces; hit testing resets on mode/show transitions. Labelled/icon-only controls are an explicit saved choice; Display holds Zoom, Theme and opacity; panel controls and remembered edge/corner resizing are explicit. Previous/next is Ctrl/⌘+←/→, Clear answers Ctrl/⌘+Backspace and Clear transcript Ctrl/⌘+Shift+Backspace; former Ctrl+Alt/⌘⌥ forms are silent backups. These conflict-prone keys are held only while a live overlay is fully visible. Content protection and taskbar/Dock presence are unchanged. |
 | Changes in 4.92.0 | **Editable answers and Saved answers for presenting** (ADR-0178; web only). §5: every finished answer card (call window and overlay) has Edit: Save keeps the edited text beside the generated one (shown with "Edited"; later answers are still built from the generated text) and adds the answer to Saved answers; Restore original brings the generated text back. The overlay answer strip's Saved toggle shows only the saved answers, one at a time, in large text, with Rename, Earlier, Later and Delete; the existing previous / next keys move between them. §7.4: `answers.editedText`; `sessions.savedAnswers` (answer id, name, text, saved time; at most 50), written only in a transaction by `core/storage/savedAnswers.ts`. No new hotkey, desktop change or Claude request. |
 | Changes in 4.91.1 | **Plan card redesign; longer live replies** (ADR-0176 and ADR-0175 addenda; web only). §6.4: the plan card shows the goal line, meeting type and length and its state, then the goals under "What we need to learn / say / agree" and a folded "Nice to have", one line each; "done when", questions, source and "Move to" show only in a focused row; drag moves a goal between sections (its kind follows, as with the old kind chip); "More" (folded) holds the talking points and words to listen for. No change to the planner, prompts, data or save path. A live run may now write 600 output tokens (was 300): 11 of 18 runs in a call log stopped at exactly 300 and failed as bad JSON. |

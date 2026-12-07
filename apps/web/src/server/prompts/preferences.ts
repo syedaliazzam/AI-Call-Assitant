@@ -9,7 +9,8 @@
  *          (the automatic end reminder restates the format and length)
  * Depends on: @kite/shared (SessionContext)
  * Architecture: docs/decisions/ADR-0089-global-prompts-with-locked-contract.md; ADR-0156 (the format alone
- *               decides the layout: "paragraph" is spoken paragraphs with no bullets; bullets start "- ")
+ *               decides the layout: "paragraph" is spoken paragraphs with no bullets; bullets start "- "); ADR-0181
+ *               (every format opens with the sentence to say aloud, then 2 to 4 short lines)
  *
  * Constants only, and the same session always gives the same words, so the cached session block keeps
  * its bytes for the whole call.
@@ -31,16 +32,17 @@ export const PREFERENCES_HEADING =
 
 /**
  * What each answer format means (the value the user picked in the session). ADR-0156: "paragraph" (shown as
- * "Read it out") is spoken paragraphs with no bullets, lists, labels or headline; the bullet formats name the
- * "- " mark, so the card can show exactly what was chosen.
+ * "Read it out") is spoken lines with no bullets, lists, labels or headline; the bullet formats name the
+ * "- " mark, so the card can show exactly what was chosen. ADR-0181: every format opens with one sentence the user
+ * says aloud first (the card shows it in bold), never a title, then 2 to 4 short lines to continue with.
  */
 export const FORMAT_MEANINGS: Readonly<Record<string, string>> = {
   'headline+bullets':
-    'a headline of one sentence of at most 12 words (usually 5 to 10) that the user can say as it is and that answers the question directly, the gist only; then 2 to 4 short bullet points, each on its own line starting "- ", with the supporting details',
+    'an opening line the user says aloud first: one sentence of at most 12 words (usually 6 to 12), a complete spoken sentence that answers the question directly, never a title or label; then 2 to 4 short bullet points, each on its own line starting "- ", that the user can continue with',
   paragraph:
-    'natural spoken sentences the user can read out word for word: one short paragraph, or for a longer answer two or three short paragraphs with a blank line between them, starting with the direct answer; never bullets, numbered lists, labels or a separate headline line',
+    'natural spoken sentences the user can read out word for word: first the opening sentence on its own line, which answers the question directly and is said first; then 2 to 4 short lines of one or two sentences each, each on its own line, that the user can continue with; never bullets, numbered lists, labels or a title',
   bullets:
-    'only short bullet points, at most 5, each on its own line starting "- ", with no headline; the first bullet gives the direct answer',
+    'the opening sentence on its own line with no bullet mark, which answers the question directly and is said first (never a title or label); then only short bullet points, 2 to 4, each on its own line starting "- ", that the user can continue with',
 };
 
 /** What each answer length means: how long the whole answer takes to say. */
