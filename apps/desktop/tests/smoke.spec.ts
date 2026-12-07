@@ -2,11 +2,11 @@
  * Smoke test for the Electron shell (apps/desktop/src/main.ts, preload.ts, security.ts).
  * Launches the built app (dist/), or the installed app when KITE_INSTALLED_EXE names its
  * Paramount AI.exe (Day 6 Stage 3), always on a temporary profile, with KITE_URL pointing at a local test
- * page and checks: the home panel opens at 400×560 on /home and keeps to its own pages (v1.1.0);
- * it opens the main window at 1280×820; a web app with no /home opens the main window instead;
+ * page and checks: the home panel opens at 400Ã—560 on /home and keeps to its own pages (v1.1.0);
+ * it opens the main window at 1280Ã—820; a web app with no /home opens the main window instead;
  * Private covers every window type, by a real screen capture on Windows (ADR-0042); the overlay is
  * see-through; window.kiteDesktop is exactly its methods and frozen; captureScreenshot() returns a
- * PNG scaled to ≤ 1,568 px for the Kite page, and a frame from another origin has no bridge;
+ * PNG scaled to â‰¤ 1,568 px for the Kite page, and a frame from another origin has no bridge;
  * the compact window opens at /compact/[id] always on top and unfocused, unprotected by default
  * and protected once the user turns it on, refuses a
  * bad id and closes on request; on Windows, a real desktopCapturer screen capture leaves the
@@ -37,7 +37,7 @@ import {
   type Page,
 } from '@playwright/test';
 
-/** apps/desktop (the Electron app folder: package.json "main" → dist/main.js). */
+/** apps/desktop (the Electron app folder: package.json "main" â†’ dist/main.js). */
 const APP_DIR = path.join(__dirname, '..');
 
 /** The fixture page served as the "Kite web app". */
@@ -135,7 +135,7 @@ test.afterAll(async () => {
   other?.server.close();
 });
 
-test('opens the home panel at 400×560 on /home, the only window (v1.1.0, ADR-0041)', async () => {
+test('opens the home panel at 400Ã—560 on /home, the only window (v1.1.0, ADR-0041)', async () => {
   expect(page.url()).toBe(`${kite.origin}/home`);
   await expect(page.locator('#heading')).toHaveText('Kite smoke test page');
   // Shown once painted, which an installed app takes a moment longer to do.
@@ -166,7 +166,7 @@ test('the panel keeps to its own pages: anywhere else goes back to /home', async
   await page.waitForURL(`${kite.origin}/home`);
 });
 
-test('the panel opens a page in the main window at 1280×820, and stays open', async () => {
+test('the panel opens a page in the main window at 1280Ã—820, and stays open', async () => {
   const opened = app.waitForEvent('window');
   await page.evaluate(() => window.kiteDesktop!.openPagesWindow!('/'));
   // From here on the tests talk through the main window, as the web app's pages do.
@@ -179,9 +179,9 @@ test('the panel opens a page in the main window at 1280×820, and stays open', a
     workArea: screen.getPrimaryDisplay().workAreaSize,
   }));
   const main = sizes.find(([width = 0]) => width > 500)!;
-  // Electron shrinks a window to fit the screen's work area (for example 1280×720 on a
-  // 1920×1080 laptop at 150% scaling), so compare against the size that fits. A shrunk side may
-  // come out a few pixels smaller (macOS on a 1024×768 runner: 674 for a 677 px work area).
+  // Electron shrinks a window to fit the screen's work area (for example 1280Ã—720 on a
+  // 1920Ã—1080 laptop at 150% scaling), so compare against the size that fits. A shrunk side may
+  // come out a few pixels smaller (macOS on a 1024Ã—768 runner: 674 for a 677 px work area).
   /**
    * Checks one side: exactly the wanted size when it fits, else within 8 px of the space.
    *
@@ -1026,7 +1026,7 @@ test('window icon (Windows): the taskbar icon is the green parrot logo (UI U4, A
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'desktop-window-icon.png'), Buffer.from(icon!.png, 'base64'));
   }
-  console.log(`[smoke] window icon ${icon!.width}×${icon!.height}, ${icon!.green} green pixels`);
+  console.log(`[smoke] window icon ${icon!.width}Ã—${icon!.height}, ${icon!.green} green pixels`);
 });
 
 test('gives the page no Node.js access', async () => {
