@@ -125,6 +125,8 @@ describe('the exposed bridge', () => {
       'setCallActive',
       // v1.2.0 (spec S14): the chat bar's shortcut.
       'setChatHotkey',
+      // Manual Compass is gated by the live session.
+      'setCompassHotkey',
       'setHotkeysEnabled',
       // v1.3.0 (ADR-0055): click-through over the overlay's gaps.
       'setOverlayClickThrough',
@@ -173,6 +175,18 @@ describe('the exposed bridge', () => {
     expect(ipcRenderer.invoke.mock.calls).toEqual([
       [TRANSCRIPT_HOTKEY_CHANNEL, true],
       [TRANSCRIPT_HOTKEY_CHANNEL, false],
+    ]);
+  });
+
+  it('setCompassHotkey sends only a boolean on its channel', async () => {
+    const [, api] = exposeCalls[0]!;
+    const { COMPASS_HOTKEY_CHANNEL } = await import('../../src/channels');
+    ipcRenderer.invoke.mockClear();
+    await api.setCompassHotkey(true);
+    await api.setCompassHotkey('yes');
+    expect(ipcRenderer.invoke.mock.calls).toEqual([
+      [COMPASS_HOTKEY_CHANNEL, true],
+      [COMPASS_HOTKEY_CHANNEL, false],
     ]);
   });
 
