@@ -10,7 +10,7 @@
  * Used by: src/platform/index.ts (getPlatform)
  * Depends on: @kite/shared (KiteDesktopApi), src/platform/types.ts, errors.ts, media.ts,
  *             keymap.ts
- * Architecture: docs/architecture/kite-architecture-v3.1.md Â§3.3 (desktop column), Â§7.3
+ * Architecture: docs/architecture/kite-architecture-v3.1.md Ã‚Â§3.3 (desktop column), Ã‚Â§7.3
  */
 import type {
   DesktopOs,
@@ -25,13 +25,13 @@ import type {
   ScreenshotScreen,
   ShareProtectionState,
   WindowControlAction,
-} from "@kite/shared";
-import { LINK_CODE_PATTERN, worksInPage } from "@kite/shared";
-import { installDesktopDocument } from "./desktopDocument";
-import { CaptureError } from "./errors";
-import { listenForAskKite, listenForHotkeys } from "./keymap";
-import { desktopDriveHost } from "./drive";
-import { desktopRecordingHost } from "./recording";
+} from '@kite/shared';
+import { LINK_CODE_PATTERN, worksInPage } from '@kite/shared';
+import { installDesktopDocument } from './desktopDocument';
+import { CaptureError } from './errors';
+import { listenForAskKite, listenForHotkeys } from './keymap';
+import { desktopDriveHost } from './drive';
+import { desktopRecordingHost } from './recording';
 import {
   defaultOutputKind,
   listMicrophones,
@@ -40,8 +40,8 @@ import {
   stopAllTracks,
   watchBatteryState,
   type DisplayCaptureOptions,
-} from "./media";
-import type { MacPermissionsHost, Platform } from "./types";
+} from './media';
+import type { MacPermissionsHost, Platform } from './types';
 
 /**
  * What the desktop page asks for. The shell (apps/desktop/src/media.ts) answers for the Kite
@@ -71,9 +71,9 @@ export const DESKTOP_DISPLAY_OPTIONS: DisplayCaptureOptions = {
  * @returns Text for the user.
  */
 function noSystemAudioMessage(os: DesktopOs): string {
-  return os === "mac"
-    ? "This version of macOS canâ€™t share your computerâ€™s sound with Paramount AI (macOS 14.2 or later is needed). Use Paramount AI in Chrome and share the meeting tab with its audio instead."
-    : "Paramount AI couldnâ€™t capture your computerâ€™s sound. Use Paramount AI in Chrome and share the meeting tab with its audio instead.";
+  return os === 'mac'
+    ? 'This version of macOS canÃ¢â‚¬â„¢t share your computerÃ¢â‚¬â„¢s sound with Paramount AI (macOS 14.2 or later is needed). Use Paramount AI in Chrome and share the meeting tab with its audio instead.'
+    : 'Paramount AI couldnÃ¢â‚¬â„¢t capture your computerÃ¢â‚¬â„¢s sound. Use Paramount AI in Chrome and share the meeting tab with its audio instead.';
 }
 
 /**
@@ -85,9 +85,9 @@ function noSystemAudioMessage(os: DesktopOs): string {
  * @returns Text for the user.
  */
 function endedAudioMessage(os: DesktopOs): string {
-  return os === "mac"
-    ? "Paramount AI is not allowed to record system audio. Allow Paramount AI under System Settings â†’ Privacy & Security â†’ Screen & System Audio Recording, then quit and reopen Paramount AI and connect again."
-    : "Paramount AI couldnâ€™t capture your computerâ€™s sound. Try again; if it keeps failing, use Paramount AI in Chrome and share the meeting tab with its audio.";
+  return os === 'mac'
+    ? 'Paramount AI is not allowed to record system audio. Allow Paramount AI under System Settings Ã¢â€ â€™ Privacy & Security Ã¢â€ â€™ Screen & System Audio Recording, then quit and reopen Paramount AI and connect again.'
+    : 'Paramount AI couldnÃ¢â‚¬â„¢t capture your computerÃ¢â‚¬â„¢s sound. Try again; if it keeps failing, use Paramount AI in Chrome and share the meeting tab with its audio.';
 }
 
 /**
@@ -97,17 +97,10 @@ function endedAudioMessage(os: DesktopOs): string {
  * @returns The host, or null.
  * Called from: createDesktopPlatform(); tests
  */
-export function desktopMacPermissions(
-  bridge: KiteDesktopApi,
-): MacPermissionsHost | null {
-  const {
-    macPermissions,
-    requestMacPermission,
-    openMacPrivacySettings,
-    relaunchApp,
-  } = bridge;
+export function desktopMacPermissions(bridge: KiteDesktopApi): MacPermissionsHost | null {
+  const { macPermissions, requestMacPermission, openMacPrivacySettings, relaunchApp } = bridge;
   if (
-    bridge.os !== "mac" ||
+    bridge.os !== 'mac' ||
     !macPermissions ||
     !requestMacPermission ||
     !openMacPrivacySettings ||
@@ -124,12 +117,7 @@ export function desktopMacPermissions(
 }
 
 /** How a Mac 1.8.1 / Windows 1.7.5 shell may say it chose the screen. */
-const SCREEN_PICKS: readonly ScreenshotPick[] = [
-  "pointer",
-  "window",
-  "overlay",
-  "other",
-];
+const SCREEN_PICKS: readonly ScreenshotPick[] = ['pointer', 'window', 'overlay', 'other'];
 
 /**
  * Mac 1.8.1 / Windows 1.7.5: the screen a shell screenshot came from, checked. An older shell (Windows 1.7.4, Mac
@@ -143,7 +131,7 @@ export function screenOf(value: unknown): ScreenshotScreen | null {
   const screen = value as Partial<ScreenshotScreen> | null | undefined;
   if (
     !screen ||
-    typeof screen.id !== "string" ||
+    typeof screen.id !== 'string' ||
     screen.id.length > 20 ||
     !Number.isInteger(screen.number) ||
     !Number.isInteger(screen.count) ||
@@ -164,7 +152,7 @@ export function screenOf(value: unknown): ScreenshotScreen | null {
 /** The desktop Platform, plus details about the shell that only exist on desktop. */
 export interface DesktopPlatform extends Platform {
   /** Always 'desktop'. */
-  kind: "desktop";
+  kind: 'desktop';
   /** Version of the desktop shell, for example '0.1.0' (shown in the sidebar, Stage 5). */
   version: string;
   /** Operating system the shell runs on. */
@@ -188,25 +176,25 @@ export const TAKEN_RECHECK_MS = 15_000;
  *
  * @param accelerator For example 'CommandOrControl+Left'.
  * @param os          The desktop OS.
- * @returns For example 'âŒ˜â†' on macOS or 'Ctrl+â†' on Windows.
+ * @returns For example 'Ã¢Å’ËœÃ¢â€ Â' on macOS or 'Ctrl+Ã¢â€ Â' on Windows.
  * Called from: onHotkey() (taken shortcuts); tests
  */
 export function acceleratorLabel(accelerator: string, os: DesktopOs): string {
   const keys: Record<string, string> = {
-    Left: "â†",
-    Right: "â†’",
-    Enter: "Enter",
+    Left: 'Ã¢â€ Â',
+    Right: 'Ã¢â€ â€™',
+    Enter: 'Enter',
   };
-  const parts = accelerator.split("+").map((part) => {
-    if (part === "CommandOrControl") return os === "mac" ? "âŒ˜" : "Ctrl";
-    // ADR-0110: a Mac's keys name âŒƒ (Control), âŒ˜ (Command) and âŒ¥ (Option) themselves.
-    if (part === "Control") return os === "mac" ? "âŒƒ" : "Ctrl";
-    if (part === "Command") return "âŒ˜";
-    if (part === "Alt") return os === "mac" ? "âŒ¥" : "Alt";
-    if (part === "Shift") return os === "mac" ? "â‡§" : "Shift";
+  const parts = accelerator.split('+').map((part) => {
+    if (part === 'CommandOrControl') return os === 'mac' ? 'Ã¢Å’Ëœ' : 'Ctrl';
+    // ADR-0110: a Mac's keys name Ã¢Å’Æ’ (Control), Ã¢Å’Ëœ (Command) and Ã¢Å’Â¥ (Option) themselves.
+    if (part === 'Control') return os === 'mac' ? 'Ã¢Å’Æ’' : 'Ctrl';
+    if (part === 'Command') return 'Ã¢Å’Ëœ';
+    if (part === 'Alt') return os === 'mac' ? 'Ã¢Å’Â¥' : 'Alt';
+    if (part === 'Shift') return os === 'mac' ? 'Ã¢â€¡Â§' : 'Shift';
     return keys[part] ?? part;
   });
-  return os === "mac" ? parts.join("") : parts.join("+");
+  return os === 'mac' ? parts.join('') : parts.join('+');
 }
 
 /**
@@ -220,7 +208,7 @@ export function acceleratorLabel(accelerator: string, os: DesktopOs): string {
  */
 export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
   return {
-    kind: "desktop",
+    kind: 'desktop',
     // Already in the desktop app: sessions open directly, without the Choose platform dialog.
     offersPlatformChoice: false,
     version: bridge.version,
@@ -253,34 +241,24 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns The audio-only stream, with source 'system-loopback'.
      */
     async getOtherSideStream() {
-      const stream = await requestDisplayMedia(
-        DESKTOP_DISPLAY_OPTIONS,
-        "desktop",
-        bridge.os,
-      );
+      const stream = await requestDisplayMedia(DESKTOP_DISPLAY_OPTIONS, 'desktop', bridge.os);
       for (const track of stream.getVideoTracks()) {
         track.stop();
         stream.removeTrack(track);
       }
       const audio = stream.getAudioTracks();
       if (audio.length === 0) {
-        throw new CaptureError(
-          "not-supported",
-          noSystemAudioMessage(bridge.os),
-        );
+        throw new CaptureError('not-supported', noSystemAudioMessage(bridge.os));
       }
-      if (audio.every((track) => track.readyState === "ended")) {
+      if (audio.every((track) => track.readyState === 'ended')) {
         stopAllTracks(stream);
-        throw new CaptureError(
-          "permission-denied",
-          endedAudioMessage(bridge.os),
-        );
+        throw new CaptureError('permission-denied', endedAudioMessage(bridge.os));
       }
-      return { stream, source: "system-loopback" as const };
+      return { stream, source: 'system-loopback' as const };
     },
 
     /**
-     * Day 5: a screenshot taken by the shell already scaled to â‰¤ 1,568 px (apps/desktop/src/screenshot.ts). Mac
+     * Day 5: a screenshot taken by the shell already scaled to Ã¢â€°Â¤ 1,568 px (apps/desktop/src/screenshot.ts). Mac
      * 1.8.1 / Windows 1.7.5: the display under the mouse pointer, and which screen it was; an older shell takes the
      * display under its window, ignores the request and names no screen (feature-detected by the result).
      *
@@ -293,8 +271,8 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     async captureScreenshot(request?: ScreenshotRequest) {
       if (!bridge.captureScreenshot) {
         throw new CaptureError(
-          "not-supported",
-          "This version of the Paramount AI desktop app cannot take screenshots. Install the latest version.",
+          'not-supported',
+          'This version of the Paramount AI desktop app cannot take screenshots. Install the latest version.',
         );
       }
       const result = await (request
@@ -302,20 +280,17 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         : bridge.captureScreenshot());
       if (result.ok) {
         return {
-          image: new Blob([result.png.slice()], { type: "image/png" }),
+          image: new Blob([result.png.slice()], { type: 'image/png' }),
           screen: screenOf(result.screen),
         };
       }
-      if (result.code === "permission-denied") {
+      if (result.code === 'permission-denied') {
         throw new CaptureError(
-          "permission-denied",
-          "Paramount AI needs the Screen Recording permission: System Settings â†’ Privacy & Security â†’ Screen Recording â†’ turn on Paramount AI, then reopen Paramount AI.",
+          'permission-denied',
+          'Paramount AI needs the Screen Recording permission: System Settings Ã¢â€ â€™ Privacy & Security Ã¢â€ â€™ Screen Recording Ã¢â€ â€™ turn on Paramount AI, then reopen Paramount AI.',
         );
       }
-      throw new CaptureError(
-        "failed",
-        "Paramount AI could not take a screenshot. Try again.",
-      );
+      throw new CaptureError('failed', 'Paramount AI could not take a screenshot. Try again.');
     },
 
     /**
@@ -327,8 +302,8 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     async openCompactView(sessionId: string) {
       if (!bridge.openCompactView) {
         throw new CaptureError(
-          "not-supported",
-          "This version of the Paramount AI desktop app has no compact view. Install the latest version.",
+          'not-supported',
+          'This version of the Paramount AI desktop app has no compact view. Install the latest version.',
         );
       }
       await bridge.openCompactView(sessionId);
@@ -349,13 +324,13 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns True when it has the controls.
      */
     overlayWindowControls() {
-      return typeof bridge.setOverlayOpacity === "function";
+      return typeof bridge.setOverlayOpacity === 'function';
     },
 
     /**
      * Sets the overlay window's opacity (older shells ignore it).
      *
-     * @param opacity 0â€“1.
+     * @param opacity 0Ã¢â‚¬â€œ1.
      */
     setOverlayOpacity(opacity: number) {
       void bridge.setOverlayOpacity?.(opacity).catch(() => undefined);
@@ -377,10 +352,10 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     overlayPlacement() {
       return (
-        typeof bridge.placeOverlay === "function" &&
-        typeof bridge.getOverlayPreset === "function" &&
-        typeof bridge.resizeOverlay === "function" &&
-        typeof bridge.setOverlayMode === "function"
+        typeof bridge.placeOverlay === 'function' &&
+        typeof bridge.getOverlayPreset === 'function' &&
+        typeof bridge.resizeOverlay === 'function' &&
+        typeof bridge.setOverlayMode === 'function'
       );
     },
 
@@ -421,10 +396,8 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     setOverlayMode(mode: OverlayMode) {
       if (bridge.setOverlayMode) {
         void bridge.setOverlayMode(mode).catch(() => undefined);
-      } else if (mode === "collapsed" || mode === "full") {
-        void bridge
-          .setOverlayCollapsed?.(mode === "collapsed")
-          .catch(() => undefined);
+      } else if (mode === 'collapsed' || mode === 'full') {
+        void bridge.setOverlayCollapsed?.(mode === 'collapsed').catch(() => undefined);
       }
     },
 
@@ -436,9 +409,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     async consumeLinkCode() {
       const code = await bridge.consumeLinkCode?.().catch(() => null);
-      return typeof code === "string" && LINK_CODE_PATTERN.test(code)
-        ? code
-        : null;
+      return typeof code === 'string' && LINK_CODE_PATTERN.test(code) ? code : null;
     },
 
     /**
@@ -448,8 +419,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     hasHomePanel() {
       return (
-        typeof bridge.openPagesWindow === "function" &&
-        typeof bridge.windowControl === "function"
+        typeof bridge.openPagesWindow === 'function' && typeof bridge.windowControl === 'function'
       );
     },
 
@@ -462,9 +432,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     openPagesWindow(path: string) {
       // An older shell refuses a page it does not know (for example /help): the system browser opens it.
       if (bridge.openPagesWindow) {
-        void bridge
-          .openPagesWindow(path)
-          .catch(() => window.open(path, "_blank", "noopener"));
+        void bridge.openPagesWindow(path).catch(() => window.open(path, '_blank', 'noopener'));
       } else {
         window.location.assign(path);
       }
@@ -481,9 +449,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         // An older 1.3.0 build that refuses: the page opens the way every shell knows.
         void bridge
           .openCallWindow(sessionId)
-          .catch(() =>
-            this.openPagesWindow(`/live/${encodeURIComponent(sessionId)}`),
-          );
+          .catch(() => this.openPagesWindow(`/live/${encodeURIComponent(sessionId)}`));
         return;
       }
       this.openPagesWindow(`/live/${encodeURIComponent(sessionId)}`);
@@ -535,9 +501,9 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     overlayPositions() {
       return (
-        typeof bridge.getOverlayPosition === "function" &&
-        typeof bridge.setOverlayPosition === "function" &&
-        typeof bridge.onOverlayPosition === "function"
+        typeof bridge.getOverlayPosition === 'function' &&
+        typeof bridge.setOverlayPosition === 'function' &&
+        typeof bridge.onOverlayPosition === 'function'
       );
     },
 
@@ -592,7 +558,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns True when it does.
      */
     overlayFitsPanels() {
-      return typeof bridge.setOverlayLayout === "function";
+      return typeof bridge.setOverlayLayout === 'function';
     },
 
     /**
@@ -601,7 +567,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns True when it can.
      */
     overlayIconMode() {
-      return typeof bridge.moveOverlay === "function";
+      return typeof bridge.moveOverlay === 'function';
     },
 
     /**
@@ -703,9 +669,9 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         lastAt = now;
         handler();
       };
-      const stopPage = listenForAskKite(window, bridge.os === "mac", once);
+      const stopPage = listenForAskKite(window, bridge.os === 'mac', once);
       const stopGlobal = bridge.onHotkey?.((action) => {
-        if (action === "ask-kite") once();
+        if (action === 'ask-kite') once();
       });
       return () => {
         stopPage();
@@ -721,7 +687,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns A function that stops listening.
      */
     listenForFocusedHotkeys(target, handler) {
-      return listenForHotkeys(target, bridge.os === "mac", handler);
+      return listenForHotkeys(target, bridge.os === 'mac', handler);
     },
 
     /**
@@ -744,14 +710,12 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
             status: () => bridge.accurateStatus!(),
             download: () => bridge.accurateDownload!(),
             cancel: () =>
-              bridge.accurateCancel
-                ? bridge.accurateCancel()
-                : bridge.accurateStatus!(),
+              bridge.accurateCancel ? bridge.accurateCancel() : bridge.accurateStatus!(),
             remove: () => bridge.accurateRemove!(),
             transcribe: (samples: Float32Array) =>
               bridge.accurateTranscribe!(samples).catch(() => ({
                 ok: false as const,
-                code: "engine" as const,
+                code: 'engine' as const,
               })),
           }
         : null,
@@ -779,11 +743,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @param path The web app's path.
      */
     openDriveSetup(path: string) {
-      window.open(
-        new URL(path, window.location.origin).toString(),
-        "_blank",
-        "noopener",
-      );
+      window.open(new URL(path, window.location.origin).toString(), '_blank', 'noopener');
     },
 
     /**
@@ -798,26 +758,18 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      */
     onHotkey(handler, onTaken) {
       let last: { action: string; at: number } | null = null;
-      const once = (
-        action: Parameters<typeof handler>[0],
-        via: "global" | "page",
-      ) => {
+      const once = (action: Parameters<typeof handler>[0], via: 'global' | 'page') => {
         const now = performance.now();
         // The same action within 150 ms is one key press seen twice (global and in-page).
-        if (
-          last &&
-          last.action === action &&
-          now - last.at < DUPLICATE_PRESS_MS
-        )
-          return;
+        if (last && last.action === action && now - last.at < DUPLICATE_PRESS_MS) return;
         last = { action, at: now };
         // ADR-0145: where it came from, for the call log.
         handler(action, via);
       };
-      const stopPage = listenForHotkeys(window, bridge.os === "mac", (action) =>
-        once(action, "page"),
+      const stopPage = listenForHotkeys(window, bridge.os === 'mac', (action) =>
+        once(action, 'page'),
       );
-      const stopGlobal = bridge.onHotkey?.((action) => once(action, "global"));
+      const stopGlobal = bridge.onHotkey?.((action) => once(action, 'global'));
       let active = true;
       /** ADR-0149: whether a taken key (or a key app) was reported, so a later all-clear is reported too. */
       let reported = false;
@@ -835,21 +787,15 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         const taken = statuses.filter(
           (status) => callActions.has(status.action) && !status.registered,
         );
-        const keyApps =
-          statuses.find((status) => status.action === "answer")?.sharedWith ??
-          [];
-        if (
-          !active ||
-          (taken.length === 0 && keyApps.length === 0 && !reported)
-        )
+        const keyApps = statuses.find((status) => status.action === 'answer')?.sharedWith ?? [];
+        if (!active || (taken.length === 0 && keyApps.length === 0 && !reported))
           return taken.length;
         reported = taken.length > 0 || keyApps.length > 0;
         // ADR-0076 (G4): the Answer shortcut is named apart, for the overlay's lasting warning.
-        const answer = taken.find((status) => status.action === "answer");
+        const answer = taken.find((status) => status.action === 'answer');
         // ADR-0110 (amended 25 Nov 2026): the page handles some of them itself (they still work with
         // Paramount AI in front); the rest (show or hide, moves, Click-through, Rec) then do not work.
-        const label = (status: HotkeyStatus) =>
-          acceleratorLabel(status.accelerator, bridge.os);
+        const label = (status: HotkeyStatus) => acceleratorLabel(status.accelerator, bridge.os);
         onTaken?.(
           taken.filter((status) => worksInPage(status.action)).map(label),
           answer ? acceleratorLabel(answer.accelerator, bridge.os) : null,
@@ -893,10 +839,10 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     /**
      * The hotkeys' modifier for labels.
      *
-     * @returns 'âŒ˜' on macOS, 'Ctrl+' on Windows and Linux.
+     * @returns 'Ã¢Å’Ëœ' on macOS, 'Ctrl+' on Windows and Linux.
      */
     hotkeyModifier() {
-      return bridge.os === "mac" ? "âŒ˜" : "Ctrl+";
+      return bridge.os === 'mac' ? 'Ã¢Å’Ëœ' : 'Ctrl+';
     },
 
     /**
@@ -915,9 +861,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns The new state; unsupported in a desktop app from before Day 5.
      */
     async setShareProtection(on: boolean) {
-      return bridge.setShareProtection
-        ? bridge.setShareProtection(on)
-        : UNSUPPORTED_PROTECTION;
+      return bridge.setShareProtection ? bridge.setShareProtection(on) : UNSUPPORTED_PROTECTION;
     },
 
     /**
@@ -926,9 +870,7 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
      * @returns The state; unsupported in a desktop app from before Day 5.
      */
     async getShareProtection() {
-      return bridge.getShareProtection
-        ? bridge.getShareProtection()
-        : UNSUPPORTED_PROTECTION;
+      return bridge.getShareProtection ? bridge.getShareProtection() : UNSUPPORTED_PROTECTION;
     },
   };
 }
