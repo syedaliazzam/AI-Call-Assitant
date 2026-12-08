@@ -38,3 +38,14 @@ No code paths change except the logo file name in `src/ui/brand.ts` (and the thr
 ## Validation
 
 A contact sheet of the lockup on white, grey and dark, and the icons at 1024, 256, 48, 32 and 16 px on light and dark, was checked by eye. Then lint, typecheck and unit tests. Then the packaged Windows app's icon, and the Mac build's verify step (mac-build.yml).
+
+## Amendment (8 Dec 2026, Mac 1.8.19, Windows 1.7.23)
+
+After the first release the developer reported three problems:
+
+1. **The browser tab showed a black square.** Tab icons (`brand/favicon.ico`, `favicon.svg`, `icon-16/32/48/256.png`) are now the "P" mark alone on transparency, cut from the transparent wide logo. The Apple touch icon keeps the black square, because iOS needs an opaque icon.
+2. **The app's logo was too small.** At the 32 px the sidebar shows, the full artwork drew "Paramount AI" about 13 px tall and "CALL ASSISTANT" about 5 px. `logo-lockup.png` is now a horizontal lockup of the designer's own pieces: the mark at full height, and "Paramount AI" at half the mark's height on its centre line. The tagline is left out, as product headers do at small sizes. At 32 px it is 170 px wide and fits the 252 px sidebar header. The full artwork stays in `images/new-logo.png`.
+3. **The installed Windows app kept the parrot in Start and search.** The machine was still on 1.7.21; updates install when the app quits. Also, an update keeps the existing shortcuts and Explorer keeps their cached icon. `installer.nsh` now runs these at every install and update:
+   - `SHChangeNotify` for the program and its shortcuts;
+   - an icon-list flush;
+   - `ie4uinit -show`.
