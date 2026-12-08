@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.96.1"
+version: "4.96.2"
 status: "Current: the single document the team builds from"
 date: "2026-12-08"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.96.1, **Current**: the only document to build from |
+| Version | 4.96.2, **Current**: the only document to build from |
+| Changes in 4.96.2 | **Accurate-transcription card and desktop hand-off fixes** (ADR-0184; web only). The launcher's optional 661 MB Accurate transcription card shows only when calls do not use cloud transcription (the same server value as Connect); Hide is remembered on the computer (`kite.hint.accurateDownload`); Settings no longer says the download starts by itself. "Open in desktop app" pushes the session to the account (`pushAccountChangesNow()`, `core/sync/client.ts`) before asking for the link code, retries once on "not found", words each failure for what happened, follows the link only from a click, and offers "Get a new link" once a followed 60 s code has expired. No desktop, hotkey, overlay, content-protection or Compass change. |
 | Changes in 4.96.1 | **Logo follow-up** (ADR-0183 amendment; Mac 1.8.19, Windows 1.7.23). Browser tab icons are the "P" mark on transparency (no black square). The app logo is a horizontal lockup (mark + "Paramount AI" at half its height, no tagline), readable at the sidebar's 32 px. The Windows installer refreshes Explorer's icon cache at every install and update, so a changed app icon shows in Start, search and shortcuts. No other change. |
 | Changes in 4.96.0 | **New logo and app icon** (ADR-0183; Mac 1.8.18, Windows 1.7.22). The app shows `images/logo-lockup.png` (the "P" mark, "Paramount AI", "CALL ASSISTANT", transparent) made from `images/new-logo.webp`; every favicon and the Mac and Windows app, window, taskbar, Dock and tray icons come from `images/newthumbnail.webp` (the "P" on a black rounded square, transparent corners). Both are built by `scripts/make-brand.ts`. No other change: no code path, data, hotkey, overlay or content-protection change. |
 | Changes in 4.95.0 | **Compass coach instruction in its own store; CV reaches Compass** (ADR-0182; web only). §8: new table `compass_coach_instruction` (migration 0014, additive: one new table, no row copied or changed) holds the manual Compass coach instruction's versions; the chat reads only it (built-in default when empty), and Admin → Compass edits only it, so it and the old Compass company instructions (`compass_instructions`) never replace each other. The chat request carries the CV's first 4,000 characters (`COMPASS_LIMITS.chatResume`, checked on both sides; sizes only logged), placed after the call details in the cached prompt part. In practice the assistant's answers said on the call are sent as "Them (assistant)" lines, never its private (`target: kite`) answers; speaker names are kept. The hotkey, toolbar button and × close Compass the same way (Transcript back if it was there); the panel gets a live log, an alert, a labelled box and focus rings; the admin box counts characters, warns at the limit and never cuts pasted text. No hotkey, overlay layout, content-protection or desktop change. |

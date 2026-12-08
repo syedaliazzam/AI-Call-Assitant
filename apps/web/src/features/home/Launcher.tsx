@@ -24,7 +24,8 @@
  *             ADR-0098: src/core/live/liveLock.ts (Take over, "moved"), src/features/live/useLiveElsewhere.ts,
  *             ./CallMovedNotice.tsx; 1.8.0 (ADR-0111): src/features/permissions/MacPermissions.tsx (the Mac
  *             permission card before the first call)
- * Architecture: ADR-0051, ADR-0052, ADR-0055, ADR-0068, ADR-0071, ADR-0098, ADR-0111
+ * Architecture: ADR-0051, ADR-0052, ADR-0055, ADR-0068, ADR-0071, ADR-0098, ADR-0111, ADR-0184
+ *          (the accurate-transcription card only without cloud transcription)
  *
  * Session text is shown on screen only; it is never logged.
  */
@@ -319,7 +320,8 @@ export function Launcher({ email, fromBrowserId, cloudStt = false }: LauncherPro
               <DriveNotices placement="inline" />
               {recordingSaved && <RecordingSavedNotice onClose={() => setRecordingSaved(false)} />}
               {callMoved && <CallMovedNotice onClose={() => setCallMoved(false)} />}
-              <AccurateDownload />
+              {/* ADR-0184: only without cloud transcription (it never uses the model). */}
+              <AccurateDownload cloudStt={cloudStt} />
               {/* ADR-0049, ADR-0082: offers once to add this account's own unsynced data to it. */}
               <LegacyUploadCard compact />
             </>

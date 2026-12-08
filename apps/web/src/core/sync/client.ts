@@ -9,6 +9,7 @@
  *          last small push is sent with keepalive. A local check every 30 s pushes changes made in
  *          another window of this app (the overlay) without asking the server anything.
  * Used by: src/features/sync/SyncScope.tsx (start/stop), src/features/live/LivePage.tsx (End),
+ *          src/core/auth/desktopHandoff.ts (ADR-0184: push before asking for a desktop link code),
  *          src/core/storage/wipe.ts (Delete all my data)
  * Depends on: dexie, src/core/storage/{db,wipe,accountScope}.ts,
  *             src/core/sync/{engine,capture,foreground,prefsSignal}.ts
@@ -298,6 +299,36 @@ export function startAccountSync(options: SyncClientOptions = {}): () => void {
  */
 export function flushAccountSync(): Promise<void> {
   return running?.flushNow() ?? Promise.resolve();
+}
+
+/**
+ * ADR-0184: pushes every waiting change now, also before sync has started on this page, and waits
+ * for it. Used before asking the server for something that needs a change made a moment ago (the
+ * desktop link code needs the new session in the account), instead of waiting the fixed 2 s.
+ * Never throws: a failed push stays in the outbox and sync retries it as usual.
+ *
+ * @param transport The server (tests pass a fake); used only when sync has not started yet.
+ * @returns When the outbox has been sent, or the push has failed.
+ * Called from: src/core/auth/desktopHandoff.ts (prepareSessionLink); tests
+ */
+export async function pushAccountChangesNow(
+  transport: SyncTransport = httpTransport,
+): Promise<void> {
+  if (running) {
+    await running.flushNow();
+    // A push already under way when this was called may have read the outbox before the newest
+    // change was added: one more round when anything still waits.
+    if ((await getDb().outbox.count()) > 0) await running.flushNow();
+    return;
+  }
+  // Sync may not have started yet on this page (a child's effect runs before its parent's).
+  if (!usingAccountDatabase()) return;
+  await withPushLock(async () => {
+    for (let round = 0; round < 20; round += 1) {
+      const done = await pushOnce(getDb(), transport);
+      if (!done.more) break;
+    }
+  }).catch(() => console.warn('sync: push failed'));
 }
 
 /**
