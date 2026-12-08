@@ -16,13 +16,18 @@
  *          (it used to pop up the moment a call ended, while the meeting may still be shared, and a message
  *          box is not covered by screen-share protection). A downloaded update is installed when the user
  *          quits Paramount AI; "Check for Updates…" still offers Restart now / Later, because the user asked.
+ *          ADR-0185 (P-06, P-02): every updater event goes to the shell log (checking, available, not available,
+ *          download milestones, downloaded, errors by name and code, and each install-or-wait decision); the
+ *          tray (Windows) and the menu bar item (Mac) offer "Restart to update" once an update is downloaded
+ *          (restartToUpdate(), refused during a call or Drive uploads); and a check also runs when the computer
+ *          wakes and when a window gets focus, at most once every AUTO_CHECK_GAP_MS (checkSoon()).
  * Used by: src/main.ts (installed builds only)
  * Depends on: electron (app, dialog, ipcMain), electron-updater (autoUpdater; the feed is the
  *             "publish" setting in electron-builder.yml, written into the installed app),
  *             src/channels.ts, src/hotkeys.ts (isKiteSender)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §10 (installation); ADR-0028
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §10 (installation); ADR-0028, ADR-0185
  *
- * Logs only versions and outcomes. No token: the releases repository is public.
+ * Logs only versions, codes and outcomes. No token: the releases repository is public.
  */
 import { app, dialog, type BrowserWindow, type IpcMain } from 'electron';
 // A named import: once esbuild bundles this CommonJS package, it has no default export (a
@@ -33,6 +38,56 @@ import { isKiteSender } from './hotkeys';
 
 /** How often to check for a new version, ms (6 hours). */
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * ADR-0185: the least time between two automatic checks started by the computer waking or a window getting
+ * focus, ms (30 minutes). Focus changes many times an hour; the feed needs no more.
+ */
+export const AUTO_CHECK_GAP_MS = 30 * 60 * 1000;
+
+/** ADR-0185: the download progress written to the log (percent), once each per version. */
+export const PROGRESS_MILESTONES = [25, 50, 75, 100] as const;
+
+/** ADR-0185: what started a check, for the log. */
+export type CheckTrigger = 'start' | 'interval' | 'resume' | 'focus' | 'manual';
+
+/** ADR-0185: the shell log's write function (src/shellLog.ts ShellLog.log). */
+export type UpdateLog = (
+  event: string,
+  fields?: Record<string, string | number | boolean | null>,
+) => void;
+
+/**
+ * ADR-0185: the name and code of an updater error for the log (electron-updater sets codes such as
+ * ERR_UPDATER_LATEST_VERSION_NOT_FOUND; network errors carry Node's codes). Never the message, which can hold
+ * addresses and paths.
+ *
+ * @param error What the updater reported.
+ * @returns Its name and code (null when it has none).
+ * Called from: startUpdater() (the 'error' event, failed checks); tests
+ */
+export function errorFields(error: unknown): { name: string; code: string | null } {
+  if (!(error instanceof Error)) return { name: 'unknown', code: null };
+  const code = (error as Error & { code?: unknown }).code;
+  return {
+    name: error.name.slice(0, 64),
+    code: typeof code === 'string' ? code.slice(0, 64) : null,
+  };
+}
+
+/**
+ * ADR-0185: the progress milestones a download has newly passed.
+ *
+ * @param percent The download's progress, 0 to 100.
+ * @param logged  The milestones already written for this version (updated in place).
+ * @returns The milestones to write now, lowest first.
+ * Called from: startUpdater() ('download-progress'); tests
+ */
+export function newMilestones(percent: number, logged: Set<number>): number[] {
+  const passed = PROGRESS_MILESTONES.filter((step) => percent >= step && !logged.has(step));
+  for (const step of passed) logged.add(step);
+  return passed;
+}
 
 /**
  * 1.8.0 (ADR-0109 §5): the file in the app's data folder that points the updater at a test feed on this
@@ -111,6 +166,19 @@ export interface UpdaterOptions {
   uploadsBusy?: () => boolean;
   /** 1.8.0 (ADR-0109): a local test feed (testUpdateFeed()), or null for the release channel. */
   testFeed?: string | null;
+  /** ADR-0185: the shell log (every updater event and decision); absent in some tests. */
+  log?: UpdateLog;
+  /**
+   * ADR-0185: called when a downloaded update becomes ready (true), so the tray can offer "Restart to update".
+   */
+  onReadyChange?: (ready: boolean) => void;
+  /** The clock, ms (tests pass a fake; default Date.now). */
+  now?: () => number;
+  /**
+   * ADR-0185: whether a call is live, from main.ts (which also ends a call whose page crashed, and such a page
+   * never reports the end). Absent: the page's own reports (CALL_ACTIVE_CHANNEL) are used.
+   */
+  isCallActive?: () => boolean;
 }
 
 /** What startUpdater() gives main.ts. */
@@ -129,6 +197,27 @@ export interface Updater {
    * @returns Its version, or null when none was found.
    */
   foundVersion(): string | null;
+  /**
+   * ADR-0185: true once an update has been downloaded (installed at the next quit, or now by "Restart to update").
+   *
+   * @returns Whether one is ready.
+   */
+  isReady(): boolean;
+  /**
+   * ADR-0185: "Restart to update" (the tray, the menu bar item): installs the downloaded update now, unless a call
+   * is live or Drive uploads are left (the existing guard). Logs the decision.
+   *
+   * @param via What asked ('tray'), for the log.
+   * @returns 'installing', 'waiting' (a call or uploads), or 'none' (nothing downloaded).
+   */
+  restartToUpdate(via: string): 'installing' | 'waiting' | 'none';
+  /**
+   * ADR-0185: a check now, when the last one started at least AUTO_CHECK_GAP_MS ago and none is running.
+   *
+   * @param trigger 'resume' (the computer woke) or 'focus' (a window got focus).
+   * @returns True when a check was started.
+   */
+  checkSoon(trigger: 'resume' | 'focus'): boolean;
 }
 
 /**
@@ -211,6 +300,26 @@ export function manualCheckReply(
  */
 export function startUpdater(options: UpdaterOptions): Updater {
   const state: UpdateState = { downloaded: false, callActive: false, asked: false };
+  const now = options.now ?? Date.now;
+  /**
+   * ADR-0185: writes one updater event to the shell log (versions, codes and flags only).
+   *
+   * @param event  The event's name.
+   * @param fields Its fields.
+   * @returns Nothing.
+   */
+  const log: UpdateLog = (event, fields) => options.log?.(event, fields);
+  /**
+   * ADR-0185: what holds a restart back, for the log.
+   *
+   * @returns The call and upload flags.
+   */
+  const busy = () => ({ callActive: state.callActive, uploading: state.uploading ?? false });
+  /** Reads what holds a restart back now: Drive uploads, and the call when main.ts says (ADR-0185). */
+  const refresh = () => {
+    state.uploading = options.uploadsBusy?.() ?? false;
+    if (options.isCallActive) state.callActive = options.isCallActive();
+  };
   autoUpdater.autoDownload = true;
   // "Later": the downloaded version is installed when Kite quits.
   autoUpdater.autoInstallOnAppQuit = true;
@@ -232,8 +341,11 @@ export function startUpdater(options: UpdaterOptions): Updater {
    * user asked); nothing asks on its own after a download, a call or the Drive uploads.
    */
   const ask = () => {
-    state.uploading = options.uploadsBusy?.() ?? false;
-    if (nextUpdateStep(state) !== 'ask') return;
+    refresh();
+    const step = nextUpdateStep(state);
+    if (step === 'wait')
+      log('update-decision', { decision: 'wait', via: 'manual-check', ...busy() });
+    if (step !== 'ask') return;
     state.asked = true;
     const window = options.getWindow();
     const question = {
@@ -248,13 +360,18 @@ export function startUpdater(options: UpdaterOptions): Updater {
     };
     void (window ? dialog.showMessageBox(window, question) : dialog.showMessageBox(question)).then(
       ({ response }) => {
-        if (response !== 0) return;
+        if (response !== 0) {
+          log('update-decision', { decision: 'install-on-quit', via: 'manual-check-later' });
+          return;
+        }
         // 1.7.2 (ADR-0106): an upload that started while the question was open goes first; the
         // question comes back when the queue is done.
         if (options.uploadsBusy?.()) {
           state.asked = false;
+          log('update-decision', { decision: 'wait', via: 'manual-check', ...busy() });
           return;
         }
+        log('update-decision', { decision: 'install', via: 'manual-check' });
         autoUpdater.quitAndInstall(true, true);
       },
     );
@@ -266,31 +383,69 @@ export function startUpdater(options: UpdaterOptions): Updater {
     // be shared, and a message box would be seen by everyone.
     state.callActive = active === true;
   });
+  // ADR-0185: the download's milestones already logged, for the version being downloaded.
+  let milestones = new Set<number>();
+  autoUpdater.on('update-not-available', (info) => {
+    log('update-not-available', { version: info.version, running: app.getVersion() });
+  });
+  autoUpdater.on('download-progress', (progress) => {
+    for (const percent of newMilestones(progress.percent, milestones)) {
+      log('update-download-progress', { percent });
+    }
+  });
   autoUpdater.on('update-downloaded', (info) => {
     console.log(`[kite] update ${info.version} downloaded (running ${app.getVersion()})`);
+    const wasReady = state.downloaded;
     state.downloaded = true;
     state.asked = false;
     // The update test (Day 6) has no one to click: it restarts at once, outside a call and uploads.
-    state.uploading = options.uploadsBusy?.() ?? false;
+    refresh();
+    log('update-downloaded', { version: info.version, running: app.getVersion() });
     if (process.env.KITE_TEST_UPDATE_ACCEPT === '1' && nextUpdateStep(state) === 'ask') {
+      log('update-decision', { decision: 'install', via: 'test-hook' });
       autoUpdater.quitAndInstall(true, true);
+      return;
     }
-    // ADR-0131: otherwise nothing pops up; it is installed when the user quits (autoInstallOnAppQuit).
+    // ADR-0131: otherwise nothing pops up; it is installed when the user quits (autoInstallOnAppQuit), or now
+    // from the tray's "Restart to update" (ADR-0185).
+    log('update-decision', { decision: 'install-on-quit', via: 'downloaded', ...busy() });
+    if (!wasReady) options.onReadyChange?.(true);
   });
   autoUpdater.on('error', (error) => {
     // Offline or the feed unreachable: try again at the next check.
     console.warn(`[kite] update check failed: ${error.name}`);
+    log('update-error', errorFields(error));
   });
 
   // Mac 1.8.1 / Windows 1.7.5: the version a check found and is downloading (for "Check for Updates…").
   let found: string | null = null;
   autoUpdater.on('update-available', (info) => {
+    if (found !== info.version) milestones = new Set();
     found = info.version;
+    log('update-available', { version: info.version, running: app.getVersion() });
   });
 
-  const check = () => void autoUpdater.checkForUpdates().catch(() => undefined);
-  check();
-  setInterval(check, CHECK_EVERY_MS);
+  // ADR-0185: when the last check started, and whether one is running (checkSoon()'s rate limit).
+  let lastCheckAt = 0;
+  let checking = false;
+  /**
+   * Starts a check and logs it. A failure is logged by the 'error' event; it is tried again later.
+   *
+   * @param trigger What started it.
+   */
+  const check = (trigger: CheckTrigger) => {
+    lastCheckAt = now();
+    checking = true;
+    log('update-checking', { trigger });
+    void autoUpdater
+      .checkForUpdates()
+      .catch(() => undefined)
+      .finally(() => {
+        checking = false;
+      });
+  };
+  check('start');
+  setInterval(() => check('interval'), CHECK_EVERY_MS);
 
   /**
    * "Check for Updates…": checks now (see Updater.checkNow).
@@ -301,11 +456,13 @@ export function startUpdater(options: UpdaterOptions): Updater {
     if (state.downloaded) {
       // Asked before and the user chose Later: a manual check asks again (outside a call and uploads).
       state.asked = false;
-      state.uploading = options.uploadsBusy?.() ?? false;
+      refresh();
       if (nextUpdateStep(state) === 'wait') return 'ready-later';
       ask();
       return 'ready';
     }
+    lastCheckAt = now();
+    log('update-checking', { trigger: 'manual' });
     try {
       const result = await autoUpdater.checkForUpdates();
       if (!result) return 'unavailable';
@@ -314,8 +471,47 @@ export function startUpdater(options: UpdaterOptions): Updater {
       // autoDownload is on, so the download has started; 'update-downloaded' asks as usual.
       return 'downloading';
     } catch {
+      // The 'error' event has written the name and code.
       return 'failed';
     }
   };
-  return { checkNow, foundVersion: () => found };
+
+  /**
+   * ADR-0185: "Restart to update" (see Updater.restartToUpdate).
+   *
+   * @param via What asked, for the log.
+   * @returns What happened.
+   */
+  const restartToUpdate = (via: string): 'installing' | 'waiting' | 'none' => {
+    if (!state.downloaded) return 'none';
+    refresh();
+    // The existing guard: never during a call or while Drive uploads are left.
+    if (state.callActive || state.uploading) {
+      log('update-decision', { decision: 'wait', via, ...busy() });
+      return 'waiting';
+    }
+    log('update-decision', { decision: 'install', via });
+    autoUpdater.quitAndInstall(true, true);
+    return 'installing';
+  };
+
+  /**
+   * ADR-0185: a rate-limited check (see Updater.checkSoon).
+   *
+   * @param trigger What asked.
+   * @returns True when a check started.
+   */
+  const checkSoon = (trigger: 'resume' | 'focus'): boolean => {
+    if (checking || now() - lastCheckAt < AUTO_CHECK_GAP_MS) return false;
+    check(trigger);
+    return true;
+  };
+
+  return {
+    checkNow,
+    foundVersion: () => found,
+    isReady: () => state.downloaded,
+    restartToUpdate,
+    checkSoon,
+  };
 }

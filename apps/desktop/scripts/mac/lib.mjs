@@ -4,11 +4,12 @@
  *          latest-mac.yml, compute a file's SHA-512 the way it does (base64), write the "bridge" signing
  *          rule for a later Developer ID switch, and answer HTTP byte ranges for the local test feed.
  *          Plain JavaScript with no dependencies, so the scripts run with Node alone on the build Mac and
- *          on the developer's laptop.
+ *          on the developer's laptop. ADR-0185 (P-14): check the live feed before anything is deleted
+ *          (feedCheck), and choose what a publish deletes, keeping the previous zip and blockmap (planCleanup).
  * Used by: scripts/mac/publish-mac.mjs, scripts/mac/serve-test-feed.mjs, scripts/mac/cert-tools.mjs;
  *          tests/unit/macScripts.test.ts (types in lib.d.mts)
  * Depends on: node:crypto, node:fs
- * Architecture: docs/decisions/ADR-0109-macos-internal-release.md §3, §5, §6
+ * Architecture: docs/decisions/ADR-0109-macos-internal-release.md §3, §5, §6; ADR-0185
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -139,4 +140,70 @@ export function parseRange(header, size) {
   const end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
   if (start >= size || end < start) return 'invalid';
   return { start, end };
+}
+
+/**
+ * P-14: whether the live update feed can be trusted before anything is deleted: the zip latest-mac.yml names is
+ * in the release, fully uploaded, and its size matches both the size the feed lists for it and (when known) the
+ * local file that was uploaded; its .blockmap is there too.
+ *
+ * @param {{ version: string, path: string, files: { url: string, size: number }[] }} info The live latest-mac.yml.
+ * @param {{ name: string, size: number, state?: string }[]} assets The release's files now.
+ * @param {{ version: string, zipName: string, zipSize?: number }} expected What was just published.
+ * @returns {{ ok: true } | { ok: false, reason: string }} ok, or the first problem found (file names and sizes
+ *          only).
+ * Called from: publish-mac.mjs (after the upload and again right before deleting); tests
+ */
+export function feedCheck(info, assets, expected) {
+  if (info.version !== expected.version) {
+    return { ok: false, reason: `the feed names ${info.version}, not ${expected.version}` };
+  }
+  if (info.path !== expected.zipName) {
+    return { ok: false, reason: `the feed names ${info.path}, not ${expected.zipName}` };
+  }
+  const zip = assets.find((asset) => asset.name === info.path);
+  if (!zip) return { ok: false, reason: `${info.path} is not in the release` };
+  if (zip.state !== undefined && zip.state !== 'uploaded') {
+    return { ok: false, reason: `${info.path} is not fully uploaded (${zip.state})` };
+  }
+  const listed = info.files.find((file) => file.url === info.path);
+  if (!listed || listed.size !== zip.size) {
+    return {
+      ok: false,
+      reason: `${info.path} is ${zip.size} bytes in the release, the feed lists ${listed?.size ?? 'no size'}`,
+    };
+  }
+  if (expected.zipSize !== undefined && expected.zipSize !== zip.size) {
+    return {
+      ok: false,
+      reason: `${info.path} is ${zip.size} bytes in the release, ${expected.zipSize} here`,
+    };
+  }
+  if (!assets.some((asset) => asset.name === `${info.path}.blockmap`)) {
+    return { ok: false, reason: `${info.path}.blockmap is not in the release` };
+  }
+  return { ok: true };
+}
+
+/**
+ * P-14: the release files to delete once the new version is live: everything except the new version's files and
+ * the previous version's zip and blockmap (kept so a Mac on the previous version can download only the changed
+ * blocks, and so the previous version stays available to roll back to).
+ *
+ * @param {string[]} assetNames The release's files now.
+ * @param {string[]} newNames   The new version's files (zip, blockmap, dmg, latest-mac.yml).
+ * @param {string | null} previousZip The zip the feed named before this publish, or null when there was none.
+ * @returns {{ keep: string[], remove: string[] }} The files kept and the files to delete, in the release's order.
+ * Called from: publish-mac.mjs; tests
+ */
+export function planCleanup(assetNames, newNames, previousZip) {
+  const keep = new Set(newNames);
+  if (previousZip) {
+    keep.add(previousZip);
+    keep.add(`${previousZip}.blockmap`);
+  }
+  return {
+    keep: assetNames.filter((name) => keep.has(name)),
+    remove: assetNames.filter((name) => !keep.has(name)),
+  };
 }

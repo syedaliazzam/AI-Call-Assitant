@@ -6,7 +6,10 @@
  * Mac 1.8.1 / Windows 1.7.5: "Check for Updates…" (checkNow()) says up to date, downloading, failed or not available
  * here; a downloaded update asks again, but waits while a call is on; manualCheckReply() has the words.
  * Mac 1.8.2 / Windows 1.7.6 (ADR-0131): nothing asks on its own (not after a download, not when a call ends);
- * only Check for Updates… shows the Restart now / Later question.
+ * only Check for Updates… shows the Restart now / Later question. ADR-0185 (P-06, P-02): every updater event
+ * goes to the log (checking with its trigger, available, not available, progress milestones once each, downloaded,
+ * errors by name and code, each install-or-wait decision); "Restart to update" installs only outside a call and
+ * Drive uploads (main.ts's view of the call wins); checks on wake and focus are rate-limited to one per 30 minutes.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -22,8 +25,16 @@ const dialogs = vi.hoisted(() => ({
 }));
 vi.mock('electron-updater', () => ({ autoUpdater: updater }));
 
-const { CHECK_EVERY_MS, manualCheckReply, nextUpdateStep, startUpdater, testUpdateFeed } =
-  await import('../../src/updater');
+const {
+  AUTO_CHECK_GAP_MS,
+  CHECK_EVERY_MS,
+  errorFields,
+  manualCheckReply,
+  newMilestones,
+  nextUpdateStep,
+  startUpdater,
+  testUpdateFeed,
+} = await import('../../src/updater');
 
 describe('testUpdateFeed (ADR-0109)', () => {
   it('accepts an http feed on this computer, from the variable or the file', () => {
@@ -188,5 +199,120 @@ describe('Check for Updates… (Mac 1.8.1 / Windows 1.7.5)', () => {
       'Updates are not checked here',
     );
     expect(manualCheckReply('ready', { current: '1.8.1' })).toBeNull();
+  });
+});
+
+describe('ADR-0185: the update log, Restart to update and the rate-limited checks', () => {
+  /**
+   * Starts an updater with a log, a clock and main.ts's call state.
+   *
+   * @param busy What holds a restart back.
+   * @returns The updater, its handlers, the log lines, the clock and the ready callback.
+   */
+  const start = (busy: { call: boolean; uploads: boolean }) => {
+    vi.useFakeTimers();
+    updater.on.mockClear();
+    updater.checkForUpdates.mockClear();
+    updater.quitAndInstall.mockClear();
+    const lines: [string, unknown][] = [];
+    let clock = 10_000_000;
+    const onReadyChange = vi.fn();
+    const started = startUpdater({
+      ipcMain: { on: vi.fn() } as never,
+      allowedOrigin: 'https://kite.example',
+      getWindow: () => null,
+      uploadsBusy: () => busy.uploads,
+      isCallActive: () => busy.call,
+      log: (event, fields) => void lines.push([event, fields]),
+      onReadyChange,
+      now: () => clock,
+    });
+    const handlers = new Map<string, (info: never) => void>(
+      updater.on.mock.calls.map(([name, fn]) => [name as string, fn as never]),
+    );
+    vi.useRealTimers();
+    return {
+      started,
+      handlers,
+      lines,
+      onReadyChange,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  };
+
+  it('logs checking, available, progress milestones once, downloaded and the decision', () => {
+    const { handlers, lines, onReadyChange } = start({ call: false, uploads: false });
+    expect(lines[0]).toEqual(['update-checking', { trigger: 'start' }]);
+    handlers.get('update-available')!({ version: '1.8.20' } as never);
+    for (const percent of [3, 26, 27, 60, 99.9, 100]) {
+      handlers.get('download-progress')!({ percent } as never);
+    }
+    handlers.get('update-downloaded')!({ version: '1.8.20' } as never);
+    handlers.get('update-not-available')!({ version: '1.8.20' } as never);
+    handlers.get('error')!(
+      Object.assign(new Error('https://x/y secret'), {
+        code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND',
+      }) as never,
+    );
+    expect(lines.slice(1)).toEqual([
+      ['update-available', { version: '1.8.20', running: '1.8.0' }],
+      ['update-download-progress', { percent: 25 }],
+      ['update-download-progress', { percent: 50 }],
+      ['update-download-progress', { percent: 75 }],
+      ['update-download-progress', { percent: 100 }],
+      ['update-downloaded', { version: '1.8.20', running: '1.8.0' }],
+      [
+        'update-decision',
+        { decision: 'install-on-quit', via: 'downloaded', callActive: false, uploading: false },
+      ],
+      ['update-not-available', { version: '1.8.20', running: '1.8.0' }],
+      ['update-error', { name: 'Error', code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' }],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('secret');
+    expect(onReadyChange).toHaveBeenCalledWith(true);
+  });
+
+  it('Restart to update: none before a download; waits during a call or uploads; installs otherwise', () => {
+    const busy = { call: true, uploads: false };
+    const { started, handlers, lines } = start(busy);
+    expect(started.restartToUpdate('tray')).toBe('none');
+    handlers.get('update-downloaded')!({ version: '1.8.20' } as never);
+    expect(started.isReady()).toBe(true);
+    expect(started.restartToUpdate('tray')).toBe('waiting');
+    expect(lines.at(-1)).toEqual([
+      'update-decision',
+      { decision: 'wait', via: 'tray', callActive: true, uploading: false },
+    ]);
+    busy.call = false;
+    busy.uploads = true;
+    expect(started.restartToUpdate('tray')).toBe('waiting');
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    busy.uploads = false;
+    expect(started.restartToUpdate('tray')).toBe('installing');
+    expect(lines.at(-1)).toEqual(['update-decision', { decision: 'install', via: 'tray' }]);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('checks on wake or focus at most once every 30 minutes', async () => {
+    const { started, lines, advance } = start({ call: false, uploads: false });
+    // The first check (on start) finishes before the next may begin.
+    await new Promise((done) => setTimeout(done, 0));
+    expect(started.checkSoon('focus')).toBe(false);
+    advance(AUTO_CHECK_GAP_MS - 1);
+    expect(started.checkSoon('resume')).toBe(false);
+    advance(1);
+    expect(started.checkSoon('resume')).toBe(true);
+    expect(lines.at(-1)).toEqual(['update-checking', { trigger: 'resume' }]);
+    expect(started.checkSoon('focus')).toBe(false);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it('newMilestones and errorFields', () => {
+    const seen = new Set<number>();
+    expect(newMilestones(80, seen)).toEqual([25, 50, 75]);
+    expect(newMilestones(80, seen)).toEqual([]);
+    expect(errorFields('nope')).toEqual({ name: 'unknown', code: null });
   });
 });

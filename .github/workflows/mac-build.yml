@@ -183,7 +183,9 @@ jobs:
             exit 1
           fi
 
-      # Publish: zip, blockmap and dmg first, latest-mac.yml last (publish-mac.mjs). gh is on the runner; the
+      # Publish: zip, blockmap and dmg first, latest-mac.yml last (publish-mac.mjs); then (ADR-0185) a check that the
+      # live feed's zip is there with the right size, a 10-minute wait, the check again, and only then are older
+      # files deleted (the previous zip and blockmap are kept). gh is on the runner; the
       # token belongs to the releases repository's owner and can write only that repository's releases.
       - name: Publish to mac-latest
         if: inputs.publish

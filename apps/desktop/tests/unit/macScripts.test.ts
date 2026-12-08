@@ -4,7 +4,9 @@
  * base64), writes the bridge signing rule only from a well-formed SHA-1 and Team ID, and answers single
  * byte ranges; apps/desktop/scripts/mac/cert-tools.mjs prints a certificate's fingerprints and pins the
  * SHA-256 into an installer script. The certificate is a throwaway test certificate (public part only,
- * tests/fixtures/mac/test-certificate.pem); it signs nothing.
+ * tests/fixtures/mac/test-certificate.pem); it signs nothing. ADR-0185 (P-14): feedCheck() lets publish-mac.mjs
+ * delete only when the live feed's zip is in the release, complete, of the listed and local size, with its
+ * blockmap; planCleanup() keeps the new files and the previous zip and blockmap.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,7 +16,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   bridgeSigningRule,
+  feedCheck,
   parseRange,
+  planCleanup,
   readUpdateInfo,
   sha512Base64,
 } from '../../scripts/mac/lib.mjs';
@@ -174,5 +178,76 @@ describe('cert-tools.mjs', () => {
 
   it('explains its usage for an unknown command', () => {
     expect(run('sign', testCertificate).status).toBe(2);
+  });
+});
+
+describe('feedCheck (ADR-0185, P-14)', () => {
+  const info = readUpdateInfo(LATEST_MAC);
+  const zip = 'Paramount-AI-1.8.0-universal-mac.zip';
+  const good = [
+    { name: zip, size: 312345678, state: 'uploaded' },
+    { name: `${zip}.blockmap`, size: 300000, state: 'uploaded' },
+    { name: 'latest-mac.yml', size: 400, state: 'uploaded' },
+  ];
+  const expected = { version: '1.8.0', zipName: zip, zipSize: 312345678 };
+
+  it('passes when the named zip is there, complete, with the listed and local size and its blockmap', () => {
+    expect(feedCheck(info, good, expected)).toEqual({ ok: true });
+  });
+
+  it('fails when the feed names another version or zip', () => {
+    expect(feedCheck(info, good, { ...expected, version: '1.8.1' }).ok).toBe(false);
+    expect(feedCheck(info, good, { ...expected, zipName: 'other.zip' }).ok).toBe(false);
+  });
+
+  it('fails when the zip is missing, half uploaded, or of another size', () => {
+    expect(feedCheck(info, good.slice(1), expected)).toEqual({
+      ok: false,
+      reason: `${zip} is not in the release`,
+    });
+    const partial = [{ ...good[0]!, state: 'starter' }, ...good.slice(1)];
+    expect(feedCheck(info, partial, expected).ok).toBe(false);
+    const smaller = [{ ...good[0]!, size: 1000 }, ...good.slice(1)];
+    expect(feedCheck(info, smaller, expected).ok).toBe(false);
+    expect(feedCheck(info, good, { ...expected, zipSize: 1 }).ok).toBe(false);
+  });
+
+  it('fails without the blockmap', () => {
+    expect(feedCheck(info, [good[0]!, good[2]!], expected).ok).toBe(false);
+  });
+});
+
+describe('planCleanup (ADR-0185, P-14)', () => {
+  const newNames = [
+    'Paramount-AI-1.8.20-universal-mac.zip',
+    'Paramount-AI-1.8.20-universal-mac.zip.blockmap',
+    'Paramount-AI-1.8.20-universal.dmg',
+    'latest-mac.yml',
+  ];
+  const assets = [
+    'Paramount-AI-1.8.18-universal-mac.zip',
+    'Paramount-AI-1.8.18-universal-mac.zip.blockmap',
+    'Paramount-AI-1.8.19-universal-mac.zip',
+    'Paramount-AI-1.8.19-universal-mac.zip.blockmap',
+    'Paramount-AI-1.8.19-universal.dmg',
+    ...newNames,
+  ];
+
+  it('keeps the new files and the previous zip and blockmap; deletes the rest', () => {
+    const plan = planCleanup(assets, newNames, 'Paramount-AI-1.8.19-universal-mac.zip');
+    expect(plan.keep).toEqual([
+      'Paramount-AI-1.8.19-universal-mac.zip',
+      'Paramount-AI-1.8.19-universal-mac.zip.blockmap',
+      ...newNames,
+    ]);
+    expect(plan.remove).toEqual([
+      'Paramount-AI-1.8.18-universal-mac.zip',
+      'Paramount-AI-1.8.18-universal-mac.zip.blockmap',
+      'Paramount-AI-1.8.19-universal.dmg',
+    ]);
+  });
+
+  it('with no previous feed, keeps only the new files', () => {
+    expect(planCleanup(assets, newNames, null).keep).toEqual(newNames);
   });
 });
