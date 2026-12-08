@@ -4,9 +4,9 @@
  *          for a session (put in the paramountai:// link); the desktop app looks at a code (whose it is)
  *          and redeems it (signed in as that account), and reads who it is signed in as now. Codes are
  *          never logged or kept.
- * Used by: src/features/handoff/DesktopHandoffPage.tsx (request), DesktopLinkPage.tsx (peek, redeem)
+ * Used by: src/core/auth/desktopHandoff.ts (request), DesktopLinkPage.tsx (peek, redeem)
  * Depends on: browser fetch, src/core/auth/authClient.ts
- * Architecture: ADR-0052
+ * Architecture: ADR-0052, ADR-0184 (why a code could not be made)
  */
 import { authClient } from './authClient';
 
@@ -19,24 +19,66 @@ export interface LinkCode {
 }
 
 /**
+ * ADR-0184: why no code could be made, so the page can say what actually happened:
+ * - 'not_found': the account does not have the session (yet: it may still be on its way);
+ * - 'too_many': more than 10 codes in a minute;
+ * - 'signed_out': signed out, or a password change is due first;
+ * - 'offline': the request did not reach the server;
+ * - 'failed': any other answer (a server error).
+ */
+export type LinkCodeProblem = 'not_found' | 'too_many' | 'signed_out' | 'offline' | 'failed';
+
+/** What requestLinkCode() got. */
+export type LinkCodeResult =
+  | {
+      /** A code was made. */
+      ok: true;
+      /** The code and its expiry. */
+      link: LinkCode;
+    }
+  | {
+      /** No code. */
+      ok: false;
+      /** Why. */
+      problem: LinkCodeProblem;
+    };
+
+/**
  * Asks for a one-time code for one of this account's sessions.
  *
  * @param sessionId The session the link opens.
- * @returns The code, or null when it cannot be made (not this account's session, too many, offline).
- * Called from: DesktopHandoffPage.tsx
+ * @param fetchImpl fetch (tests pass a fake).
+ * @returns The code, or why it could not be made (ADR-0184). Never throws.
+ * Called from: src/core/auth/desktopHandoff.ts (prepareSessionLink)
  */
-export async function requestLinkCode(sessionId: string): Promise<LinkCode | null> {
+export async function requestLinkCode(
+  sessionId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LinkCodeResult> {
+  let response: Response;
   try {
-    const response = await fetch('/api/desktop/link-code', {
+    response = await fetchImpl('/api/desktop/link-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
       cache: 'no-store',
     });
-    return response.ok ? ((await response.json()) as LinkCode) : null;
   } catch {
-    return null;
+    return { ok: false, problem: 'offline' };
   }
+  if (response.ok) {
+    try {
+      return { ok: true, link: (await response.json()) as LinkCode };
+    } catch {
+      return { ok: false, problem: 'failed' };
+    }
+  }
+  // The statuses of src/server/desktopLinkIssue.ts handleIssueLinkCode().
+  if (response.status === 404) return { ok: false, problem: 'not_found' };
+  if (response.status === 429) return { ok: false, problem: 'too_many' };
+  if (response.status === 401 || response.status === 403)
+    return { ok: false, problem: 'signed_out' };
+  return { ok: false, problem: 'failed' };
 }
 
 /**

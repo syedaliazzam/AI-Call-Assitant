@@ -20,6 +20,18 @@ describe('hintPrefs', () => {
     expect(hintSeen('headphones')).toBe(false);
   });
 
+  it('ADR-0184: remembers Hide on the accurate-transcription card under its own key', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    });
+    expect(hintSeen('accurate-download')).toBe(false);
+    markHintSeen('accurate-download');
+    expect(hintSeen('accurate-download')).toBe(true);
+    expect([...values.keys()]).toEqual(['kite.hint.accurateDownload']);
+  });
+
   it('shows again when storage is blocked, without throwing', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
