@@ -23,7 +23,7 @@
 
 Short functional labels are fine to match: Create session, Answer, Screenshot, Chat, Exit, Resumes, Documents.
 
-**Logo (v1.3.2, ADR-0060):** the green logo, `apps/web/public/images/green-logo.png`, which includes the name; `scripts/make-brand.ts` makes the trimmed lockup and the icons from it. (Before: a mark that must not resemble the reference parrot.)
+**Logo (ADR-0183, 8 Dec 2026):** `apps/web/public/images/new-logo.webp` (the "P" mark, "Paramount AI", "CALL ASSISTANT") for the app and `newthumbnail.webp` (the "P" on a black rounded square) for every icon; `scripts/make-brand.ts` makes them transparent and builds the lockup, favicons and desktop icons from them. (Before: the green parrot logo, ADR-0060.)
 
 ## 1. Design tokens (one source: `src/ui/tokens`)
 
