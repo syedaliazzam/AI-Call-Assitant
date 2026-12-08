@@ -107,13 +107,20 @@ export function useCompassChat({
       };
     void access().then((result) => {
       if (!active) return;
-      update((state) => ({ ...state, enabled: result.allowed && result.ready }));
-      getPlatform().setCompassHotkey(result.allowed && result.ready);
+      const on = result.allowed && result.ready;
+      update((state) => ({ ...state, enabled: on }));
+      // ADR-0180 (amended 8 Dec 2026): a key another app holds is shown on the overlay's Compass button.
+      void getPlatform()
+        .setCompassHotkey(on)
+        .then((held) => {
+          if (!active || !on) return;
+          update((state) => ({ ...state, hotkeyTaken: held === false }));
+        });
     });
     return () => {
       active = false;
       abort.current?.abort();
-      getPlatform().setCompassHotkey(false);
+      void getPlatform().setCompassHotkey(false);
     };
   }, [session.compass?.enabled, access, update]);
 

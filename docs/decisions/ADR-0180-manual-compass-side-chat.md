@@ -39,6 +39,23 @@ limits were tighter than what a session holds. No design change; the fixes keep 
 ADR-0182 (8 Dec 2026) moves the coach instruction to its own table and adds the CV, practice lines, the slot rule on
 close, accessibility and the admin box's counter.
 
+## Amended 8 Dec 2026: the Compass key (Ctrl+Alt+C, ⌘⌥C)
+
+The key did nothing. The desktop app held it globally but sent each press to the call window only, whose key handler
+had no Compass branch; the overlay, which holds the side slot, never saw the press (the OS hotkey takes the
+keystroke). The page also refused it in text boxes and matched the letter by character. The bindings are unchanged.
+
+- The call window counts each press (`compassKeyCount`, only while Compass is allowed and on) and the overlay opens,
+  swaps or closes Compass from it; a press seen by both windows counts once. Closing still puts back what the slot
+  held (ADR-0182).
+- The page matches the key by its place (`code === 'KeyC'`), with exactly Ctrl+Alt (⌘⌥ on a Mac), so Option's "ç" and
+  other layouts work, and also inside text boxes (the Compass box, the answer box). On Windows, AltGr typing another
+  letter in a text box ("ć") stays typing.
+- The page asks for the key only after the call's keys are on. The desktop app returns whether it holds it and logs
+  `compass-hotkey` (held / taken / no-call) to the shell log; a key another app holds is named in the Compass
+  button's tooltip.
+- In a browser there are no global keys: the key works while the Kite tab or its picture-in-picture overlay has focus.
+
 ## Validation
 
 Phase 1 uses changed-file lint, typecheck and focused endpoint/access/hotkey/slot tests. No evals, full suite or headless render is run.

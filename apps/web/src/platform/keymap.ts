@@ -42,6 +42,11 @@ export interface KeyPress {
    * Option changes the character (⌥= types "≠"), so the Mac keys are matched by place.
    */
   code?: string;
+  /**
+   * ADR-0180 (amended 8 Dec 2026): whether a modifier is in effect (a KeyboardEvent has it). Read for 'AltGraph' only: where Ctrl+Alt
+   * is AltGr and types a letter, that typing in a text box is not taken as the Compass key.
+   */
+  getModifierState?: (key: string) => boolean;
 }
 
 /**
@@ -182,6 +187,8 @@ function isCombination(press: KeyPress, accelerator: string): boolean {
  */
 export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null {
   if (pressed.repeat) return null;
+  // ADR-0180 (amended 8 Dec 2026): Compass's key is matched by its place and works from text boxes too (its own question box above all).
+  if (isCompassKey(pressed, mac)) return 'compass';
   // ADR-0139: the same keys on a Mac, with Command (⌘).
   const press = mac ? macPress(pressed) : pressed;
   const action =
@@ -194,6 +201,33 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
     ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
   return action === 'chat' || action === 'screenshot-send' ? action : null;
+}
+
+/**
+ * ADR-0180 (amended 8 Dec 2026): whether a key press is the Compass key: Ctrl+Alt+C on Windows, ⌘⌥C on a Mac (the table's
+ * 'CommandOrControl+Alt+C'). The C is read from the key's place (e.code 'KeyC'), because Option on a Mac types "ç"
+ * and AltGr layouts type other letters. Unlike the other page keys it also works while the user types in a box
+ * (Compass's own question box, the answer box): Ctrl+Alt+C / ⌘⌥C types nothing there. The one exception: on Windows,
+ * where Ctrl+Alt is AltGr and C types a letter ("ć" on a Polish layout), a press in a text box is that letter.
+ *
+ * @param press The key press.
+ * @param mac   True on macOS.
+ * @returns True for the Compass key with exactly its modifiers (no Shift, no Windows key / ⌃).
+ * Called from: hotkeyFor(); tests
+ */
+export function isCompassKey(press: KeyPress, mac: boolean): boolean {
+  if (press.repeat) return false;
+  // On a Mac ⌘ is Ctrl and Control is the Windows key (macPress()); Option is Alt on both.
+  const ctrl = mac ? press.metaKey : press.ctrlKey;
+  const win = mac ? press.ctrlKey : press.metaKey;
+  if (!ctrl || win || !press.altKey || press.shiftKey) return false;
+  // By place when the browser gives it; by character otherwise (an event without a code).
+  const isC = press.code ? press.code === 'KeyC' : press.key.toLowerCase() === 'c';
+  if (!isC) return false;
+  if (mac || !isTyping(press.target)) return true;
+  // Windows: AltGr typing a letter other than c (a single character) belongs to the text box.
+  const altGr = press.getModifierState?.('AltGraph') === true;
+  return !(altGr && press.key.length === 1 && press.key.toLowerCase() !== 'c');
 }
 
 /**

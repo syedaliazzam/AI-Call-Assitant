@@ -291,6 +291,36 @@ describe('manual Compass swap', () => {
   });
 });
 
+// ADR-0180 (amended 8 Dec 2026): the Compass key does nothing while manual Compass is not allowed or not on.
+describe('the Compass key while Compass is off', () => {
+  it('changes no panel and opens nothing', () => {
+    manualChatState = MANUAL_CHAT_DISABLED;
+    panels = { transcript: true, answer: false };
+    const drawHotkey = (hotkey: number) =>
+      act(() => {
+        root.render(
+          <CompactView
+            state={state}
+            protection={null}
+            onCommand={(command) => commands.push(command)}
+            panels={panels}
+            onPanels={(next) => {
+              panels = next;
+            }}
+            onLayout={(layout) => layouts.push(layout)}
+            compassChat={manualChatStore}
+            compassHotkey={hotkey}
+          />,
+        );
+      });
+    drawHotkey(0);
+    drawHotkey(1);
+    drawHotkey(2);
+    expect(panels.transcript).toBe(true);
+    expect(host.querySelector('[aria-label="Compass private coach"]')).toBeNull();
+  });
+});
+
 describe('the left side', () => {
   it('shows the card and tells the shell a panel is open', () => {
     draw();

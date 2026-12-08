@@ -717,6 +717,11 @@ export interface CompassChatState {
   draft: string;
   /** True when no transcript line exists yet. */
   noTranscript?: boolean;
+  /**
+   * ADR-0180 (amended 8 Dec 2026): true when the desktop app could not hold the Compass key (another app holds
+   * Ctrl+Alt+C / ⌘⌥C); the overlay's Compass button says so. False or absent when held or unknown.
+   */
+  hotkeyTaken?: boolean;
 }
 
 /** Why a live run was started. */

@@ -50,6 +50,12 @@ import { openDashboard } from '@/features/sync/dashboardLink';
 import type { CompassStore } from './overlay/CompassSide';
 import type { LevelStore } from './overlay/parts';
 
+/**
+ * ADR-0180 (amended 8 Dec 2026): two Compass key presses this close together (ms) are one press seen twice (the
+ * overlay's own listener and the live page), as the desktop platform's DUPLICATE_PRESS_MS for the other keys.
+ */
+const COMPASS_DUPLICATE_MS = 150;
+
 /** Props for CompactLive. */
 export interface CompactLiveProps {
   /** The live session's id (from the URL). */
@@ -168,6 +174,19 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
     transcript: false,
   }));
   const [compassHotkey, setCompassHotkey] = useState(0);
+  // ADR-0180 (amended 8 Dec 2026): when the last Compass key press was taken (performance.now()), so one press that
+  // arrives both here and through the live page counts once.
+  const lastCompassPress = useRef(-Infinity);
+  /**
+   * One press of the Compass key: CompactView opens, swaps or closes the side chat (when Compass is on).
+   * Called from: the overlay's own key listener below; the live page's compassKeyCount (effect below)
+   */
+  const pressCompass = useCallback(() => {
+    const now = performance.now();
+    if (now - lastCompassPress.current < COMPASS_DUPLICATE_MS) return;
+    lastCompassPress.current = now;
+    setCompassHotkey((count) => count + 1);
+  }, []);
   // The pointer is over the overlay: a state (not a ref) so the panel's background opacity
   // re-paints when fading is on and the pointer comes and goes (ADR-0033). It starts false: the
   // overlay opens without the pointer on it (v1.0.2 started it true, which kept the panel solid).
@@ -183,6 +202,16 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
   useEffect(() => {
     stateRef.current = state;
   });
+  // ADR-0180 (amended 8 Dec 2026): the desktop app's global key (and the key while the live tab has focus) arrives at
+  // the live page, which counts it; a new count is one press. The first count seen is only remembered.
+  const seenCompassKeys = useRef<number | null>(null);
+  const compassKeys = state?.compassKeyCount;
+  useEffect(() => {
+    if (compassKeys === undefined) return;
+    const seen = seenCompassKeys.current;
+    seenCompassKeys.current = compassKeys;
+    if (seen !== null && compassKeys > seen) pressCompass();
+  }, [compassKeys, pressCompass]);
   // The desktop shell can place, resize and reshape the see-through window (1.0.2+, ADR-0035).
   const placement = useSyncExternalStore(
     subscribeNever,
@@ -292,7 +321,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
         // ADR-0122 Ask AI opened in its own window here.
         channel.current?.send({ type: 'open-chat' });
       } else if (action === 'compass') {
-        setCompassHotkey((count) => count + 1);
+        pressCompass();
       } else if (action === 'record') {
         // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R with the overlay focused: the bars ask Start or Stop.
         channel.current?.send({ type: 'record-prompt' });
@@ -311,7 +340,8 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
       stopKeys();
       target.removeEventListener('keydown', onKey);
     };
-  }, []);
+    // pressCompass never changes (useCallback without inputs), so this still runs once.
+  }, [pressCompass]);
 
   // The call ended: close this window shortly (the live page also asks the shell to close it).
   useEffect(() => {
