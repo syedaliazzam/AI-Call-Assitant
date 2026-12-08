@@ -7,7 +7,13 @@
  * punctuation mark is read by the key's place; ⌃ keys (Mac 1.8.1 and 1.8.2) are not shortcuts in the page any more.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { hotkeyFor, isTranscriptKey, listenForHotkeys, type KeyPress } from '@/platform/keymap';
+import {
+  hotkeyFor,
+  isCompassKey,
+  isTranscriptKey,
+  listenForHotkeys,
+  type KeyPress,
+} from '@/platform/keymap';
 
 /**
  * A key press with nothing held.
@@ -196,5 +202,61 @@ describe('isTranscriptKey (v1.3.0, ADR-0056)', () => {
     );
     // Where Ctrl+Alt is AltGr, the key is the letter it types.
     expect(isTranscriptKey(press('ţ', { ctrlKey: true, altKey: true }), false)).toBe(false);
+  });
+});
+
+// ADR-0180 (amended 8 Dec 2026): the Compass key (Ctrl+Alt+C on Windows, ⌘⌥C on a Mac), matched by the key's place.
+describe('isCompassKey / hotkeyFor compass', () => {
+  const textarea = { tagName: 'TEXTAREA' } as unknown as EventTarget;
+  const altGr = (on: boolean) => ({ getModifierState: (key: string) => key === 'AltGraph' && on });
+
+  it('takes Ctrl+Alt+C on Windows, also from a text box (the Compass box, the answer box)', () => {
+    const c = press('c', { ctrlKey: true, altKey: true, code: 'KeyC' });
+    expect(isCompassKey(c, false)).toBe(true);
+    expect(hotkeyFor(c, false)).toBe('compass');
+    expect(hotkeyFor({ ...c, target: textarea }, false)).toBe('compass');
+    // Without a code (an older event): by character.
+    expect(hotkeyFor(press('C', { ctrlKey: true, altKey: true }), false)).toBe('compass');
+  });
+
+  it('takes ⌘⌥C on a Mac, where Option types "ç"', () => {
+    const c = press('ç', { metaKey: true, altKey: true, code: 'KeyC' });
+    expect(isCompassKey(c, true)).toBe(true);
+    expect(hotkeyFor(c, true)).toBe('compass');
+    expect(hotkeyFor({ ...c, target: textarea }, true)).toBe('compass');
+    // Ctrl+Option+C (⌃⌥C) is not it, nor ⌘⌃⌥C.
+    expect(isCompassKey(press('ç', { ctrlKey: true, altKey: true, code: 'KeyC' }), true)).toBe(
+      false,
+    );
+    expect(
+      isCompassKey(press('ç', { metaKey: true, ctrlKey: true, altKey: true, code: 'KeyC' }), true),
+    ).toBe(false);
+  });
+
+  it('matches the C key by place where AltGr types another letter, except while typing it in a box', () => {
+    // Polish layout: Ctrl+Alt (AltGr) + C types "ć".
+    const polish = press('ć', { ctrlKey: true, altKey: true, code: 'KeyC', ...altGr(true) });
+    expect(hotkeyFor(polish, false)).toBe('compass');
+    expect(hotkeyFor({ ...polish, target: textarea }, false)).toBeNull();
+    // A layout without AltGr (Russian: the key types "с"): the key's place decides, in a box too.
+    const russian = press('с', { ctrlKey: true, altKey: true, code: 'KeyC', ...altGr(false) });
+    expect(hotkeyFor({ ...russian, target: textarea }, false)).toBe('compass');
+    // German AltGr + C types nothing: still Compass in a box.
+    const german = press('c', { ctrlKey: true, altKey: true, code: 'KeyC', ...altGr(true) });
+    expect(hotkeyFor({ ...german, target: textarea }, false)).toBe('compass');
+  });
+
+  it('ignores wrong modifiers, other keys and repeats', () => {
+    const base = { ctrlKey: true, altKey: true, code: 'KeyC' };
+    expect(isCompassKey(press('c', { ...base, shiftKey: true }), false)).toBe(false);
+    expect(isCompassKey(press('c', { ...base, metaKey: true }), false)).toBe(false);
+    expect(isCompassKey(press('c', { ctrlKey: true, code: 'KeyC' }), false)).toBe(false);
+    expect(isCompassKey(press('c', { altKey: true, code: 'KeyC' }), false)).toBe(false);
+    expect(isCompassKey(press('c', { ...base, repeat: true }), false)).toBe(false);
+    // A layout where the C character sits on another key: the place decides.
+    expect(isCompassKey(press('c', { ...base, code: 'KeyJ' }), false)).toBe(false);
+    // ⌘C (copy) on a Mac and Ctrl+C on Windows are not it.
+    expect(hotkeyFor(press('c', { metaKey: true, code: 'KeyC' }), true)).toBeNull();
+    expect(hotkeyFor(press('c', { ctrlKey: true, code: 'KeyC' }), false)).toBeNull();
   });
 });

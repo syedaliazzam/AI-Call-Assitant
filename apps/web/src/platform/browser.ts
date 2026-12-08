@@ -552,7 +552,10 @@ export const browserPlatform: Platform = {
    * @param _on Ignored.
    */
   setTranscriptHotkey(_on: boolean) {},
-  setCompassHotkey(_on: boolean) {},
+  setCompassHotkey(_on: boolean) {
+    // A web page has no global shortcuts: the key works while a Kite window has focus (keymap.ts).
+    return Promise.resolve(null);
+  },
 
   /**
    * ADR-0101: a browser tab cannot hold a shortcut from other apps, so the user is told where it works.

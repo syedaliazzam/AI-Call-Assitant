@@ -1350,6 +1350,7 @@ export function CompactView(props: CompactViewProps) {
       compassChat={manualCompass}
       compassChatOpen={compassChatOpen}
       onCompassChat={toggleCompassChat}
+      compassKeyTaken={compassChatState.hotkeyTaken === true}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it

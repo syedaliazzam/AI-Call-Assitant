@@ -40,6 +40,8 @@ export interface StatusBarProps {
   compassChatOpen?: boolean;
   /** Opens or closes manual Compass. */
   onCompassChat?: () => void;
+  /** ADR-0180 (amended 8 Dec 2026): another app holds the Compass key, so the button's tooltip says to use it. */
+  compassKeyTaken?: boolean;
 }
 
 /** Maximum live phrases kept in the row. */
@@ -115,6 +117,8 @@ export function StatusBar(props: StatusBarProps) {
   useHeldHotkeys();
   const transcriptKey = shownAccelerator('transcript', mac);
   const answerKey = shownAccelerator('answer', mac);
+  // ADR-0180 (amended 8 Dec 2026): the Compass key on its button's tooltip (Ctrl+Alt+C, ⌘⌥C).
+  const compassKey = shownAccelerator('compass', mac);
   const leftWords = props.leftSide ? 'Compass and the transcript' : 'the transcript';
   const latestSpeaker = props.chips.at(-1)?.speaker ?? state?.pressTarget ?? 'them';
 
@@ -149,7 +153,12 @@ export function StatusBar(props: StatusBarProps) {
           className={`${ICON_BUTTON} ${props.compassChatOpen ? 'ring-2 ring-ui-indicator' : ''}`}
           aria-label={`${props.compassChatOpen ? 'Close' : 'Open'} Compass`}
           aria-pressed={props.compassChatOpen}
-          data-tip="Private Compass"
+          aria-keyshortcuts={hotkeyLabel(compassKey, mac)}
+          data-tip={
+            props.compassKeyTaken
+              ? `Private Compass (${tipShortcut(compassKey, mac)} is used by another app: use this button)`
+              : `Private Compass (${tipShortcut(compassKey, mac)})`
+          }
           onClick={props.onCompassChat}
         >
           <SparkIcon />

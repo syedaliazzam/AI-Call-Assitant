@@ -235,6 +235,11 @@ export interface CompactState {
    * its chat bar under bar 1.
    */
   askKiteCount?: number;
+  /**
+   * ADR-0180 (amended 8 Dec 2026): grows each time the Compass key (Ctrl+Alt+C, ⌘⌥C) reaches the live page: the
+   * desktop app's global key arrives there, never in the overlay. The overlay then opens, swaps or closes Compass.
+   */
+  compassKeyCount?: number;
   /** The session's type, for the source tag's words. */
   sessionType?: string;
   /** The answer's place in this call's history, from 0 (-1 when none is shown). */

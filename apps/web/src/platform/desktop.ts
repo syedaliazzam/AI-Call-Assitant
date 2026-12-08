@@ -191,6 +191,17 @@ export function acceleratorLabel(accelerator: string, os: DesktopOs): string {
  * Called from: getPlatform() in src/platform/index.ts
  */
 export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
+  /**
+   * ADR-0180 (amended 8 Dec 2026): settles once the shell has turned the call's keys on (onHotkey()). The shell holds
+   * the Compass key only during a call, and turning the call's keys on releases it, so Compass asks after this.
+   */
+  let callKeysOn: Promise<void> = Promise.resolve();
+  /**
+   * Does nothing (a settled promise's value is not needed).
+   *
+   * @returns undefined.
+   */
+  const noop = () => undefined;
   return {
     kind: 'desktop',
     // Already in the desktop app: sessions open directly, without the Choose platform dialog.
@@ -590,8 +601,22 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     setTranscriptHotkey(on: boolean) {
       void bridge.setTranscriptHotkey?.(on).catch(() => undefined);
     },
+    /**
+     * Manual Compass: holds or releases the Compass key (Ctrl+Alt+C, ⌘⌥C) from any app. ADR-0180 (amended 8 Dec
+     * 2026): asked only after the call's keys are on (callKeysOn), because the shell holds it only during a call and
+     * turning the call's keys on releases it.
+     *
+     * @param on True while Compass is allowed and on in the call.
+     * @returns Whether the shell holds it (false: another app does), or null when unknown (an older shell, a release,
+     *          no call).
+     */
     setCompassHotkey(on: boolean) {
-      void bridge.setCompassHotkey?.(on).catch(() => undefined);
+      return callKeysOn
+        .then(() => bridge.setCompassHotkey?.(on))
+        .then((status) =>
+          status && typeof status.registered === 'boolean' ? status.registered : null,
+        )
+        .catch(() => null);
     },
 
     /**
@@ -791,9 +816,11 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         );
         return taken.length;
       };
-      bridge
-        .setHotkeysEnabled?.(true)
-        .then((statuses) => {
+      const enabling = bridge.setHotkeysEnabled?.(true);
+      // ADR-0180 (amended 8 Dec 2026): the Compass key waits for this (setCompassHotkey()).
+      callKeysOn = enabling ? enabling.then(noop, noop) : Promise.resolve();
+      enabling
+        ?.then((statuses) => {
           callActions = new Set(statuses.map((status) => status.action));
           if (report(statuses) === 0 || !bridge.checkHotkeys) return;
           // ADR-0149: the shell tries a taken key again during the call (desktop 1.8.4 / 1.7.7); a check now and
