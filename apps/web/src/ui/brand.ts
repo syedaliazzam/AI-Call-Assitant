@@ -1,7 +1,8 @@
 /**
  * File: apps/web/src/ui/brand.ts
- * Purpose: The product's name and logo, each in one place. To change the logo, overwrite the file at
- *          images/green-logo.png and run scripts/make-brand.ts (it writes BRAND_LOGO_SRC): no code changes. A different file
+ * Purpose: The product's name and logo, each in one place. To change the logo, overwrite the files at
+ *          images/new-logo.webp and images/newthumbnail.webp and run scripts/make-brand.ts (it writes
+ *          BRAND_LOGO_SRC): no code changes. A different file
  *          name needs only this constant changed. The favicons and the desktop icons are separate
  *          files (scripts/make-brand.ts and apps/desktop/build/).
  * Used by: src/ui/BrandLockup.tsx
@@ -13,11 +14,11 @@
 export const BRAND_NAME = 'Paramount AI';
 
 /**
- * The logo: the one image every lockup shows. Served from apps/web/public. v1.3.2 (ADR-0060): the
- * green logo, which already contains the words "Paramount AI" (made from images/green-logo.png by
- * scripts/make-brand.ts, its white margins trimmed). Before: the "P" mark (images/logo-mark.png).
+ * The logo: the one image every lockup shows. Served from apps/web/public. ADR-0183 (8 Dec 2026): the
+ * "P" mark with "Paramount AI" and "CALL ASSISTANT", transparent (made from images/new-logo.webp by
+ * scripts/make-brand.ts, its background removed and trimmed). Before: the green parrot logo (ADR-0060).
  */
-export const BRAND_LOGO_SRC = '/images/green-logo-lockup.png';
+export const BRAND_LOGO_SRC = '/images/logo-lockup.png';
 
 /**
  * True when the logo image already shows the product's name, so the lockup does not print the name
