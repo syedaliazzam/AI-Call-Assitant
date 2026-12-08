@@ -1,5 +1,6 @@
 ; File: apps/desktop/build/installer.nsh
-; Purpose: Recreates a missing Start Menu shortcut (1.5.1, ADR-0069) and a missing Desktop shortcut (1.7.4)
+; Purpose: Recreates a missing Start Menu shortcut (1.5.1, ADR-0069) and a missing Desktop shortcut (1.7.4),
+;          and refreshes Windows' icon cache so a changed app icon shows (1.7.23, ADR-0183),
 ;          at every install and update.
 ;          Registers the paramountai:// link at install (v1.2.0, spec S9), so it works before the app's
 ;          first start. Kite's uninstall step (Day 6 Stage 3): removes that link and asks whether to keep
@@ -33,6 +34,31 @@
       System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
     ${EndIf}
   !endif
+  ; ADR-0183 (Windows 1.7.23): an update keeps the existing Start Menu, Desktop and pinned shortcuts, and
+  ; Explorer keeps showing the icon it cached for them, so after the logo changed (1.7.22) the old parrot
+  ; stayed in Start and search. Tell Explorer the program and its shortcuts changed (SHCNE_UPDATEITEM,
+  ; path), flush its icon list (SHCNE_ASSOCCHANGED, flush), and ask Windows' own icon-cache tool to
+  ; refresh (ie4uinit -show; it ships with Windows 10 and 11 and runs hidden). Each step is best effort:
+  ; none can fail the install.
+  System::Call 'Shell32::SHChangeNotify(i 0x2000, i 0x5, w "$appExe", i 0)'
+  ${If} ${FileExists} "$newStartMenuLink"
+    System::Call 'Shell32::SHChangeNotify(i 0x2000, i 0x5, w "$newStartMenuLink", i 0)'
+  ${EndIf}
+  ${If} ${FileExists} "$newDesktopLink"
+    System::Call 'Shell32::SHChangeNotify(i 0x2000, i 0x5, w "$newDesktopLink", i 0)'
+  ${EndIf}
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0x1000, i 0, i 0)'
+  ; $0 is kept for electron-builder's own steps after this macro.
+  Push $0
+  ; The 64-bit tool through Sysnative (the installer is a 32-bit program), else the copy in $SYSDIR.
+  ${If} ${FileExists} "$WINDIR\Sysnative\ie4uinit.exe"
+    nsExec::Exec '"$WINDIR\Sysnative\ie4uinit.exe" -show'
+    Pop $0
+  ${ElseIf} ${FileExists} "$SYSDIR\ie4uinit.exe"
+    nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
+    Pop $0
+  ${EndIf}
+  Pop $0
   WriteRegStr SHCTX "Software\Classes\paramountai" "" "URL:Paramount AI"
   WriteRegStr SHCTX "Software\Classes\paramountai" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\paramountai\DefaultIcon" "" "$appExe,0"

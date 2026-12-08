@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.96.0"
+version: "4.96.1"
 status: "Current: the single document the team builds from"
 date: "2026-12-08"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.96.0, **Current**: the only document to build from |
+| Version | 4.96.1, **Current**: the only document to build from |
+| Changes in 4.96.1 | **Logo follow-up** (ADR-0183 amendment; Mac 1.8.19, Windows 1.7.23). Browser tab icons are the "P" mark on transparency (no black square). The app logo is a horizontal lockup (mark + "Paramount AI" at half its height, no tagline), readable at the sidebar's 32 px. The Windows installer refreshes Explorer's icon cache at every install and update, so a changed app icon shows in Start, search and shortcuts. No other change. |
 | Changes in 4.96.0 | **New logo and app icon** (ADR-0183; Mac 1.8.18, Windows 1.7.22). The app shows `images/logo-lockup.png` (the "P" mark, "Paramount AI", "CALL ASSISTANT", transparent) made from `images/new-logo.webp`; every favicon and the Mac and Windows app, window, taskbar, Dock and tray icons come from `images/newthumbnail.webp` (the "P" on a black rounded square, transparent corners). Both are built by `scripts/make-brand.ts`. No other change: no code path, data, hotkey, overlay or content-protection change. |
 | Changes in 4.95.0 | **Compass coach instruction in its own store; CV reaches Compass** (ADR-0182; web only). §8: new table `compass_coach_instruction` (migration 0014, additive: one new table, no row copied or changed) holds the manual Compass coach instruction's versions; the chat reads only it (built-in default when empty), and Admin → Compass edits only it, so it and the old Compass company instructions (`compass_instructions`) never replace each other. The chat request carries the CV's first 4,000 characters (`COMPASS_LIMITS.chatResume`, checked on both sides; sizes only logged), placed after the call details in the cached prompt part. In practice the assistant's answers said on the call are sent as "Them (assistant)" lines, never its private (`target: kite`) answers; speaker names are kept. The hotkey, toolbar button and × close Compass the same way (Transcript back if it was there); the panel gets a live log, an alert, a labelled box and focus rings; the admin box counts characters, warns at the limit and never cuts pasted text. No hotkey, overlay layout, content-protection or desktop change. |
 | Changes in 4.94.0 | **Answers open with the sentence to say** (ADR-0181; web only). §6.1: the live contract, its end reminder, the format meanings and the default prompt make the first line always the opening sentence to say aloud (never a title or label), then 2 to 4 short lines, and a "Note:" only last; a question the session does not cover is answered in the user's first-person voice from general knowledge, never "not in your CV", with no invented personal facts. §5: the answer line is bold at body size (no heading size), the private note is labelled "Note:", and long question text wraps in the answer panels. No hotkey, overlay layout, content-protection, Compass or desktop change. |

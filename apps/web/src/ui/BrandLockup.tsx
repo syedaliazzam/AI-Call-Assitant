@@ -25,7 +25,8 @@ const SIZES = {
 } as const;
 
 /**
- * v1.3.2 (ADR-0060): the heights of a logo that contains the name (the green logo, about 3.8 : 1).
+ * The heights of a logo that contains the name (ADR-0183: the horizontal lockup, about 5.3 : 1, so
+ * 170 px wide in the 252 px sidebar header at h-8).
  * Taller than a mark, because its words must stay readable; the name is not printed beside it.
  */
 const WORDMARK_HEIGHTS: Record<keyof typeof SIZES, string> = {

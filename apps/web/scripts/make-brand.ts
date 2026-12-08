@@ -290,6 +290,129 @@ function ico(images: { size: number; png: Buffer }[]): Buffer {
 }
 
 /**
+ * The box holding a transparent image's visible pixels (alpha at least minAlpha), so faint shadow
+ * edges do not count when sizing and centring.
+ *
+ * @param png      A PNG with an alpha channel.
+ * @param minAlpha The faintest alpha that counts (0–255).
+ * @returns The box, px.
+ * Called from: cutOut()
+ */
+async function visibleBox(
+  png: Buffer,
+  minAlpha: number,
+): Promise<{ left: number; top: number; width: number; height: number }> {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let left = info.width;
+  let top = info.height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (data[(y * info.width + x) * info.channels + 3]! >= minAlpha) {
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/**
+ * Cuts a region out of the transparent logo and trims it to its visible pixels.
+ *
+ * @param logo   The transparent wide logo (transparentLogo()).
+ * @param region The part of the logo to look in.
+ * @returns PNG bytes.
+ * Called from: main()
+ */
+async function cutOut(
+  logo: Buffer,
+  region: { left: number; top: number; width: number; height: number },
+): Promise<Buffer> {
+  const part = await sharp(logo).extract(region).png().toBuffer();
+  return sharp(part)
+    .extract(await visibleBox(part, 32))
+    .png()
+    .toBuffer();
+}
+
+/**
+ * The app's logo (ADR-0183 amendment): a horizontal lockup of the designer's own pieces, the "P"
+ * mark beside the words "Paramount AI", with the words half the mark's height. The full artwork
+ * draws the words at about a third of the mark's height with "CALL ASSISTANT" beneath, so at the
+ * 32 px the sidebar shows, the words were about 13 px and the tagline about 5 px (unreadable). The
+ * tagline is left out here, as product headers do at small sizes; the full artwork stays in
+ * images/new-logo.png.
+ *
+ * @param mark   The "P" mark (cutOut()).
+ * @param words  "Paramount AI" (cutOut()).
+ * @param height The lockup's height, px (the mark's height).
+ * @returns PNG bytes.
+ * Called from: main()
+ */
+async function horizontalLockup(mark: Buffer, words: Buffer, height: number): Promise<Buffer> {
+  const markImg = await sharp(mark)
+    .resize({ height, kernel: 'lanczos3' })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const wordsHeight = Math.round(height * 0.5);
+  const wordsImg = await sharp(words)
+    .resize({ height: wordsHeight, kernel: 'lanczos3' })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const gap = Math.round(height * 0.26);
+  const width = markImg.info.width + gap + wordsImg.info.width;
+  return sharp({
+    create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([
+      { input: markImg.data, left: 0, top: 0 },
+      // The words sit on the mark's centre line.
+      {
+        input: wordsImg.data,
+        left: markImg.info.width + gap,
+        top: Math.round((height - wordsHeight) / 2),
+      },
+    ])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
+/**
+ * A browser-tab icon: the "P" mark alone, centred on a transparent square (no plate, so it sits on
+ * the tab's own colour, light or dark).
+ *
+ * @param mark The "P" mark (cutOut()).
+ * @param size The icon's side, px.
+ * @returns PNG bytes.
+ * Called from: main()
+ */
+async function tabIcon(mark: Buffer, size: number): Promise<Buffer> {
+  // The mark is taller than wide: it fills the height, with a hair of room so it never touches the edge.
+  const inner = Math.max(1, Math.round(size * (size <= 32 ? 1 : 0.94)));
+  const scaled = await sharp(mark)
+    .resize({
+      width: inner,
+      height: inner,
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+      kernel: 'lanczos3',
+    })
+    .png()
+    .toBuffer();
+  const offset = Math.floor((size - inner) / 2);
+  return sharp({
+    create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: scaled, left: offset, top: offset }])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
+/**
  * Makes every brand file.
  *
  * @returns Nothing; prints what it wrote.
@@ -309,44 +432,44 @@ async function main(): Promise<void> {
   write(path.join(IMAGES, 'new-logo.png'), logo);
   write(path.join(IMAGES, 'newthumbnail.png'), await roundedIcon(400));
 
-  // The logo the app shows: trimmed to the picture so it fills its height. 192 px tall: sharp at
-  // twice the largest size it is shown at (the sign-in hero), and small enough to load with every page.
-  const trimmed = await sharp(logo).trim().png().toBuffer();
-  write(
-    LOCKUP_OUT,
-    await sharp(trimmed)
-      .resize({ height: 192, kernel: 'lanczos3' })
-      .png({ compressionLevel: 9 })
-      .toBuffer(),
-  );
+  // The designer's pieces: the "P" mark, and the words "Paramount AI" (above "CALL ASSISTANT",
+  // which starts about y = 300 on the source).
+  const mark = await cutOut(logo, { left: 0, top: 0, width: MARK_RIGHT, height: 445 });
+  const words = await cutOut(logo, {
+    left: MARK_RIGHT,
+    top: 0,
+    width: 1568 - MARK_RIGHT,
+    height: 285,
+  });
+  // The logo the app shows: the horizontal lockup, 192 px tall (sharp at twice the largest size it is
+  // shown at, the sign-in hero, and small enough to load with every page).
+  write(LOCKUP_OUT, await horizontalLockup(mark, words, 192));
   // The "P" mark alone, transparent (brand/logo-mark.png, the name earlier releases used).
-  const markCut = await sharp(logo)
-    .extract({ left: 0, top: 0, width: MARK_RIGHT, height: 445 })
-    .png()
-    .toBuffer();
-  write(
-    path.join(WEB_OUT, 'logo-mark.png'),
-    await sharp(markCut).trim().png({ compressionLevel: 9 }).toBuffer(),
-  );
+  write(path.join(WEB_OUT, 'logo-mark.png'), mark);
 
-  // Every icon is the thumbnail (the "P" on black), its corners transparent.
-  const sizes = [16, 24, 32, 48, 64, 128, 256];
-  const icons = new Map<number, Buffer>();
-  for (const size of sizes) icons.set(size, await roundedIcon(size));
+  // Browser tab icons: the "P" mark alone on transparency (a black plate looked heavy in a light tab).
+  const tab = new Map<number, Buffer>();
   for (const size of [16, 32, 48, 256]) {
-    write(path.join(WEB_OUT, `icon-${size}.png`), icons.get(size)!);
+    tab.set(size, await tabIcon(mark, size));
+    write(path.join(WEB_OUT, `icon-${size}.png`), tab.get(size)!);
   }
   write(
     path.join(WEB_OUT, 'favicon.ico'),
-    ico([16, 32, 48].map((size) => ({ size, png: icons.get(size)! }))),
+    ico([16, 32, 48].map((size) => ({ size, png: tab.get(size)! }))),
   );
   // An SVG favicon must be a vector to be sharp at every size; until the designer's vector
   // arrives it wraps the 256 px icon, which browsers scale down.
   write(
     path.join(WEB_OUT, 'favicon.svg'),
-    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><image width="256" height="256" href="data:image/png;base64,${icons.get(256)!.toString('base64')}"/></svg>\n`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><image width="256" height="256" href="data:image/png;base64,${tab.get(256)!.toString('base64')}"/></svg>\n`,
   );
+  // iOS home-screen icon: the designer's app icon, square (iOS rounds it itself).
   write(path.join(WEB_OUT, 'apple-touch-icon.png'), await squareIcon(180));
+
+  // Desktop icons: the thumbnail (the "P" on black), its corners transparent.
+  const sizes = [16, 24, 32, 48, 64, 128, 256];
+  const icons = new Map<number, Buffer>();
+  for (const size of sizes) icons.set(size, await roundedIcon(size));
 
   write(
     path.join(DESKTOP_OUT, 'icon.ico'),
