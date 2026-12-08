@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.96.2"
+version: "4.97.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-08"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.96.2, **Current**: the only document to build from |
+| Version | 4.97.0, **Current**: the only document to build from |
+| Changes in 4.97.0 | **Desktop crash recovery, logged updates, tray update controls, safer Mac publish** (ADR-0185; Mac 1.8.20, Windows 1.7.24). Main-process exceptions and rejections go to `shell.log` with no dialog. A crashed or failed page reloads after 1, 5 and 15 s (at most 3 times in 10 min). A crashed live-call page is logged as `call-dropped`, and its window closes back to the panel. Every updater event and install-or-wait decision is logged. The updater checks again on wake and window focus (at most every 30 min). The tray (Windows) and menu bar item (Mac) offer "Check for Updates…" and, once an update is downloaded, "Restart to update" (disabled as "Update ready, finish your call first" during a call or Drive upload). `publish-mac.mjs` deletes older files only after the new feed passes a size check, a 10-minute grace period and a second check, and keeps the previous zip and blockmap. No taskbar/Dock, hotkey, overlay, content-protection or web change. |
 | Changes in 4.96.2 | **Accurate-transcription card and desktop hand-off fixes** (ADR-0184; web only). The launcher's optional 661 MB Accurate transcription card shows only when calls do not use cloud transcription (the same server value as Connect); Hide is remembered on the computer (`kite.hint.accurateDownload`); Settings no longer says the download starts by itself. "Open in desktop app" pushes the session to the account (`pushAccountChangesNow()`, `core/sync/client.ts`) before asking for the link code, retries once on "not found", words each failure for what happened, follows the link only from a click, and offers "Get a new link" once a followed 60 s code has expired. No desktop, hotkey, overlay, content-protection or Compass change. |
 | Changes in 4.96.1 | **Logo follow-up** (ADR-0183 amendment; Mac 1.8.19, Windows 1.7.23). Browser tab icons are the "P" mark on transparency (no black square). The app logo is a horizontal lockup (mark + "Paramount AI" at half its height, no tagline), readable at the sidebar's 32 px. The Windows installer refreshes Explorer's icon cache at every install and update, so a changed app icon shows in Start, search and shortcuts. No other change. |
 | Changes in 4.96.0 | **New logo and app icon** (ADR-0183; Mac 1.8.18, Windows 1.7.22). The app shows `images/logo-lockup.png` (the "P" mark, "Paramount AI", "CALL ASSISTANT", transparent) made from `images/new-logo.webp`; every favicon and the Mac and Windows app, window, taskbar, Dock and tray icons come from `images/newthumbnail.webp` (the "P" on a black rounded square, transparent corners). Both are built by `scripts/make-brand.ts`. No other change: no code path, data, hotkey, overlay or content-protection change. |

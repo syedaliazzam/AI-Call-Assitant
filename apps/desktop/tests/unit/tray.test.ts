@@ -5,7 +5,9 @@
  * in an installed app; the menu's items run the right actions and the menu is rebuilt only on a change.
  * ADR-0055 (amended 26 Nov 2026): during a call the menu starts with "Turn click-through off", which runs its
  * action; the item goes when the call ends. Windows 1.7.5: "Check for Updates…" (only when the app updates itself,
- * and not after an exit) runs its action.
+ * and not after an exit) runs its action. ADR-0185 (P-02): once an update is downloaded the menu offers "Restart to
+ * update" under Open (it runs its action), or, during a call or Drive upload, the disabled line "Update ready, finish
+ * your call first"; Quit stays; nothing after an exit; without the action the item never shows.
  */
 import path from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
@@ -18,6 +20,8 @@ import {
   trayItems,
   trayTooltip,
   SHOW_LOG_LABEL,
+  RESTART_UPDATE_LABEL,
+  UPDATE_WAITS_LABEL,
 } from '../../src/tray';
 
 describe('trayItems and trayTooltip', () => {
@@ -200,5 +204,108 @@ describe('Show log file (ADR-0149)', () => {
     expect(
       trayItems({ background: false, status: null }).some((item) => item.action === 'show-log'),
     ).toBe(false);
+  });
+});
+
+describe('Restart to update (ADR-0185)', () => {
+  const idle = { background: false, status: null };
+
+  it('offers Restart to update under Open once ready, a disabled line while busy, Quit always', () => {
+    expect(trayItems(idle, false, true, true, 'none').map((item) => item.label)).toEqual([
+      'Open Paramount AI',
+      'Check for Updates…',
+      SHOW_LOG_LABEL,
+      'Quit Paramount AI',
+    ]);
+    expect(trayItems(idle, false, true, true, 'ready')).toEqual([
+      { label: 'Open Paramount AI', action: 'open' },
+      { label: RESTART_UPDATE_LABEL, action: 'restart-update' },
+      { label: 'Check for Updates…', action: 'check-updates' },
+      { label: SHOW_LOG_LABEL, action: 'show-log' },
+      { label: 'Quit Paramount AI', action: 'quit' },
+    ]);
+    const busy = trayItems(idle, true, true, true, 'busy');
+    expect(busy).toContainEqual({ label: UPDATE_WAITS_LABEL });
+    expect(busy.find((item) => item.label === UPDATE_WAITS_LABEL)?.action).toBeUndefined();
+    expect(busy.map((item) => item.label)).not.toContain(RESTART_UPDATE_LABEL);
+    expect(busy.at(-1)).toEqual({ label: 'Quit Paramount AI', action: 'quit' });
+    // After an exit (finishing uploads) there is no update item.
+    const background = trayItems(
+      { background: true, status: 'Uploading' },
+      false,
+      true,
+      true,
+      'ready',
+    );
+    expect(background.map((item) => item.label)).not.toContain(RESTART_UPDATE_LABEL);
+    expect(background.map((item) => item.label)).not.toContain(UPDATE_WAITS_LABEL);
+  });
+
+  it('installTray: setUpdate rebuilds the menu; the item runs its action, disabled while busy', () => {
+    const menus: MenuItemConstructorOptions[][] = [];
+    const restarts = vi.fn();
+    const tray = installTray(
+      {
+        createTray: () =>
+          ({
+            setToolTip: () => undefined,
+            setContextMenu: () => undefined,
+            on: () => undefined,
+            destroy: () => undefined,
+          }) as never,
+        buildMenu: (template) => {
+          menus.push(template);
+          return null as never;
+        },
+        image: {} as never,
+        onOpen: () => undefined,
+        onQuit: () => undefined,
+        onQuitNow: () => undefined,
+        onClickThroughOff: () => undefined,
+        onCheckForUpdates: () => undefined,
+        onRestartToUpdate: restarts,
+      },
+      idle,
+    );
+    expect(menus.at(-1)!.map((item) => item.label)).not.toContain(RESTART_UPDATE_LABEL);
+    tray.setUpdate('ready');
+    const ready = menus.at(-1)!.find((item) => item.label === RESTART_UPDATE_LABEL)!;
+    (ready.click as () => void)();
+    expect(restarts).toHaveBeenCalledTimes(1);
+    tray.setUpdate('busy');
+    expect(menus.at(-1)!.find((item) => item.label === UPDATE_WAITS_LABEL)).toEqual({
+      label: UPDATE_WAITS_LABEL,
+      enabled: false,
+    });
+    const count = menus.length;
+    tray.setUpdate('busy');
+    expect(menus).toHaveLength(count);
+  });
+
+  it('never shows the item without a restart action', () => {
+    const menus: MenuItemConstructorOptions[][] = [];
+    const tray = installTray(
+      {
+        createTray: () =>
+          ({
+            setToolTip: () => undefined,
+            setContextMenu: () => undefined,
+            on: () => undefined,
+            destroy: () => undefined,
+          }) as never,
+        buildMenu: (template) => {
+          menus.push(template);
+          return null as never;
+        },
+        image: {} as never,
+        onOpen: () => undefined,
+        onQuit: () => undefined,
+        onQuitNow: () => undefined,
+        onClickThroughOff: () => undefined,
+      },
+      idle,
+    );
+    tray.setUpdate('ready');
+    expect(menus.at(-1)!.map((item) => item.label)).not.toContain(RESTART_UPDATE_LABEL);
   });
 });

@@ -69,3 +69,53 @@ export function parseRange(
   header: string | undefined,
   size: number,
 ): { start: number; end: number } | null | 'invalid';
+
+/** One file of a GitHub release, as publish-mac.mjs reads it. */
+export interface ReleaseAsset {
+  /** The file's name. */
+  name: string;
+  /** Its size in bytes. */
+  size: number;
+  /** GitHub's upload state ('uploaded' once complete); absent when not known. */
+  state?: string;
+}
+
+/** What publish-mac.mjs has just published. */
+export interface ExpectedFeed {
+  /** The version. */
+  version: string;
+  /** The zip's file name. */
+  zipName: string;
+  /** The local zip's size in bytes, when known. */
+  zipSize?: number;
+}
+
+/**
+ * P-14: whether the live feed's zip is in the release, complete and of the right size, with its blockmap.
+ *
+ * @param info     The live latest-mac.yml.
+ * @param assets   The release's files now.
+ * @param expected What was just published.
+ * @returns ok, or the first problem found.
+ * Called from: publish-mac.mjs; tests
+ */
+export function feedCheck(
+  info: UpdateInfo,
+  assets: ReleaseAsset[],
+  expected: ExpectedFeed,
+): { ok: true } | { ok: false; reason: string };
+
+/**
+ * P-14: the files to delete after a publish (all but the new version's and the previous zip and blockmap).
+ *
+ * @param assetNames  The release's files now.
+ * @param newNames    The new version's files.
+ * @param previousZip The zip the feed named before, or null.
+ * @returns The files kept and the files to delete.
+ * Called from: publish-mac.mjs; tests
+ */
+export function planCleanup(
+  assetNames: string[],
+  newNames: string[],
+  previousZip: string | null,
+): { keep: string[]; remove: string[] };
