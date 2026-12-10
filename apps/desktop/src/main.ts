@@ -1160,55 +1160,61 @@ function start(): void {
       stopTimer: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
     });
     exitControl = control;
-    const trayImage = nativeImage.createFromPath(
-      trayIconFile({
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        baseDir: __dirname,
-        platform: process.platform,
-      }),
-    );
-    if (trayImage.isEmpty()) console.warn('desktop: tray icon file missing');
-    appTray = installTray(
-      {
-        createTray: (image) => new Tray(image),
-        buildMenu: (template) => Menu.buildFromTemplate(template),
-        // The menu bar wants a small picture (the .ico on Windows already has every size). 1.8.0
-        // (ADR-0111): 18 px and 36 px in one picture, so it is sharp on a Retina screen.
-        image:
-          process.platform === 'win32'
-            ? trayImage
-            : menuBarImage(trayImage, () => nativeImage.createEmpty()),
-        onOpen: showFront,
-        // Through before-quit, which decides (runs on with work left).
-        onQuit: () => app.quit(),
-        onQuitNow: () => void control.quitNow(),
-        // ADR-0055 (amended 26 Nov 2026): the overlay takes clicks again at once, and the live page (which
-        // holds the mode) turns it off, so the next pointer move does not pass clicks again.
-        onClickThroughOff: () => {
-          compact?.setClickThrough(false);
-          mainWindow?.webContents.send(HOTKEY_CHANNEL, 'click-through-off');
+    // macOS keeps the native application menu but intentionally has no status-bar tray icon.
+    // Windows retains its notification-area tray for reopening and background controls.
+    if (process.platform !== 'darwin') {
+      const trayImage = nativeImage.createFromPath(
+        trayIconFile({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          baseDir: __dirname,
+          platform: process.platform,
+        }),
+      );
+      if (trayImage.isEmpty()) console.warn('desktop: tray icon file missing');
+      appTray = installTray(
+        {
+          createTray: (image) => new Tray(image),
+          buildMenu: (template) => Menu.buildFromTemplate(template),
+          // The menu bar wants a small picture (the .ico on Windows already has every size). 1.8.0
+          // (ADR-0111): 18 px and 36 px in one picture, so it is sharp on a Retina screen.
+          image:
+            process.platform === 'win32'
+              ? trayImage
+              : menuBarImage(trayImage, () => nativeImage.createEmpty()),
+          onOpen: showFront,
+          // Through before-quit, which decides (runs on with work left).
+          onQuit: () => app.quit(),
+          onQuitNow: () => void control.quitNow(),
+          // ADR-0055 (amended 26 Nov 2026): the overlay takes clicks again at once, and the live page (which
+          // holds the mode) turns it off, so the next pointer move does not pass clicks again.
+          onClickThroughOff: () => {
+            compact?.setClickThrough(false);
+            mainWindow?.webContents.send(HOTKEY_CHANNEL, 'click-through-off');
+          },
+          // Windows 1.7.5: "Check for Updates…" in the tray (the Mac has it in the app menu). Not for a Microsoft
+          // Store install, which the Store updates.
+          ...(!process.windowsStore
+            ? {
+                onCheckForUpdates: () => void checkForUpdatesNow(),
+                onRestartToUpdate: () => {
+                  updater?.restartToUpdate('tray');
+                  refreshUpdateTray();
+                },
+              }
+            : {}),
+          // Windows retains updater controls in its notification-area tray.
+          // Windows 1.7.5: "Check for Updates…" in the tray. ADR-0185 (P-02): the Mac's menu bar item too: with no
+          // Dock icon the app menu is rarely on screen. Not for a Microsoft Store install, which the Store updates.
+          // "Restart to update" shows once an update is downloaded (refreshUpdateTray()).
+          // ADR-0149: "Show log file" opens the log's folder with the file selected (the user sends it to us).
+          onShowLog: () => {
+            if (shellLog) shell.showItemInFolder(shellLog.file);
+          },
         },
-        // Windows 1.7.5: "Check for Updates…" in the tray. ADR-0185 (P-02): the Mac's menu bar item too: with no
-        // Dock icon the app menu is rarely on screen. Not for a Microsoft Store install, which the Store updates.
-        // "Restart to update" shows once an update is downloaded (refreshUpdateTray()).
-        ...((process.platform === 'win32' || process.platform === 'darwin') && !process.windowsStore
-          ? {
-              onCheckForUpdates: () => void checkForUpdatesNow(),
-              onRestartToUpdate: () => {
-                // The updater keeps the guard: during a call or uploads it only logs that it waits.
-                updater?.restartToUpdate('tray');
-                refreshUpdateTray();
-              },
-            }
-          : {}),
-        // ADR-0149: "Show log file" opens the log's folder with the file selected (the user sends it to us).
-        onShowLog: () => {
-          if (shellLog) shell.showItemInFolder(shellLog.file);
-        },
-      },
-      control.view(),
-    );
+        control.view(),
+      );
+    }
 
     // v1.1.0 (ADR-0041): the panel's own buttons, and the pages it opens. Each value is checked.
     ipcMain.handle(OPEN_PAGES_CHANNEL, (event, page: unknown) => {
