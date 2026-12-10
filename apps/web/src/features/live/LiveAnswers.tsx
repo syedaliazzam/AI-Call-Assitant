@@ -350,6 +350,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
   const [chatTarget, setTarget] = useState<TargetChoice>(() => getChatTarget(props.session.id));
   // Grows with each press of the Ask Kite shortcut, so the overlay opens its chat box too.
   const [askKiteCount, setAskKiteCount] = useState(0);
+  // ADR-0180 (amended 8 Dec 2026): grows with each press of the Compass key that reaches this page (the desktop app's
+  // global key, or the key while this tab has focus), so the overlay opens, swaps or closes its Compass side chat.
+  const [compassKeyCount, setCompassKeyCount] = useState(0);
   const chatBox = useRef<ChatBoxHandle>(null);
   // v1.1.0: the overlay's ⋮ can turn auto-answer on or off for this call.
   const [autoChoice, setAutoChoice] = useState<boolean | null>(null);
@@ -652,6 +655,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
           : null,
       chatTarget,
       askKiteCount,
+      compassKeyCount,
       sessionType: props.session.type,
       index: answers.index,
       total: answers.entries.length,
@@ -725,6 +729,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
     answers.entries,
     chatTarget,
     askKiteCount,
+    compassKeyCount,
     props.session.type,
     audioYou,
     audioThem,
@@ -1117,6 +1122,10 @@ export function LiveAnswers(props: LiveAnswersProps) {
           } else if (action === 'transcript') {
             // ADR-0173: held while Compass is on: the overlay shows or hides its whole left side.
             compassRef.current.switchTab();
+          } else if (action === 'compass') {
+            // ADR-0180 (amended 8 Dec 2026): the overlay holds the Compass side slot; only when Compass is allowed and
+            // on for this call (the overlay checks again).
+            if (compassChatRef.current.state.enabled) setCompassKeyCount((count) => count + 1);
           } else if (action === 'record') {
             // Desktop 1.5.0 (ADR-0068): Ctrl+Alt+R from any app: the bars ask Start or Stop (consent
             // is a click, never the shortcut alone).

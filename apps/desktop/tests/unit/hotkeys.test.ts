@@ -30,6 +30,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   CHECK_HOTKEYS_CHANNEL,
+  COMPASS_HOTKEY_CHANNEL,
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
   TRANSCRIPT_HOTKEY_CHANNEL,
@@ -847,5 +848,31 @@ describe('taken keys tried again, the log and the Mac key apps (ADR-0149)', () =
       'ParakeetAI',
     ]);
     expect(statuses.filter((status) => status.sharedWith)).toHaveLength(1);
+  });
+
+  // ADR-0180 (amended 8 Dec 2026): the Compass key's result is never silent.
+  it('returns and logs whether the Compass key is held, and says when another app holds it', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const held: string[] = [];
+    const { globalShortcut } = fakeGlobalShortcut(held);
+    const handlers = new Map<string, (event: unknown, on: unknown) => unknown>();
+    const ipcMain = { handle: vi.fn((channel: string, fn) => handlers.set(channel, fn)) };
+    const log = vi.fn();
+    installHotkeys({ globalShortcut, ipcMain, sendToPage: vi.fn(), allowedOrigin: ORIGIN, log });
+    const compass = handlers.get(COMPASS_HOTKEY_CHANNEL)!;
+    const page = eventFrom(`${ORIGIN}/live/s1`);
+    // Before the call's keys are on: nothing is held.
+    expect(compass(page, true)).toBeNull();
+    expect(log).toHaveBeenCalledWith('compass-hotkey', { held: null, reason: 'no-call' });
+    await handlers.get(SET_HOTKEYS_CHANNEL)!(page, true);
+    expect(compass(page, true)).toEqual(
+      expect.objectContaining({ action: 'compass', registered: true }),
+    );
+    expect(log).toHaveBeenCalledWith('compass-hotkey', { held: true, reason: 'ok' });
+    expect(compass(page, false)).toBeNull();
+    held.push('CommandOrControl+Alt+C');
+    expect(compass(page, true)).toEqual(expect.objectContaining({ registered: false }));
+    expect(log).toHaveBeenCalledWith('compass-hotkey', { held: false, reason: 'taken' });
+    expect(() => compass(eventFrom('https://evil.example/'), true)).toThrow();
   });
 });

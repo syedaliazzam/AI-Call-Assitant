@@ -23,7 +23,9 @@ import type { Transcript, Utterance } from '@/core/transcript/transcript';
 import { parseCompassChat } from '@/server/compass/validate';
 import { useCompassChat, type CompassChatControls } from '@/features/live/useCompassChat';
 
-vi.mock('@/platform', () => ({ getPlatform: () => ({ setCompassHotkey: () => undefined }) }));
+vi.mock('@/platform', () => ({
+  getPlatform: () => ({ setCompassHotkey: () => Promise.resolve(null) }),
+}));
 
 let host: HTMLDivElement;
 let root: Root;

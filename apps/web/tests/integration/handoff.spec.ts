@@ -84,9 +84,9 @@ test.beforeAll(async () => {
       res.end(readFileSync(path.join(bundleDir, isCss ? 'handoff.css' : 'handoff.js')));
       return;
     }
-    if (req.url === '/images/green-logo-lockup.png') {
+    if (req.url === '/images/logo-lockup.png') {
       res.writeHead(200, { 'Content-Type': 'image/png' });
-      res.end(readFileSync(path.join(WEB_DIR, 'public', 'images', 'green-logo-lockup.png')));
+      res.end(readFileSync(path.join(WEB_DIR, 'public', 'images', 'logo-lockup.png')));
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -227,12 +227,19 @@ test('the hand-off page: the link with a one-time code, its button, the download
     await route.fulfill({ json: { code: CODE, expiresAt: Date.now() + 60_000 } });
   });
   await page.evaluate((session) => window.kiteHandoffHarness.showHandoff(session), id);
+  // ADR-0184: shown without a click (page.evaluate), the page gets the code but waits for a press.
+  await expect.poll(() => asked).toBe(1);
+  expect(await followed()).toEqual([]);
   // Exact: the download's "…open Paramount AI from the Start menu…" (ADR-0114) also contains the words.
   await expect(page.getByText('Open Paramount AI', { exact: true })).toBeVisible();
-  await expect(page.getByText('No prompt? Use the button below.')).toBeVisible();
-  await expect.poll(followed).toEqual([`paramountai://session/${id}/${CODE}`]);
   // No session file any more (ADR-0092): nothing to save again.
   await expect(page.getByRole('button', { name: 'Save it again' })).toHaveCount(0);
+  // The press follows the code got in advance, inside the click.
+  await page.getByRole('button', { name: 'Open in desktop app' }).click();
+  await expect.poll(followed).toEqual([`paramountai://session/${id}/${CODE}`]);
+  expect(asked).toBe(1);
+  await expect(page.getByText('No prompt? Use the button below.')).toBeVisible();
+  // A second press asks for a fresh code (each code works once).
   await page.getByRole('button', { name: 'Open in desktop app' }).click();
   await expect.poll(followed).toHaveLength(2);
   expect(asked).toBe(2);

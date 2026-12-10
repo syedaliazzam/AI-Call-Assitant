@@ -2,7 +2,7 @@
  * File: apps/web/src/ui/BrandLockup.tsx
  * Purpose: The product's lockup: the logo (src/ui/brand.ts), the name in Inter 600 and, optionally,
  *          a small "by Paramount Intelligence". The logo has no dark version, so on dark surfaces it
- *          sits on a small white tile. v1.3.2 (ADR-0060): the green logo already shows the name, so
+ *          sits on a small white tile (its words are black). Since v1.3.2 (ADR-0060, ADR-0183) the logo shows the name, so
  *          the name is kept for screen readers only (BRAND_LOGO_HAS_NAME).
  * Used by: src/ui/Sidebar.tsx, src/ui/AuthCard.tsx, src/features/home/HomePanel.tsx,
  *          src/features/live/LiveCallLayout.tsx, src/features/dev/UiGallery.tsx
@@ -25,7 +25,8 @@ const SIZES = {
 } as const;
 
 /**
- * v1.3.2 (ADR-0060): the heights of a logo that contains the name (the green logo, about 3.8 : 1).
+ * The heights of a logo that contains the name (ADR-0183: the horizontal lockup, about 5.3 : 1, so
+ * 170 px wide in the 252 px sidebar header at h-8).
  * Taller than a mark, because its words must stay readable; the name is not printed beside it.
  */
 const WORDMARK_HEIGHTS: Record<keyof typeof SIZES, string> = {
@@ -64,9 +65,9 @@ export function BrandLockup({
   name = BRAND_NAME,
 }: BrandLockupProps) {
   const s = SIZES[size];
-  // The mark keeps its proportions: only its height is set. The green logo is on white with no
-  // transparency: multiply blends that white into a light page (on the dark theme's white tile it
-  // changes nothing).
+  // The mark keeps its proportions: only its height is set. Since ADR-0183 the logo is transparent;
+  // multiply is kept so a faint light rim left around the mark's soft shadow blends into a light page
+  // (on the dark theme's white tile it changes nothing).
   const height = BRAND_LOGO_HAS_NAME ? WORDMARK_HEIGHTS[size] : s.mark;
   const mark = (
     // A plain img: the logo is a small static file that needs no optimising, and multiply blending

@@ -542,7 +542,16 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
     if (!isKiteSender(event, deps.allowedOrigin)) {
       throw new Error('Hotkeys can only be changed by the Kite page');
     }
-    controller.setCompass(on === true);
+    const status = controller.setCompass(on === true);
+    // ADR-0180 (amended 8 Dec 2026): never silent. The result goes to the shell log (no key text, no call data) and
+    // back to the page, which names a key another app holds on the Compass button.
+    if (on === true) {
+      deps.log?.('compass-hotkey', {
+        held: status?.registered ?? null,
+        reason: status ? (status.registered ? 'ok' : 'taken') : 'no-call',
+      });
+    }
+    return status;
   });
   // ADR-0149: during a call, keys another app held are tried again; the page sees the change on its next check.
   const retry = setInterval(() => {

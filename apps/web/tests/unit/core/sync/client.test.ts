@@ -3,7 +3,8 @@
  * server: nothing starts without an account cache; start pulls, then pushes what waits; a change is
  * pushed after 2 s; transcript lines wait for 15 s or 50 lines; nothing is pushed while an answer
  * streams, and the push follows once it ends; a failed push is retried after 2 s; End
- * (flushAccountSync) pushes at once; stop removes the timers and listeners.
+ * (flushAccountSync) pushes at once; stop removes the timers and listeners. ADR-0184:
+ * pushAccountChangesNow() pushes at once and waits, with sync running or not started yet.
  */
 import 'fake-indexeddb/auto';
 import type { SyncOp, SyncPushResponse } from '@kite/shared';
@@ -16,6 +17,7 @@ import {
   LINES_BATCH,
   LINES_EVERY_MS,
   flushAccountSync,
+  pushAccountChangesNow,
   startAccountSync,
 } from '@/core/sync/client';
 import type { SyncTransport } from '@/core/sync/engine';
@@ -185,6 +187,40 @@ describe('startAccountSync', () => {
     await flushAccountSync();
     expect(server.pushes).toHaveLength(2);
     stop();
+  });
+
+  it('ADR-0184: pushAccountChangesNow sends a new change at once while sync runs', async () => {
+    const server = fakeServer();
+    const stop = startAccountSync({ transport: server.transport, target: fakeWindow() });
+    await advance(10);
+    await createSession(sessionInput());
+    // No 2 s wait: the push has happened when the promise resolves.
+    const done = pushAccountChangesNow();
+    await letDatabaseRun();
+    await done;
+    expect(server.pushes.flat().map((op) => op.op)).toEqual(['put']);
+    expect(await getDb().outbox.count()).toBe(0);
+    stop();
+  });
+
+  it('ADR-0184: pushAccountChangesNow pushes before sync has started on the page', async () => {
+    const server = fakeServer();
+    await createSession(sessionInput());
+    const done = pushAccountChangesNow(server.transport);
+    await letDatabaseRun();
+    await done;
+    expect(server.pushes.flat().map((op) => op.op)).toEqual(['put']);
+    expect(await getDb().outbox.count()).toBe(0);
+  });
+
+  it('ADR-0184: pushAccountChangesNow never throws when the push fails', async () => {
+    const server = fakeServer();
+    server.failOnce();
+    await createSession(sessionInput());
+    const done = pushAccountChangesNow(server.transport);
+    await letDatabaseRun();
+    await expect(done).resolves.toBeUndefined();
+    expect(await getDb().outbox.count()).toBe(1);
   });
 
   it('stop removes its listeners', async () => {

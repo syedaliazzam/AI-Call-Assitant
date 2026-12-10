@@ -7,10 +7,14 @@
  *          "Quit now". The app is never hidden from the tray, the taskbar, the Dock or the process list
  *          (CLAUDE.md). ADR-0055 (amended 26 Nov 2026; desktop 1.8.0 on a Mac, the next Windows release): during a
  *          call it also offers "Turn click-through off", since the whole overlay passes clicks while it is on.
- *          Windows 1.7.5 (first Windows release with that item): also "Check for Updates…".
+ *          Windows 1.7.5 (first Windows release with that item): also "Check for Updates…". ADR-0185 (P-02): the app
+ *          has no taskbar button or Dock icon, so the tray (Windows) and the menu bar item (Mac) carry the update
+ *          controls on both systems: "Check for Updates…", and once an update is downloaded "Restart to update",
+ *          shown disabled as "Update ready, finish your call first" while a call or a Drive upload is on. Quit
+ *          is always there.
  * Used by: src/main.ts; tests/unit/tray.test.ts
  * Depends on: electron (types only), src/drive/background.ts (BackgroundView), src/config.ts (APP_NAME)
- * Architecture: docs/decisions/ADR-0106-background-upload-on-exit.md
+ * Architecture: docs/decisions/ADR-0106-background-upload-on-exit.md, ADR-0185
  */
 import path from 'node:path';
 import type { MenuItemConstructorOptions, NativeImage, Tray } from 'electron';
@@ -25,13 +29,27 @@ export type TrayAction =
   | 'click-through-off'
   | 'check-updates'
   // ADR-0149: opens the shell log's folder.
-  | 'show-log';
+  | 'show-log'
+  // ADR-0185: installs the downloaded update now.
+  | 'restart-update';
 
 /** ADR-0055 (amended 26 Nov 2026): the tray's way to turn the overlay's Click-through off during a call. */
 export const CLICK_THROUGH_OFF_LABEL = 'Turn click-through off';
 
-/** Windows 1.7.5: the tray's way to check for a new version now (the Mac has it in the app menu). */
+/** Windows 1.7.5, and the Mac's menu bar item since ADR-0185: checks for a new version now. */
 export const CHECK_UPDATES_LABEL = 'Check for Updates…';
+
+/** ADR-0185: installs the downloaded update now (restarts the app). */
+export const RESTART_UPDATE_LABEL = 'Restart to update';
+
+/** ADR-0185: the same item, disabled, while a call or a Drive upload is on (never restart during a call). */
+export const UPDATE_WAITS_LABEL = 'Update ready, finish your call first';
+
+/**
+ * ADR-0185: the update's state in the menu: 'none' (nothing downloaded), 'ready' ("Restart to update"), or
+ * 'busy' (downloaded, but a call or a Drive upload is on: shown disabled).
+ */
+export type TrayUpdateState = 'none' | 'ready' | 'busy';
 
 /** ADR-0149: the tray's way to the shell's log file (src/shellLog.ts), to send to us after a call that went wrong. */
 export const SHOW_LOG_LABEL = 'Show log file';
@@ -55,6 +73,7 @@ export interface TrayItem {
  * @param updates Windows 1.7.5: true when this app updates itself: the menu offers "Check for Updates…" (not
  *                after an exit, when the app only finishes its uploads).
  * @param log     ADR-0149: true to offer "Show log file" (not after an exit).
+ * @param update  ADR-0185: the downloaded update's state ('none' adds nothing; not after an exit).
  * @returns The menu's lines, top first.
  * Called from: installTray() update(); tests
  */
@@ -63,6 +82,7 @@ export function trayItems(
   call = false,
   updates = false,
   log = false,
+  update: TrayUpdateState = 'none',
 ): TrayItem[] {
   const items: TrayItem[] = [];
   if (call)
@@ -72,6 +92,10 @@ export function trayItems(
     );
   if (view.status) items.push({ label: view.status }, { separator: true });
   items.push({ label: `Open ${APP_NAME}`, action: 'open' });
+  // ADR-0185: a downloaded update, right under Open. During a call or an upload it only says why it waits.
+  if (update === 'ready' && !view.background)
+    items.push({ label: RESTART_UPDATE_LABEL, action: 'restart-update' });
+  if (update === 'busy' && !view.background) items.push({ label: UPDATE_WAITS_LABEL });
   if (updates && !view.background)
     items.push({ label: CHECK_UPDATES_LABEL, action: 'check-updates' });
   if (log && !view.background) items.push({ label: SHOW_LOG_LABEL, action: 'show-log' });
@@ -172,9 +196,11 @@ export interface TrayDeps {
   /** ADR-0055 (amended 26 Nov 2026): "Turn click-through off" (during a call). */
   onClickThroughOff(): void;
   /**
-   * Windows 1.7.5: "Check for Updates…". Absent: the menu has no such item (the Mac has it in the app menu).
+   * Windows 1.7.5; the Mac too since ADR-0185: "Check for Updates…". Absent: the menu has no such item.
    */
   onCheckForUpdates?: (() => void) | undefined;
+  /** ADR-0185: "Restart to update". Absent: never offered. */
+  onRestartToUpdate?: (() => void) | undefined;
   /** ADR-0149: "Show log file". Absent: the menu has no such item. */
   onShowLog?: (() => void) | undefined;
 }
@@ -191,6 +217,11 @@ export interface AppTray {
    * @param on True while a call is on.
    */
   setCall(on: boolean): void;
+  /**
+   * ADR-0185: the downloaded update's state ("Restart to update", or disabled while a call or upload is on).
+   * @param state See TrayUpdateState.
+   */
+  setUpdate(state: TrayUpdateState): void;
 }
 
 /**
@@ -210,16 +241,18 @@ export function installTray(deps: TrayDeps, view: BackgroundView): AppTray {
     'click-through-off': deps.onClickThroughOff,
     'check-updates': () => deps.onCheckForUpdates?.(),
     'show-log': () => deps.onShowLog?.(),
+    'restart-update': () => deps.onRestartToUpdate?.(),
   };
   // Windows: a click on the icon opens the app (the menu is on a right-click). macOS shows the menu.
   tray.on('click', () => deps.onOpen());
   let shown = '';
   let last = view;
   let call = false;
+  let updateState: TrayUpdateState = 'none';
   const update = (next: BackgroundView) => {
     last = next;
     // The menu is rebuilt only when it changes (reports come often while uploading).
-    const key = JSON.stringify({ next, call });
+    const key = JSON.stringify({ next, call, updateState });
     if (key === shown) return;
     shown = key;
     tray.setToolTip(trayTooltip(next));
@@ -230,6 +263,7 @@ export function installTray(deps: TrayDeps, view: BackgroundView): AppTray {
           call,
           deps.onCheckForUpdates !== undefined,
           deps.onShowLog !== undefined,
+          deps.onRestartToUpdate ? updateState : 'none',
         ).map((item): MenuItemConstructorOptions => {
           if (item.separator) return { type: 'separator' };
           const action = item.action;
@@ -245,6 +279,10 @@ export function installTray(deps: TrayDeps, view: BackgroundView): AppTray {
     update,
     setCall(on) {
       call = on;
+      update(last);
+    },
+    setUpdate(state) {
+      updateState = state;
       update(last);
     },
   };

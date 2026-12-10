@@ -415,8 +415,14 @@ export interface Platform {
    * @param on True while Compass is on in the call.
    */
   setTranscriptHotkey(on: boolean): void;
-  /** Holds or releases the manual Compass shortcut. */
-  setCompassHotkey(on: boolean): void;
+  /**
+   * Holds or releases the manual Compass shortcut (desktop; the browser has no global keys).
+   *
+   * @param on True while Compass is allowed and on in the call.
+   * @returns ADR-0180 (amended 8 Dec 2026): true when the desktop app holds it, false when another app does, null when
+   *          unknown (a browser, an older desktop app, a release).
+   */
+  setCompassHotkey(on: boolean): Promise<boolean | null>;
 
   /**
    * ADR-0101: what to tell the user about where the voice shortcut (Ctrl+Shift+Space) works, or null when it

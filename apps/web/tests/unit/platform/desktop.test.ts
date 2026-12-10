@@ -441,6 +441,54 @@ describe('createDesktopPlatform: the icon and the chat shortcut (spec S13, S14)'
   });
 });
 
+// ADR-0180 (amended 8 Dec 2026): the Compass key is asked for after the call's keys are on, and its result returned.
+describe('createDesktopPlatform: the Compass key', () => {
+  it("waits for the call's keys, then reports whether the shell holds it", async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const order: string[] = [];
+    let finishEnable: (statuses: never[]) => void = () => undefined;
+    const setHotkeysEnabled = vi.fn((on: boolean) => {
+      order.push(`keys:${on}`);
+      return on ? new Promise<never[]>((resolve) => (finishEnable = resolve)) : Promise.resolve([]);
+    });
+    const setCompassHotkey = vi.fn(async (on: boolean) => {
+      order.push(`compass:${on}`);
+      return on
+        ? { action: 'compass' as const, accelerator: 'CommandOrControl+Alt+C', registered: false }
+        : null;
+    });
+    const platform = createDesktopPlatform({
+      version: '2.0.0',
+      os: 'windows',
+      setHotkeysEnabled,
+      setCompassHotkey,
+      onHotkey: () => () => undefined,
+    });
+    const stop = platform.onHotkey(vi.fn());
+    const held = platform.setCompassHotkey(true);
+    await Promise.resolve();
+    expect(setCompassHotkey).not.toHaveBeenCalled();
+    finishEnable([]);
+    expect(await held).toBe(false);
+    expect(order).toEqual(['keys:true', 'compass:true']);
+    expect(await platform.setCompassHotkey(false)).toBeNull();
+    stop();
+    vi.unstubAllGlobals();
+  });
+
+  it('an older shell (no result) or none at all reads as unknown', async () => {
+    const old = createDesktopPlatform({
+      version: '1.9.0',
+      os: 'mac',
+      setCompassHotkey: vi.fn(async () => undefined),
+    });
+    expect(await old.setCompassHotkey(true)).toBeNull();
+    expect(
+      await createDesktopPlatform({ version: '1.0.0', os: 'mac' }).setCompassHotkey(true),
+    ).toBeNull();
+  });
+});
+
 describe("createDesktopPlatform: the link's one-time code (ADR-0052)", () => {
   it('passes a well-formed code from a 1.3.0 shell, and nothing else', async () => {
     const code = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';

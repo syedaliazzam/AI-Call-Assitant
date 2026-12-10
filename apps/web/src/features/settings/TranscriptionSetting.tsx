@@ -2,8 +2,9 @@
  * File: apps/web/src/features/settings/TranscriptionSetting.tsx
  * Purpose: Settings → Transcription (v1.0.1, ADR-0034; v1.1.0, ADR-0044; v1.4, ADR-0066): "Accurate
  *          transcription": On (the default, on battery too), "Only when plugged in", or Off. Unless it
- *          is Off, the desktop app downloads the Parakeet model (about 661 MB, resumable, each file
- *          checked) by itself (home/AccurateDownload.tsx). During a call the other person's finished
+ *          is Off, the Parakeet model (about 661 MB, resumable, each file checked) can be downloaded
+ *          here or from the launcher's card (home/AccurateDownload.tsx); nothing downloads it without
+ *          a press (ADR-0184). It is used only on calls without cloud transcription. During a call the other person's finished
  *          lines are then transcribed again by it, and the user's own lines after the call; the live
  *          engine's text stays wherever the accurate engine is not ready or fails. Shows the
  *          download's progress, a retry after a failure, and a way to delete the download. In the
@@ -11,7 +12,7 @@
  * Used by: src/features/settings/Settings.tsx
  * Depends on: src/platform (accurate engine), src/core/storage/transcriptionPrefs.ts,
  *             src/ui/Select.tsx, src/ui/Button.tsx
- * Architecture: docs/decisions/ADR-0034-accurate-transcription-opt-in.md
+ * Architecture: docs/decisions/ADR-0034-accurate-transcription-opt-in.md, ADR-0184
  */
 'use client';
 
@@ -116,7 +117,7 @@ export function TranscriptionSetting() {
     <div className="flex flex-col gap-3">
       <Select
         label="Accurate transcription"
-        hint={`A second, more accurate engine transcribes the other person's lines again a moment after they appear, with better names and fewer mistakes, and Kite answers from its words. Your own lines are rewritten after the call. It needs a one-time ${megabytes(status?.totalBytes ?? 661_000_000)} download, which starts by itself unless this is Off. It uses more processor time: choose "Only when plugged in" to save battery.`}
+        hint={`A second, more accurate engine transcribes the other person's lines again a moment after they appear, with better names and fewer mistakes, and Kite answers from its words. Your own lines are rewritten after the call. It needs a one-time ${megabytes(status?.totalBytes ?? 661_000_000)} download, which starts only when you press Download. It is used only when your calls do not use cloud transcription. It uses more processor time: choose "Only when plugged in" to save battery.`}
         options={MODE_OPTIONS}
         value={mode}
         onChange={(next) => {

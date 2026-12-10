@@ -14,8 +14,9 @@
  *             src/drive/background.ts and src/tray.ts (uploads finish after the user exits, with the
  *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
  *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
- *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3
+ *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150),
+ *             src/crashGuard.ts (main-process errors and page crash recovery, ADR-0185)
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3; ADR-0185
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
  * Settings and the call itself (it holds the audio and the speech engine, so it runs the call while
@@ -28,6 +29,12 @@
  * ADR-0149 (Mac 1.8.4, Windows 1.7.7): a small log file (codes and times only) records the start, the call's keys,
  * the call window navigating, pages crashing or hanging, sleep, wake, lock, unlock and quitting; the tray's "Show
  * log file" opens it. On a Mac the running apps known to take global keys are reported at call start.
+ *
+ * ADR-0185 (P-05, P-06, P-02): main-process errors are logged with no dialog; a crashed or failed page is loaded
+ * again with backoff and a limit (a live call's crashed page is logged as a dropped call and its window closed);
+ * every updater event is logged; the tray (Windows) and the menu bar item (Mac) offer "Check for Updates…" and,
+ * once an update is downloaded, "Restart to update" (disabled during a call or Drive upload); the updater checks
+ * again when the computer wakes and when a window gets focus (rate-limited).
  *
  * ADR-0150 (Windows 1.7.8): a development run uses its own AppUserModelID, and the installed app relabels a
  * Start-menu shortcut a development run left with its ID, so Windows shows "Paramount AI", not "Electron".
@@ -104,6 +111,7 @@ import {
 } from './updater';
 import { installHotkeys, isKiteSender, type HotkeyController } from './hotkeys';
 import { createShellLog, type ShellLog } from './shellLog';
+import { createPageRecovery, installProcessGuards, pageKind } from './crashGuard';
 import { installMacPermissions, logMacPermissions, type MacPermissionDeps } from './macPermissions';
 import { appIconPath } from './icon';
 import { endCallOnClose, runBelowNormal } from './priority';
@@ -160,22 +168,6 @@ let hotkeys: HotkeyController | null = null;
 
 /** ADR-0149: the shell's own log file (src/shellLog.ts), once the app is ready. */
 let shellLog: ShellLog | null = null;
-
-/**
- * ADR-0149: which page a window shows, by the first part of its path only ('live', 'compact', 'home'…), for the
- * log: never an id or a full address.
- *
- * @param url The window's address.
- * @returns The page's kind, or 'other'.
- * Called from: the crash and hang events in start()
- */
-function pageKind(url: string): string {
-  try {
-    return new URL(url).pathname.split('/')[1] || 'root';
-  } catch {
-    return 'other';
-  }
-}
 
 /**
  * ADR-0149 (Mac): the running apps known to take global shortcuts, by their process names (`ps`; names only).
@@ -293,6 +285,8 @@ async function checkForUpdatesNow(): Promise<void> {
   // a message box or a system notification on its own.
   const outcome = updater ? await updater.checkNow() : 'unavailable';
   console.info(`[kite] manual update check: ${outcome}`);
+  // ADR-0185: what the user's own check found, in the shell log.
+  shellLog?.log('update-manual-check', { outcome });
   const reply = manualCheckReply(outcome, {
     current: app.getVersion(),
     next: updater?.foundVersion() ?? null,
@@ -301,6 +295,23 @@ async function checkForUpdatesNow(): Promise<void> {
   const box = { type: 'info' as const, title: 'Paramount AI', ...reply, buttons: ['OK'] };
   const parent = BrowserWindow.getFocusedWindow();
   await (parent ? dialog.showMessageBox(parent, box) : dialog.showMessageBox(box));
+}
+
+/**
+ * ADR-0185: shows the downloaded update's state in the tray / menu bar item: "Restart to update", or disabled as
+ * "Update ready, finish your call first" while a call or a Drive upload is on, or nothing.
+ *
+ * Called from: the updater (an update became ready), the call's start and end, the Drive queue's reports, a
+ * dropped call, the tray's Restart to update
+ */
+function refreshUpdateTray(): void {
+  if (!appTray) return;
+  if (!updater?.isReady()) {
+    appTray.setUpdate('none');
+    return;
+  }
+  const busy = callActive || runningOn || (exitControl?.hasWork() ?? false);
+  appTray.setUpdate(busy ? 'busy' : 'ready');
 }
 
 /**
@@ -559,6 +570,8 @@ function adoptMainWindow(window: BrowserWindow): BrowserWindow {
     hotkeys?.disable();
     // 1.6.3 (ADR-0077): a call the window took with it has ended for Drive too (uploads resume).
     callActive = endCallOnClose(callActive, drive);
+    // ADR-0185: "Restart to update" may be enabled again.
+    refreshUpdateTray();
     // v1.1.0: back to the panel. It has nothing to come back to only when the app is quitting (or, 1.7.2,
     // runs on after an exit to finish its uploads).
     if (!quitting && !runningOn) home?.open();
@@ -689,6 +702,12 @@ function prepareCallWindow(config: DesktopConfig, sessionId: string): void {
  * Called from: the bottom of this file
  */
 function start(): void {
+  // ADR-0185 (P-05): first of all, so nothing thrown later shows Electron's error dialog. The log file exists once
+  // the app is ready; before that the event goes to the console.
+  installProcessGuards(process, (event, fields) => {
+    if (shellLog) shellLog.log(event, fields);
+    else console.error(`[kite] ${event}`, fields);
+  });
   // Before anything that uses the folder: the single-instance lock lives in it, and an upgrade from
   // 1.1.0 must find its sessions, settings and sign-in where they are (spec §2).
   const dataFolder = pinnedDataFolder({
@@ -755,9 +774,35 @@ function start(): void {
     followLink(parseDesktopLink(url));
   });
 
+  // ADR-0185 (P-05): a crashed or failed page is loaded again (with backoff and a limit), each step logged.
+  const recovery = createPageRecovery({
+    log: (event, fields) => shellLog?.log(event, fields),
+    isQuitting: () => quitting,
+    isLiveCallWindow: (contents) =>
+      callActive &&
+      mainWindow !== null &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.webContents.id === contents.id,
+    onCallDropped: () => {
+      // The call's page is gone, so the call is over. The window closes; its 'closed' handler ends the call for
+      // Drive, gives the keys back, closes the overlay and brings the panel back to connect again.
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+      refreshUpdateTray();
+    },
+    allowedOrigin: config.allowedOrigin,
+    schedule: (run, ms) => void setTimeout(run, ms),
+    now: () => Date.now(),
+  });
+
   // Lock every web contents the app ever creates, not only the main window's.
   app.on('web-contents-created', (_event, contents) => {
     lockNavigation(contents, config.allowedOrigin);
+    // ADR-0185: a window's page that fails to load is loaded again (not frames, not a replaced load).
+    if (contents.getType() === 'window') {
+      contents.on('did-fail-load', (_failEvent, errorCode, _description, url, isMainFrame) =>
+        recovery.loadFailed(contents, errorCode, url, isMainFrame),
+      );
+    }
     // ADR-0120: on a Mac, no Chromium page zoom (the menu has none any more; a level left from a test build is undone).
     if (process.platform === 'darwin') resetPageZoomOnLoad(contents);
   });
@@ -809,15 +854,18 @@ function start(): void {
         shellLog.log('start-menu-dev-shortcuts-relabelled', { count: relabelled });
     }
     // ADR-0149: a window's page crashing or hanging, and the computer sleeping, waking, locking and unlocking.
-    app.on('render-process-gone', (_event, contents, details) => {
-      shellLog?.log('page-gone', {
-        page: pageKind(contents.getURL()),
-        reason: details.reason,
-        exitCode: details.exitCode,
-      });
-    });
+    // ADR-0185: a crashed page ('page-gone' in the log) is loaded again unless it exited cleanly (crashGuard.ts).
+    app.on('render-process-gone', (_event, contents, details) =>
+      recovery.pageGone(contents, details),
+    );
     powerMonitor.on('suspend', () => shellLog?.log('suspend', { callActive }));
-    powerMonitor.on('resume', () => shellLog?.log('resume', { callActive }));
+    powerMonitor.on('resume', () => {
+      shellLog?.log('resume', { callActive });
+      // ADR-0185 (P-06): after sleep the 6-hour timer may be far behind; check now (rate-limited).
+      updater?.checkSoon('resume');
+    });
+    // ADR-0185 (P-06): a window getting focus also checks, at most once every 30 minutes.
+    app.on('browser-window-focus', () => updater?.checkSoon('focus'));
     powerMonitor.on('lock-screen', () => shellLog?.log('lock-screen', { callActive }));
     powerMonitor.on('unlock-screen', () => shellLog?.log('unlock-screen', { callActive }));
     allowOnlyOurPermissions(session.defaultSession, config.allowedOrigin);
@@ -1105,6 +1153,8 @@ function start(): void {
       showView: (view: BackgroundView) => {
         appTray?.update(view);
         // ADR-0131: the uploads being done asks nothing (no update question pops up on its own).
+        // ADR-0185: the tray's "Restart to update" is enabled again once the uploads are done.
+        refreshUpdateTray();
       },
       startTimer: (run, ms) => setInterval(run, ms),
       stopTimer: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
@@ -1144,9 +1194,19 @@ function start(): void {
           },
           // Windows 1.7.5: "Check for Updates…" in the tray (the Mac has it in the app menu). Not for a Microsoft
           // Store install, which the Store updates.
-          ...(process.platform === 'win32' && !process.windowsStore
-            ? { onCheckForUpdates: () => void checkForUpdatesNow() }
+          ...(!process.windowsStore
+            ? {
+                onCheckForUpdates: () => void checkForUpdatesNow(),
+                onRestartToUpdate: () => {
+                  updater?.restartToUpdate('tray');
+                  refreshUpdateTray();
+                },
+              }
             : {}),
+          // Windows retains updater controls in its notification-area tray.
+          // Windows 1.7.5: "Check for Updates…" in the tray. ADR-0185 (P-02): the Mac's menu bar item too: with no
+          // Dock icon the app menu is rarely on screen. Not for a Microsoft Store install, which the Store updates.
+          // "Restart to update" shows once an update is downloaded (refreshUpdateTray()).
           // ADR-0149: "Show log file" opens the log's folder with the file selected (the user sends it to us).
           onShowLog: () => {
             if (shellLog) shell.showItemInFolder(shellLog.file);
@@ -1224,6 +1284,8 @@ function start(): void {
       drive?.setCallActive(next);
       // 1.7.2 (ADR-0106): the call's page reports its upload in a moment; an exit meanwhile waits for it.
       if (!next) exitControl?.callEnded();
+      // ADR-0185: "Restart to update" is disabled during a call.
+      refreshUpdateTray();
       if (next) {
         home?.hide();
         // The live page is the background renderer for the call, not a second surface for the user.
@@ -1292,6 +1354,12 @@ function start(): void {
         uploadsBusy: () => runningOn || (exitControl?.hasWork() ?? false),
         // 1.8.0 (ADR-0109 §5): the real-Mac update test's feed on this computer, if one is set.
         testFeed: testUpdateFeed(process.env.KITE_TEST_UPDATE_FEED, readTestFeedFile()),
+        // ADR-0185: every updater event and decision goes to the shell log.
+        log: (event, fields) => shellLog?.log(event, fields),
+        // ADR-0185: the tray offers "Restart to update" once one is downloaded.
+        onReadyChange: () => refreshUpdateTray(),
+        // ADR-0185: this process's view of the call (it also ends a call whose page crashed).
+        isCallActive: () => callActive,
       });
     }
     // macOS convention: clicking the Dock icon re-opens a window if none is open.
