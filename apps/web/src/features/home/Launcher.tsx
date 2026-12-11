@@ -24,7 +24,8 @@
  *             ADR-0098: src/core/live/liveLock.ts (Take over, "moved"), src/features/live/useLiveElsewhere.ts,
  *             ./CallMovedNotice.tsx; 1.8.0 (ADR-0111): src/features/permissions/MacPermissions.tsx (the Mac
  *             permission card before the first call)
- * Architecture: ADR-0051, ADR-0052, ADR-0055, ADR-0068, ADR-0071, ADR-0098, ADR-0111, ADR-0184
+ * Architecture: ADR-0051, ADR-0052, ADR-0055, ADR-0068, ADR-0071, ADR-0098, ADR-0111, ADR-0184, ADR-0186
+ *          (the update notice first among the notices)
  *          (the accurate-transcription card only without cloud transcription)
  *
  * Session text is shown on screen only; it is never logged.
@@ -51,6 +52,7 @@ import {
   useMacPermissions,
 } from '@/features/permissions/MacPermissions';
 import { LegacyUploadCard } from '@/features/sync/LegacyUploadCard';
+import { UpdateNotice } from '@/features/updates/UpdateNotice';
 import { getPlatform } from '@/platform';
 import { AccurateDownload } from './AccurateDownload';
 import { CallMovedNotice } from './CallMovedNotice';
@@ -306,6 +308,8 @@ export function Launcher({ email, fromBrowserId, cloudStt = false }: LauncherPro
           }}
           notices={
             <>
+              {/* ADR-0186: a desktop update downloading or ready, or an older app that is behind. */}
+              <UpdateNotice />
               {askPermissions && permissions.state && (
                 <MacPermissionsCard
                   state={permissions.state}

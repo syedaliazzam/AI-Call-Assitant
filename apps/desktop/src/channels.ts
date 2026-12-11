@@ -209,3 +209,15 @@ export const MAC_PRIVACY_SETTINGS_CHANNEL = 'kite:mac-privacy-settings';
 
 /** 1.8.0 (ADR-0111): quit and reopen the app, through the usual exit (invoke; nothing). */
 export const RELAUNCH_CHANNEL = 'kite:relaunch';
+
+/** ADR-0186: the updater's state for the page's update notice (invoke; answers DesktopUpdateState). */
+export const UPDATE_STATE_CHANNEL = 'kite:update-state';
+
+/** ADR-0186: a new updater state, to every Kite page (send; a DesktopUpdateState). */
+export const UPDATE_STATE_EVENT = 'kite:update-state-changed';
+
+/** ADR-0186: check for a new version now, from the page (invoke; answers DesktopUpdateState). */
+export const UPDATE_CHECK_CHANNEL = 'kite:update-check';
+
+/** ADR-0186: install the downloaded update now (invoke; answers 'installing', 'waiting' or 'none'). */
+export const UPDATE_RESTART_CHANNEL = 'kite:update-restart';

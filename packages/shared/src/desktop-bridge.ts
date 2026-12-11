@@ -524,6 +524,69 @@ export interface KiteDesktopApi {
    * only to a freshly started app). Goes through the usual exit, so Drive uploads are never cut short.
    */
   relaunchApp?: () => Promise<void>;
+  /**
+   * ADR-0186 (Windows 1.7.25 / Mac 1.8.22): the app's own update state, for the in-app update notice. Optional:
+   * older shells do not have it (the page then compares `version` with the published feeds instead).
+   * @returns The state now.
+   */
+  getUpdateState?: () => Promise<DesktopUpdateState>;
+  /**
+   * ADR-0186: listens for changes of the update state (checking, download progress, ready, errors, and a call or
+   * upload starting or ending, which enables or disables "Restart to update").
+   * @param handler Called with each new state (a well-formed copy, never the IPC event).
+   * @returns A function that removes the listener.
+   */
+  onUpdateState?: (handler: (state: DesktopUpdateState) => void) => () => void;
+  /**
+   * ADR-0186: checks for a new version now, from the page (no message box: the page shows the result).
+   * @returns The state once the check has answered (up to date, downloading, ready, or an error).
+   */
+  checkForUpdates?: () => Promise<DesktopUpdateState>;
+  /**
+   * ADR-0186: installs the downloaded update now and reopens the app. Refused during a call or Drive uploads.
+   * @returns 'installing', 'waiting' (a call or uploads hold it back) or 'none' (nothing downloaded).
+   */
+  restartToUpdate?: () => Promise<DesktopRestartResult>;
+}
+
+/**
+ * ADR-0186: where the desktop app's own updater is.
+ * - `idle`: nothing checked yet in this run.
+ * - `checking`: asking the release feed.
+ * - `up-to-date`: the last check found nothing newer.
+ * - `downloading`: a newer version is downloading (`percent`).
+ * - `ready`: a newer version is downloaded (`version`); installed at quit, or now by "Restart to update".
+ * - `error`: the last check or download failed (`error` holds a short code).
+ * - `unavailable`: this copy does not update itself (a development run, or the Microsoft Store).
+ */
+export type DesktopUpdatePhase =
+  'idle' | 'checking' | 'up-to-date' | 'downloading' | 'ready' | 'error' | 'unavailable';
+
+/** ADR-0186: the desktop app's update state, as the page sees it. Versions and codes only. */
+export interface DesktopUpdateState {
+  /** See DesktopUpdatePhase. */
+  phase: DesktopUpdatePhase;
+  /** The version running now, for example '1.7.25'. */
+  running: string;
+  /** The newer version found (downloading or ready), or null. */
+  version: string | null;
+  /** Download progress 0–100 while downloading, otherwise null. */
+  percent: number | null;
+  /** A short error code (for example 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND' or 'ENOTFOUND'), or null. */
+  error: string | null;
+  /** What holds "Restart to update" back: a live call, Drive uploads, or nothing (null). */
+  busy: 'call' | 'upload' | null;
+}
+
+/** ADR-0186: what restartToUpdate() did. */
+export type DesktopRestartResult = 'installing' | 'waiting' | 'none';
+
+/** ADR-0186: the newest published desktop version per system (GET /api/desktop/latest); null when unknown. */
+export interface DesktopLatestVersions {
+  /** The Windows app (latest.yml of the newest release). */
+  windows: string | null;
+  /** The Mac app (latest-mac.yml of the mac-latest release). */
+  mac: string | null;
 }
 
 /** Desktop 1.8.0 (ADR-0111): a macOS privacy permission Paramount AI needs. */

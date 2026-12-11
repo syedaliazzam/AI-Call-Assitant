@@ -16,7 +16,7 @@
  *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
  *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150),
  *             src/crashGuard.ts (main-process errors and page crash recovery, ADR-0185)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3; ADR-0185
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3; ADR-0185, ADR-0186
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
  * Settings and the call itself (it holds the audio and the speech engine, so it runs the call while
@@ -35,6 +35,10 @@
  * every updater event is logged; the tray (Windows) and the menu bar item (Mac) offer "Check for Updates…" and,
  * once an update is downloaded, "Restart to update" (disabled during a call or Drive upload); the updater checks
  * again when the computer wakes and when a window gets focus (rate-limited).
+ *
+ * ADR-0186 (Windows 1.7.25, Mac 1.8.22): the update state reaches the page (the home panel's update notice:
+ * Check for updates, Downloading N %, Update ready with Restart to update, disabled during a call or Drive upload);
+ * on a Mac, closing the home panel with nothing else open and nothing live quits so a staged update installs.
  *
  * ADR-0150 (Windows 1.7.8): a development run uses its own AppUserModelID, and the installed app relabels a
  * Start-menu shortcut a development run left with its ID, so Windows shows "Paramount AI", not "Electron".
@@ -62,6 +66,7 @@ import {
   PAGES_WINDOW_PATH,
   parseDesktopLink,
   type DesktopLink,
+  type DesktopUpdateState,
   type WindowControlAction,
 } from '@kite/shared';
 import {
@@ -95,6 +100,10 @@ import {
   RELEASE_CALL_WINDOW_CHANNEL,
   SIZE_PANEL_CHANNEL,
   SHELL_LOG_CHANNEL,
+  UPDATE_CHECK_CHANNEL,
+  UPDATE_RESTART_CHANNEL,
+  UPDATE_STATE_CHANNEL,
+  UPDATE_STATE_EVENT,
   WINDOW_CONTROL_CHANNEL,
 } from './channels';
 import { APP_NAME, loadConfig, pinnedDataFolder, type DesktopConfig } from './config';
@@ -103,7 +112,10 @@ import { linkFromArgv, routeDesktopLink, shouldRegisterProtocol } from './links'
 import { createCallWindowPreparer, preparedPage, samePage } from './callWindow';
 import { createHomeWindow, isPanelSize, type HomeWindow } from './home';
 import {
+  closeAppliesUpdate,
+  IDLE_STATUS,
   manualCheckReply,
+  pageUpdateState,
   startUpdater,
   TEST_FEED_FILE,
   testUpdateFeed,
@@ -305,6 +317,8 @@ async function checkForUpdatesNow(): Promise<void> {
  * dropped call, the tray's Restart to update
  */
 function refreshUpdateTray(): void {
+  // ADR-0186: the page's update notice follows the same changes (a Mac has no tray, so before the early return).
+  broadcastUpdateState();
   if (!appTray) return;
   if (!updater?.isReady()) {
     appTray.setUpdate('none');
@@ -312,6 +326,48 @@ function refreshUpdateTray(): void {
   }
   const busy = callActive || runningOn || (exitControl?.hasWork() ?? false);
   appTray.setUpdate(busy ? 'busy' : 'ready');
+}
+
+/**
+ * ADR-0186: what holds "Restart to update" back now.
+ *
+ * @returns 'call' during a call, 'upload' while Drive uploads are left (or the app runs on to finish them), else null.
+ * Called from: updateStateForPage(), the home panel's 'closed' event
+ */
+function updateBusy(): DesktopUpdateState['busy'] {
+  if (callActive) return 'call';
+  if (runningOn || (exitControl?.hasWork() ?? false)) return 'upload';
+  return null;
+}
+
+/**
+ * ADR-0186: the update state for the page: the updater's, or 'unavailable' when this copy does not update itself
+ * (a development run, a Microsoft Store install, or updates turned off for a test).
+ *
+ * @returns The page's copy.
+ * Called from: the update channels, broadcastUpdateState()
+ */
+function updateStateForPage(): DesktopUpdateState {
+  const status = updater ? updater.status() : { ...IDLE_STATUS, phase: 'unavailable' as const };
+  return pageUpdateState(status, app.getVersion(), updateBusy());
+}
+
+/** ADR-0186: the state last sent to the pages (reports come often while uploading; only changes are sent). */
+let lastUpdateBroadcast = '';
+
+/**
+ * ADR-0186: sends the update state to every Kite page when it changed (the home panel shows it).
+ *
+ * Called from: refreshUpdateTray() (the updater's state, a call starting or ending, Drive uploads)
+ */
+function broadcastUpdateState(): void {
+  const state = updateStateForPage();
+  const key = JSON.stringify(state);
+  if (key === lastUpdateBroadcast) return;
+  lastUpdateBroadcast = key;
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(UPDATE_STATE_EVENT, state);
+  }
 }
 
 /**
@@ -1307,7 +1363,27 @@ function start(): void {
         });
         // ADR-0160: a window opened ahead never outlives the Connect card it was opened for: the panel closing
         // (it would keep the app running, unseen) or loading another page (a sign-out, a reload) ends it.
-        window.on('closed', () => prepared.release());
+        window.on('closed', () => {
+          prepared.release();
+          // ADR-0186: on a Mac, closing the panel with nothing else open leaves an app with no window, no Dock
+          // icon and no menu bar item; it would never quit, so a downloaded update would never install. Outside a
+          // call and Drive uploads, quit now so it installs (the app is not reopened: the user closed it).
+          const othersOpen = BrowserWindow.getAllWindows().some(
+            (other) => other !== window && !other.isDestroyed() && other.isVisible(),
+          );
+          if (
+            updater &&
+            closeAppliesUpdate({
+              platform: process.platform,
+              staged: updater.isStaged(),
+              busy: updateBusy() !== null,
+              quitting,
+              othersOpen,
+            })
+          ) {
+            updater.installOnClose('panel-closed');
+          }
+        });
         window.webContents.on('did-navigate', () => prepared.release());
         return window;
       },
@@ -1358,10 +1434,33 @@ function start(): void {
         log: (event, fields) => shellLog?.log(event, fields),
         // ADR-0185: the tray offers "Restart to update" once one is downloaded.
         onReadyChange: () => refreshUpdateTray(),
+        // ADR-0186: every state change reaches the page's update notice (and the tray).
+        onStatus: () => refreshUpdateTray(),
         // ADR-0185: this process's view of the call (it also ends a call whose page crashed).
         isCallActive: () => callActive,
       });
     }
+    // ADR-0186: the home panel's update notice. Nothing comes from the page but the request; the sender is checked.
+    ipcMain.handle(UPDATE_STATE_CHANNEL, (event) => {
+      if (!isKiteSender(event, config.allowedOrigin))
+        throw new Error('Only the Kite page can do this');
+      return updateStateForPage();
+    });
+    ipcMain.handle(UPDATE_CHECK_CHANNEL, async (event) => {
+      if (!isKiteSender(event, config.allowedOrigin))
+        throw new Error('Only the Kite page can do this');
+      await updater?.checkFromPage();
+      const state = updateStateForPage();
+      shellLog?.log('update-manual-check', { outcome: state.phase, via: 'page' });
+      return state;
+    });
+    ipcMain.handle(UPDATE_RESTART_CHANNEL, (event) => {
+      if (!isKiteSender(event, config.allowedOrigin))
+        throw new Error('Only the Kite page can do this');
+      const result = updater?.restartToUpdate('page') ?? 'none';
+      refreshUpdateTray();
+      return result;
+    });
     // macOS convention: clicking the Dock icon re-opens a window if none is open.
     app.on('activate', showFront);
   });

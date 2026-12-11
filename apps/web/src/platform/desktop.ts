@@ -41,7 +41,7 @@ import {
   watchBatteryState,
   type DisplayCaptureOptions,
 } from './media';
-import type { MacPermissionsHost, Platform } from './types';
+import type { DesktopUpdatesHost, MacPermissionsHost, Platform } from './types';
 
 /**
  * What the desktop page asks for. The shell (apps/desktop/src/media.ts) answers for the Kite
@@ -109,6 +109,24 @@ export function desktopMacPermissions(bridge: KiteDesktopApi): MacPermissionsHos
     request: (kind) => requestMacPermission(kind),
     openSettings: (kind) => openMacPrivacySettings(kind),
     relaunch: () => relaunchApp(),
+  };
+}
+
+/**
+ * ADR-0186: the desktop updater over the bridge, or null in a shell before Windows 1.7.25 / Mac 1.8.22.
+ *
+ * @param bridge The shell's bridge.
+ * @returns The host, or null.
+ * Called from: createDesktopPlatform(); tests
+ */
+export function desktopUpdates(bridge: KiteDesktopApi): DesktopUpdatesHost | null {
+  const { getUpdateState, onUpdateState, checkForUpdates, restartToUpdate } = bridge;
+  if (!getUpdateState || !onUpdateState || !checkForUpdates || !restartToUpdate) return null;
+  return {
+    get: () => getUpdateState(),
+    subscribe: (handler) => onUpdateState(handler),
+    check: () => checkForUpdates(),
+    restart: () => restartToUpdate(),
   };
 }
 
@@ -734,6 +752,9 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
 
     // 1.8.0 (ADR-0111): the macOS permissions, in a Mac shell that has the four methods.
     macPermissions: desktopMacPermissions(bridge),
+
+    // ADR-0186: the in-app update notice, in a shell that has the four update methods.
+    updates: desktopUpdates(bridge),
 
     // 1.6.0 (ADR-0072): Drive uploads of recordings and native notifications, when this shell has them.
     drive: desktopDriveHost(bridge),

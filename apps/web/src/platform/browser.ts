@@ -308,6 +308,8 @@ export const browserPlatform: Platform = {
 
   /** ADR-0111: the browser asks for the microphone and the share by itself; no permission screen. */
   macPermissions: null,
+  // ADR-0186: the browser has no desktop updater.
+  updates: null,
 
   /** No recordings to upload and no native notifications (ADR-0072); transcripts upload from the page. */
   drive: null,
