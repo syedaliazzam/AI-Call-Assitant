@@ -80,8 +80,9 @@ export interface SidebarProps {
 }
 
 /**
- * Builds the label for what this app is running in: "Desktop app v1.2" (major.minor of the shell
- * version) inside the desktop app, otherwise "Browser". Display only.
+ * Builds the label for what this app is running in: "Desktop app v1.7.25" (ADR-0186: the full shell version,
+ * so 1.7.21 and 1.7.25 can be told apart; it was major.minor) inside the desktop app, otherwise "Browser".
+ * Display only.
  *
  * @returns The label text.
  * Called from: src/features/profile/ProfileDetails.tsx; tests
@@ -89,8 +90,7 @@ export interface SidebarProps {
 export function runtimeLabel(): string {
   const desktop = getDesktopInfo();
   if (!desktop) return 'Browser';
-  const [major = '0', minor = '0'] = desktop.version.split('.');
-  return `Desktop app v${major}.${minor}`;
+  return `Desktop app v${desktop.version}`;
 }
 
 /** A row's shape: 40 px tall, 12 px between icon and words, radius 10 (spec §1). */

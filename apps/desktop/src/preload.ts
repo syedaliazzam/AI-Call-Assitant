@@ -13,7 +13,8 @@
  *          ShowInFolder / Delete, listDisplays, setRecordingDisplay, deviceIdentity, renameDevice),
  *          and Google Drive (1.6.0, ADR-0072: driveUpload, onDriveUploadProgress, showNotice; 1.6.2,
  *          ADR-0074: driveFileSize; 1.7.2, ADR-0106: reportDriveQueue), and the macOS permissions (1.8.0,
- *          ADR-0111: macPermissions, requestMacPermission, openMacPrivacySettings, relaunchApp) }
+ *          ADR-0111: macPermissions, requestMacPermission, openMacPrivacySettings, relaunchApp), and the in-app
+ *          update notice (ADR-0186: getUpdateState, onUpdateState, checkForUpdates, restartToUpdate) }
  *          (frozen). Nothing
  *          else is exposed: the two methods wrap two fixed IPC channels, never ipcRenderer.
  * Used by: src/security.ts secureWebPreferences() (loaded as the window's preload, dist/preload.js)
@@ -43,6 +44,8 @@ import {
   type RecordingTrack,
   type ScreenshotRequest,
   type WindowControlAction,
+  type DesktopUpdatePhase,
+  type DesktopUpdateState,
 } from '@kite/shared';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
@@ -62,6 +65,10 @@ import {
   MAC_PERMISSION_REQUEST_CHANNEL,
   MAC_PRIVACY_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
+  UPDATE_CHECK_CHANNEL,
+  UPDATE_RESTART_CHANNEL,
+  UPDATE_STATE_CHANNEL,
+  UPDATE_STATE_EVENT,
   MINIMIZE_MAIN_CHANNEL,
   OPEN_COMPACT_CHANNEL,
   LINK_CODE_CHANNEL,
@@ -227,6 +234,71 @@ export function onDriveUploadProgress(
   return () => {
     ipcRenderer.removeListener(DRIVE_PROGRESS_EVENT, listener);
   };
+}
+
+/** ADR-0186: the update phases the page may be told. */
+const UPDATE_PHASES: readonly DesktopUpdatePhase[] = [
+  'idle',
+  'checking',
+  'up-to-date',
+  'downloading',
+  'ready',
+  'error',
+  'unavailable',
+];
+
+/**
+ * ADR-0186: a well-formed copy of an update state from the main process, or null for anything else.
+ *
+ * @param value What arrived over IPC.
+ * @returns The state with plain values only, or null.
+ * Called from: onUpdateState(), the bridge's getUpdateState / checkForUpdates; tests
+ */
+export function toUpdateState(value: unknown): DesktopUpdateState | null {
+  const v = value as Partial<DesktopUpdateState> | null;
+  if (!v || typeof v !== 'object') return null;
+  if (!(UPDATE_PHASES as readonly unknown[]).includes(v.phase)) return null;
+  if (typeof v.running !== 'string') return null;
+  const text = (x: unknown) => (typeof x === 'string' ? x.slice(0, 64) : null);
+  return {
+    phase: v.phase as DesktopUpdatePhase,
+    running: v.running.slice(0, 32),
+    version: text(v.version),
+    percent: typeof v.percent === 'number' && Number.isFinite(v.percent) ? v.percent : null,
+    error: text(v.error),
+    busy: v.busy === 'call' || v.busy === 'upload' ? v.busy : null,
+  };
+}
+
+/**
+ * ADR-0186: listens for the update state (the home panel's update notice).
+ *
+ * @param handler The page's handler; it receives only a well-formed state, never the IPC event.
+ * @returns A function that removes the listener.
+ * Called from: the page, as window.kiteDesktop.onUpdateState(); tests
+ */
+export function onUpdateState(handler: (state: DesktopUpdateState) => void): () => void {
+  const listener = (_event: IpcRendererEvent, value: unknown) => {
+    const state = toUpdateState(value);
+    if (state) handler(state);
+  };
+  ipcRenderer.on(UPDATE_STATE_EVENT, listener);
+  return () => {
+    ipcRenderer.removeListener(UPDATE_STATE_EVENT, listener);
+  };
+}
+
+/**
+ * ADR-0186: asks main for the update state over a channel and checks the answer.
+ *
+ * @param channel UPDATE_STATE_CHANNEL or UPDATE_CHECK_CHANNEL.
+ * @returns The state.
+ * @throws Error when main answers with something that is not a state.
+ */
+async function invokeUpdateState(channel: string): Promise<DesktopUpdateState> {
+  const state = toUpdateState(await ipcRenderer.invoke(channel));
+  if (!state) throw new Error('No update state');
+  return state;
 }
 
 /** The bridge object. Frozen, so the page cannot change or extend it. */
@@ -424,6 +496,14 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   openMacPrivacySettings: (kind: MacPermissionKind) =>
     ipcRenderer.invoke(MAC_PRIVACY_SETTINGS_CHANNEL, String(kind)),
   relaunchApp: () => ipcRenderer.invoke(RELAUNCH_CHANNEL),
+  // ADR-0186: the in-app update notice. Nothing crosses from the page; main checks the sender.
+  getUpdateState: () => invokeUpdateState(UPDATE_STATE_CHANNEL),
+  onUpdateState,
+  checkForUpdates: () => invokeUpdateState(UPDATE_CHECK_CHANNEL),
+  restartToUpdate: async () => {
+    const result: unknown = await ipcRenderer.invoke(UPDATE_RESTART_CHANNEL);
+    return result === 'installing' || result === 'waiting' ? result : 'none';
+  },
 });
 
 contextBridge.exposeInMainWorld('kiteDesktop', kiteDesktop);

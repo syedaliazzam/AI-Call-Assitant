@@ -13,13 +13,15 @@
  * protection go through the Day 5 bridge, and a shell from before Day 5 reports them unsupported.
  * v1.0.2 (ADR-0035): overlay placement, resizing and modes go through a 1.0.2 shell; an older
  * shell reports no placement and its modes fall back to collapsing. 1.8.0 (ADR-0111): the macOS permission
- * host exists only in a 1.8.0 shell on a Mac; ADR-0110: the Mac keys are labelled with ⌃, ⌥ and ⌘.
+ * host exists only in a 1.8.0 shell on a Mac; ADR-0110: the Mac keys are labelled with ⌃, ⌥ and ⌘. ADR-0186: the
+ * updater host exists only in a shell with all four update methods, and passes each call through.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
   acceleratorLabel,
   createDesktopPlatform,
   desktopMacPermissions,
+  desktopUpdates,
   DESKTOP_DISPLAY_OPTIONS,
   screenOf,
   TAKEN_RECHECK_MS,
@@ -633,5 +635,41 @@ describe('desktop onHotkey: a taken key that comes free, and the Mac key apps (A
     const onTaken = vi.fn();
     platform.onHotkey(vi.fn(), onTaken);
     await vi.waitFor(() => expect(onTaken).toHaveBeenCalledWith([], null, [], [], ['ParakeetAI']));
+  });
+});
+
+describe('desktopUpdates (ADR-0186)', () => {
+  const state = {
+    phase: 'ready' as const,
+    running: '1.7.25',
+    version: '1.7.26',
+    percent: null,
+    error: null,
+    busy: null,
+  };
+  /** The four update methods a Windows 1.7.25 / Mac 1.8.22 shell has. */
+  const methods = {
+    getUpdateState: vi.fn(async () => state),
+    onUpdateState: vi.fn(() => () => undefined),
+    checkForUpdates: vi.fn(async () => state),
+    restartToUpdate: vi.fn(async () => 'waiting' as const),
+  };
+
+  it('passes each call through in a shell that has the four methods', async () => {
+    const host = desktopUpdates({ version: '1.7.25', os: 'windows', ...methods })!;
+    await expect(host.get()).resolves.toEqual(state);
+    const handler = vi.fn();
+    host.subscribe(handler);
+    expect(methods.onUpdateState).toHaveBeenCalledWith(handler);
+    await expect(host.check()).resolves.toEqual(state);
+    await expect(host.restart()).resolves.toBe('waiting');
+  });
+
+  it('is null in an older shell (the notice then compares versions with the feeds)', () => {
+    expect(desktopUpdates({ version: '1.7.24', os: 'windows' })).toBeNull();
+    expect(
+      desktopUpdates({ version: '1.8.21', os: 'mac', getUpdateState: methods.getUpdateState }),
+    ).toBeNull();
+    expect(createDesktopPlatform({ version: '1.7.24', os: 'windows' }).updates).toBeNull();
   });
 });

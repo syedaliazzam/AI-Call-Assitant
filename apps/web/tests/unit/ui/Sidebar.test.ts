@@ -1,7 +1,7 @@
 /**
  * Tests for apps/web/src/ui/Sidebar.tsx, runtimeLabel():
- * the footer says "Browser" without the desktop bridge and "Desktop app vX.Y" inside the
- * desktop app (major.minor of the shell version).
+ * the footer says "Browser" without the desktop bridge and "Desktop app vX.Y.Z" inside the
+ * desktop app (ADR-0186: the full shell version, so 1.7.21 and 1.7.25 can be told apart).
  */
 import { describe, expect, it, vi } from 'vitest';
 import { runtimeLabel } from '@/ui/Sidebar';
@@ -13,13 +13,8 @@ describe('runtimeLabel', () => {
     expect(runtimeLabel()).toBe('Browser');
   });
 
-  it('says "Desktop app vX.Y" inside the desktop app', () => {
-    vi.stubGlobal('window', { kiteDesktop: { version: '0.1.0', os: 'mac' } });
-    expect(runtimeLabel()).toBe('Desktop app v0.1');
-  });
-
-  it('copes with a version that has no minor part', () => {
-    vi.stubGlobal('window', { kiteDesktop: { version: '2', os: 'windows' } });
-    expect(runtimeLabel()).toBe('Desktop app v2.0');
+  it('says "Desktop app vX.Y.Z" inside the desktop app, with the full version', () => {
+    vi.stubGlobal('window', { kiteDesktop: { version: '1.7.25', os: 'windows' } });
+    expect(runtimeLabel()).toBe('Desktop app v1.7.25');
   });
 });

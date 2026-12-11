@@ -6,6 +6,8 @@
  * only valid actions to the page (never the IPC event) and stops when asked. v1.0.2 (ADR-0035):
  * the overlay's place, preset, resize and mode methods send only plain values on fixed channels.
  * 1.6.4 (ADR-0082): setVoiceCancelHotkey sends only a boolean on its own channel; ADR-0166: setTranscriptHotkey too.
+ * ADR-0186: the update notice methods (getUpdateState, onUpdateState, checkForUpdates, restartToUpdate) pass only
+ * well-formed states and results.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -72,6 +74,7 @@ describe('the exposed bridge', () => {
       'accurateStatus',
       'accurateTranscribe',
       'captureScreenshot',
+      'checkForUpdates',
       'checkHotkeys',
       'closeCompactView',
       // v1.3.0 (ADR-0052): the link's one-time sign-in code, given once.
@@ -86,6 +89,7 @@ describe('the exposed bridge', () => {
       'getOverlayPosition',
       'getOverlayPreset',
       'getShareProtection',
+      'getUpdateState',
       'listDisplays',
       // 1.8.0 (ADR-0111): the macOS permissions.
       'macPermissions',
@@ -97,6 +101,7 @@ describe('the exposed bridge', () => {
       'onHotkey',
       'onOverlayPosition',
       'onSnapZone',
+      'onUpdateState',
       // v1.3.0 (ADR-0055): the Connect card's call window.
       'openCallWindow',
       'openCompactView',
@@ -123,6 +128,7 @@ describe('the exposed bridge', () => {
       'reportDriveQueue',
       'requestMacPermission',
       'resizeOverlay',
+      'restartToUpdate',
       'setCallActive',
       // v1.2.0 (spec S14): the chat bar's shortcut.
       'setChatHotkey',
@@ -277,5 +283,68 @@ describe('isHotkeyAction', () => {
     expect(sent.at(-1)).toEqual(['kite:call-active', false]);
     (api as { setCallActive: (active: unknown) => void }).setCallActive(true);
     expect(sent.at(-1)).toEqual(['kite:call-active', true]);
+  });
+});
+
+describe('ADR-0186: the update notice bridge', () => {
+  it('toUpdateState keeps only a well-formed state with plain values', async () => {
+    const { toUpdateState } = await import('../../src/preload');
+    const state = {
+      phase: 'downloading',
+      running: '1.7.25',
+      version: '1.7.26',
+      percent: 42,
+      error: null,
+      busy: 'call',
+      extra: 'dropped',
+    };
+    expect(toUpdateState(state)).toEqual({
+      phase: 'downloading',
+      running: '1.7.25',
+      version: '1.7.26',
+      percent: 42,
+      error: null,
+      busy: 'call',
+    });
+    expect(toUpdateState({ ...state, phase: 'installing' })).toBeNull();
+    expect(toUpdateState({ ...state, running: 1 })).toBeNull();
+    expect(toUpdateState(null)).toBeNull();
+    expect(toUpdateState({ ...state, busy: 'yes', percent: Number.NaN })).toMatchObject({
+      busy: null,
+      percent: null,
+    });
+  });
+
+  it('onUpdateState passes only well-formed states, never the IPC event, and stops when asked', async () => {
+    const { UPDATE_STATE_EVENT } = await import('../../src/channels');
+    const [, api] = exposeCalls[0]!;
+    const handler = vi.fn();
+    const stop = (api as { onUpdateState: (h: (s: unknown) => void) => () => void }).onUpdateState(
+      handler,
+    );
+    const ready = {
+      phase: 'ready',
+      running: '1.8.22',
+      version: '1.8.23',
+      percent: null,
+      error: null,
+      busy: null,
+    };
+    for (const listener of listeners.get(UPDATE_STATE_EVENT) ?? []) {
+      listener({ sender: 'event' }, ready);
+      listener({}, { phase: 'nonsense' });
+    }
+    expect(handler.mock.calls).toEqual([[ready]]);
+    stop();
+    expect(listeners.get(UPDATE_STATE_EVENT)?.size ?? 0).toBe(0);
+  });
+
+  it('restartToUpdate answers only installing, waiting or none', async () => {
+    const [, api] = exposeCalls[0]!;
+    const restart = (api as { restartToUpdate: () => Promise<string> }).restartToUpdate;
+    ipcRenderer.invoke.mockResolvedValueOnce('installing' as never);
+    expect(await restart()).toBe('installing');
+    ipcRenderer.invoke.mockResolvedValueOnce('something else' as never);
+    expect(await restart()).toBe('none');
   });
 });

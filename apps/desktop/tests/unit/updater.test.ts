@@ -10,11 +10,21 @@
  * goes to the log (checking with its trigger, available, not available, progress milestones once each, downloaded,
  * errors by name and code, each install-or-wait decision); "Restart to update" installs only outside a call and
  * Drive uploads (main.ts's view of the call wins); checks on wake and focus are rate-limited to one per 30 minutes.
+ * ADR-0186: the page's update state (nextUpdateStatus(): checking, downloading with percent, ready, up to date,
+ * error; a ready update is never hidden), its own check, and quitting to install when the Mac's panel closes
+ * (closeAppliesUpdate(): Mac only, staged, nothing live, no other window; installOnClose() refuses during a call).
  */
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: { getVersion: () => '1.8.0' }, dialog: dialogs }));
+vi.mock('electron', () => ({
+  app: { getVersion: () => '1.8.0' },
+  dialog: dialogs,
+  autoUpdater: nativeUpdater,
+}));
+/** ADR-0186: Squirrel.Mac (Electron's own autoUpdater): says when it has staged the update. */
+const nativeUpdater = vi.hoisted(() => ({ on: vi.fn() }));
 const updater = vi.hoisted(() => ({
+  autoRunAppAfterInstall: true,
   setFeedURL: vi.fn(),
   on: vi.fn(),
   quitAndInstall: vi.fn(),
@@ -28,6 +38,10 @@ vi.mock('electron-updater', () => ({ autoUpdater: updater }));
 const {
   AUTO_CHECK_GAP_MS,
   CHECK_EVERY_MS,
+  closeAppliesUpdate,
+  IDLE_STATUS,
+  nextUpdateStatus,
+  pageUpdateState,
   errorFields,
   manualCheckReply,
   newMilestones,
@@ -314,5 +328,156 @@ describe('ADR-0185: the update log, Restart to update and the rate-limited check
     expect(newMilestones(80, seen)).toEqual([25, 50, 75]);
     expect(newMilestones(80, seen)).toEqual([]);
     expect(errorFields('nope')).toEqual({ name: 'unknown', code: null });
+  });
+});
+
+describe('ADR-0186: the page update state', () => {
+  it('nextUpdateStatus: checking, downloading with whole percents, ready with the version, up to date, error', () => {
+    let s = nextUpdateStatus(IDLE_STATUS, { type: 'checking' });
+    expect(s.phase).toBe('checking');
+    expect(nextUpdateStatus(s, { type: 'not-available' })).toEqual({
+      ...IDLE_STATUS,
+      phase: 'up-to-date',
+    });
+    s = nextUpdateStatus(s, { type: 'available', version: '1.7.26' });
+    expect(s).toEqual({ phase: 'downloading', version: '1.7.26', percent: 0, error: null });
+    s = nextUpdateStatus(s, { type: 'progress', percent: 41.7 });
+    expect(s.percent).toBe(41);
+    // The same whole percent is no change (the same object), so the page is not told again.
+    expect(nextUpdateStatus(s, { type: 'progress', percent: 41.9 })).toBe(s);
+    // A check while downloading keeps the download.
+    expect(nextUpdateStatus(s, { type: 'checking' })).toBe(s);
+    s = nextUpdateStatus(s, { type: 'downloaded', version: '1.7.26' });
+    expect(s).toEqual({ phase: 'ready', version: '1.7.26', percent: null, error: null });
+    // A ready update is never hidden by a later check, a failure or "nothing newer".
+    for (const event of [
+      { type: 'checking' },
+      { type: 'error', code: 'ENOTFOUND' },
+      { type: 'not-available' },
+      { type: 'available', version: '1.7.27' },
+    ] as const) {
+      expect(nextUpdateStatus(s, event)).toBe(s);
+    }
+    expect(nextUpdateStatus(IDLE_STATUS, { type: 'error', code: 'ENOTFOUND' })).toEqual({
+      phase: 'error',
+      version: null,
+      percent: null,
+      error: 'ENOTFOUND',
+    });
+    expect(nextUpdateStatus(IDLE_STATUS, { type: 'unavailable' }).phase).toBe('unavailable');
+  });
+
+  it('pageUpdateState adds the running version and what holds a restart back', () => {
+    expect(pageUpdateState(IDLE_STATUS, '1.8.22', 'call')).toEqual({
+      ...IDLE_STATUS,
+      running: '1.8.22',
+      busy: 'call',
+    });
+  });
+
+  it('closeAppliesUpdate: only on a Mac, staged, with nothing live, not quitting and no other window shown', () => {
+    const ok = {
+      platform: 'darwin' as const,
+      staged: true,
+      busy: false,
+      quitting: false,
+      othersOpen: false,
+    };
+    expect(closeAppliesUpdate(ok)).toBe(true);
+    expect(closeAppliesUpdate({ ...ok, platform: 'win32' })).toBe(false);
+    expect(closeAppliesUpdate({ ...ok, staged: false })).toBe(false);
+    expect(closeAppliesUpdate({ ...ok, busy: true })).toBe(false);
+    expect(closeAppliesUpdate({ ...ok, quitting: true })).toBe(false);
+    expect(closeAppliesUpdate({ ...ok, othersOpen: true })).toBe(false);
+  });
+
+  /**
+   * Starts an updater for a platform, with main.ts's busy flags.
+   *
+   * @param platform The platform.
+   * @param busy     What holds a restart back.
+   * @returns The updater, electron-updater's and Squirrel's handlers, the log and the states sent.
+   */
+  const start = (platform: NodeJS.Platform, busy: { call: boolean; uploads: boolean }) => {
+    vi.useFakeTimers();
+    updater.on.mockClear();
+    nativeUpdater.on.mockClear();
+    updater.quitAndInstall.mockClear();
+    updater.checkForUpdates.mockClear();
+    const lines: [string, unknown][] = [];
+    const states: unknown[] = [];
+    const started = startUpdater({
+      ipcMain: { on: vi.fn() } as never,
+      allowedOrigin: 'https://kite.example',
+      getWindow: () => null,
+      uploadsBusy: () => busy.uploads,
+      isCallActive: () => busy.call,
+      log: (event, fields) => void lines.push([event, fields]),
+      onStatus: (status) => void states.push(status),
+      platform,
+    });
+    const handlers = new Map<string, (info: never) => void>(
+      updater.on.mock.calls.map(([name, fn]) => [name as string, fn as never]),
+    );
+    const native = new Map<string, () => void>(
+      nativeUpdater.on.mock.calls.map(([name, fn]) => [name as string, fn as never]),
+    );
+    vi.useRealTimers();
+    return { started, handlers, native, lines, states };
+  };
+
+  it('tells main.ts each change, and the page check answers once the feed has', async () => {
+    const { started, handlers, states } = start('win32', { call: false, uploads: false });
+    expect(started.status().phase).toBe('checking');
+    handlers.get('update-not-available')!({ version: '1.7.25' } as never);
+    expect(started.status().phase).toBe('up-to-date');
+    updater.checkForUpdates.mockImplementationOnce(async () => {
+      handlers.get('update-available')!({ version: '1.7.26' } as never);
+      return { isUpdateAvailable: true, updateInfo: { version: '1.7.26' } };
+    });
+    await started.checkFromPage();
+    expect(started.status()).toMatchObject({ phase: 'downloading', version: '1.7.26' });
+    expect(states.map((s) => (s as { phase: string }).phase)).toEqual([
+      'checking',
+      'up-to-date',
+      'checking',
+      'downloading',
+    ]);
+  });
+
+  it('Windows: installOnClose is staged at download; refused during a call; quits without reopening', () => {
+    const busy = { call: true, uploads: false };
+    const { started, handlers, lines } = start('win32', busy);
+    expect(started.installOnClose('panel-closed')).toBe(false);
+    handlers.get('update-downloaded')!({ version: '1.7.26' } as never);
+    expect(started.isStaged()).toBe(true);
+    expect(started.installOnClose('panel-closed')).toBe(false);
+    expect(lines.at(-1)).toEqual([
+      'update-decision',
+      { decision: 'wait', via: 'panel-closed', callActive: true, uploading: false },
+    ]);
+    busy.call = false;
+    expect(started.installOnClose('panel-closed')).toBe(true);
+    expect(updater.autoRunAppAfterInstall).toBe(false);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, false);
+    // Restart to update reopens the app again.
+    started.restartToUpdate('page');
+    expect(updater.autoRunAppAfterInstall).toBe(true);
+  });
+
+  it('Mac: staged only once Squirrel.Mac says so (logged), then closing installs', () => {
+    const { started, handlers, native, lines } = start('darwin', { call: false, uploads: false });
+    handlers.get('update-downloaded')!({ version: '1.8.23' } as never);
+    expect(started.isReady()).toBe(true);
+    expect(started.isStaged()).toBe(false);
+    expect(started.installOnClose('panel-closed')).toBe(false);
+    native.get('update-downloaded')!();
+    expect(started.isStaged()).toBe(true);
+    expect(lines).toContainEqual(['update-staged', { running: '1.8.0' }]);
+    expect(started.installOnClose('panel-closed')).toBe(true);
+    expect(lines.at(-1)).toEqual([
+      'update-decision',
+      { decision: 'install-on-close', via: 'panel-closed' },
+    ]);
   });
 });

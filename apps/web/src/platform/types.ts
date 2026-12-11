@@ -13,6 +13,8 @@ import type {
   AccurateStatus,
   DriveQueueReport,
   DeviceIdentity,
+  DesktopRestartResult,
+  DesktopUpdateState,
   DriveUploadProgress,
   DriveUploadRequest,
   DriveUploadResult,
@@ -505,6 +507,12 @@ export interface Platform {
   readonly macPermissions: MacPermissionsHost | null;
 
   /**
+   * ADR-0186 (Windows 1.7.25 / Mac 1.8.22): the desktop app's own updater, for the home panel's update notice;
+   * null in the browser and in an older desktop app (the notice then compares versions with the published feeds).
+   */
+  readonly updates: DesktopUpdatesHost | null;
+
+  /**
    * Desktop 1.6.0 (ADR-0072): uploading this computer's recordings to Google Drive straight from disk,
    * and native notifications; null in the browser and in a desktop app before 1.6.0.
    */
@@ -657,6 +665,38 @@ export interface MacPermissionsHost {
   openSettings(kind: MacPermissionKind): Promise<void>;
   /** Quits and reopens Paramount AI (macOS applies a new Screen Recording permission only then). */
   relaunch(): Promise<void>;
+}
+
+/**
+ * ADR-0186: the desktop app's updater, over the shell's bridge. The shell decides everything (never a restart
+ * during a call or Drive uploads); the page only shows the state and passes the user's two buttons on.
+ */
+export interface DesktopUpdatesHost {
+  /**
+   * The update state now.
+   *
+   * @returns The state.
+   */
+  get(): Promise<DesktopUpdateState>;
+  /**
+   * Listens for changes of the state.
+   *
+   * @param handler Called with each new state.
+   * @returns A function that stops listening.
+   */
+  subscribe(handler: (state: DesktopUpdateState) => void): () => void;
+  /**
+   * Check for updates, now.
+   *
+   * @returns The state once the check has answered.
+   */
+  check(): Promise<DesktopUpdateState>;
+  /**
+   * Restart to update: installs the downloaded update and reopens the app (refused during a call or uploads).
+   *
+   * @returns What the shell did.
+   */
+  restart(): Promise<DesktopRestartResult>;
 }
 
 /**

@@ -286,6 +286,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'accurateStatus',
     'accurateTranscribe',
     'captureScreenshot',
+    'checkForUpdates',
     'checkHotkeys',
     'closeCompactView',
     // v1.3.0 (ADR-0052): the link's one-time sign-in code, given once.
@@ -300,6 +301,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'getOverlayPosition',
     'getOverlayPreset',
     'getShareProtection',
+    'getUpdateState',
     'listDisplays',
     // 1.8.0 (ADR-0111): the macOS permissions.
     'macPermissions',
@@ -311,6 +313,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'onHotkey',
     'onOverlayPosition',
     'onSnapZone',
+    'onUpdateState',
     // v1.3.0 (ADR-0055): the Connect card's call window.
     'openCallWindow',
     'openCompactView',
@@ -337,6 +340,7 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'reportDriveQueue',
     'requestMacPermission',
     'resizeOverlay',
+    'restartToUpdate',
     'setCallActive',
     // v1.2.0 (spec S14): the chat bar's shortcut.
     'setChatHotkey',

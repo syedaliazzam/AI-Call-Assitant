@@ -21,6 +21,12 @@
  *          tray (Windows) and the menu bar item (Mac) offer "Restart to update" once an update is downloaded
  *          (restartToUpdate(), refused during a call or Drive uploads); and a check also runs when the computer
  *          wakes and when a window gets focus, at most once every AUTO_CHECK_GAP_MS (checkSoon()).
+ *          ADR-0186 (Windows 1.7.25 / Mac 1.8.22): the updater keeps a state for the page's in-app update notice
+ *          (nextUpdateStatus(): idle, checking, up to date, downloading with percent, ready with version, error
+ *          with a short code), the page can check (checkFromPage()) and restart into the update (restartToUpdate,
+ *          same guard), and on a Mac closing the home panel quits so a staged update installs
+ *          (closeAppliesUpdate(), installOnClose()): with no Dock icon and no menu bar item, a Mac app whose
+ *          window closed otherwise ran on unseen and never installed anything.
  * Used by: src/main.ts (installed builds only)
  * Depends on: electron (app, dialog, ipcMain), electron-updater (autoUpdater; the feed is the
  *             "publish" setting in electron-builder.yml, written into the installed app),
@@ -29,7 +35,14 @@
  *
  * Logs only versions, codes and outcomes. No token: the releases repository is public.
  */
-import { app, dialog, type BrowserWindow, type IpcMain } from 'electron';
+import type { DesktopUpdateState } from '@kite/shared';
+import {
+  app,
+  autoUpdater as nativeUpdater,
+  dialog,
+  type BrowserWindow,
+  type IpcMain,
+} from 'electron';
 // A named import: once esbuild bundles this CommonJS package, it has no default export (a
 // default import was undefined in the installed app, Day 6 update test).
 import { autoUpdater } from 'electron-updater';
@@ -48,8 +61,8 @@ export const AUTO_CHECK_GAP_MS = 30 * 60 * 1000;
 /** ADR-0185: the download progress written to the log (percent), once each per version. */
 export const PROGRESS_MILESTONES = [25, 50, 75, 100] as const;
 
-/** ADR-0185: what started a check, for the log. */
-export type CheckTrigger = 'start' | 'interval' | 'resume' | 'focus' | 'manual';
+/** ADR-0185: what started a check, for the log. ADR-0186: 'page' is the home panel's Check for updates. */
+export type CheckTrigger = 'start' | 'interval' | 'resume' | 'focus' | 'manual' | 'page';
 
 /** ADR-0185: the shell log's write function (src/shellLog.ts ShellLog.log). */
 export type UpdateLog = (
@@ -151,6 +164,134 @@ export function nextUpdateStep(state: UpdateState): 'ask' | 'wait' | 'none' {
   return state.callActive || state.uploading ? 'wait' : 'ask';
 }
 
+/**
+ * ADR-0186: the updater's own state for the page's update notice (DesktopUpdateState without `running` and
+ * `busy`, which main.ts adds).
+ */
+export type UpdateStatus = Pick<DesktopUpdateState, 'phase' | 'version' | 'percent' | 'error'>;
+
+/** ADR-0186: the state before anything was checked in this run. */
+export const IDLE_STATUS: UpdateStatus = {
+  phase: 'idle',
+  version: null,
+  percent: null,
+  error: null,
+};
+
+/** ADR-0186: what moves the update state on (one updater event, or a check that this copy cannot do). */
+export interface UpdateEvent {
+  /** What happened: a check started, a newer version was found, download progress, downloaded, nothing newer,
+   * a failure, or this copy does not update itself. */
+  type:
+    | 'checking'
+    | 'available'
+    | 'progress'
+    | 'downloaded'
+    | 'not-available'
+    | 'error'
+    | 'unavailable';
+  /** The newer version ('available', 'downloaded'). */
+  version?: string;
+  /** The download's progress, 0 to 100 ('progress'). */
+  percent?: number;
+  /** A short error code ('error'). */
+  code?: string;
+}
+
+/**
+ * ADR-0186: the update state after one event. A downloaded update stays `ready` until it is installed (a later
+ * check or a failed check never hides it); a check while downloading keeps the download's progress.
+ *
+ * @param prev  The state before.
+ * @param event What happened.
+ * @returns The state after (the same object when nothing changed).
+ * Called from: startUpdater(); tests
+ */
+export function nextUpdateStatus(prev: UpdateStatus, event: UpdateEvent): UpdateStatus {
+  if (prev.phase === 'ready' && event.type !== 'downloaded') return prev;
+  switch (event.type) {
+    case 'checking':
+      return prev.phase === 'downloading' ? prev : { ...IDLE_STATUS, phase: 'checking' };
+    case 'available':
+      if (prev.phase === 'downloading' && prev.version === event.version) return prev;
+      return { phase: 'downloading', version: event.version ?? null, percent: 0, error: null };
+    case 'progress': {
+      if (prev.phase !== 'downloading') return prev;
+      // Whole percents only: the page is told at most a hundred times per download.
+      const percent = Math.max(0, Math.min(100, Math.floor(event.percent ?? 0)));
+      return percent === prev.percent ? prev : { ...prev, percent };
+    }
+    case 'downloaded':
+      return { phase: 'ready', version: event.version ?? null, percent: null, error: null };
+    case 'not-available':
+      return prev.phase === 'downloading' ? prev : { ...IDLE_STATUS, phase: 'up-to-date' };
+    case 'error':
+      return {
+        phase: 'error',
+        version: prev.version,
+        percent: null,
+        error: (event.code ?? 'unknown').slice(0, 64),
+      };
+    case 'unavailable':
+      // Only a check that is still the latest news says so (a later event already said more).
+      return prev.phase === 'idle' || prev.phase === 'checking'
+        ? { ...IDLE_STATUS, phase: 'unavailable' }
+        : prev;
+  }
+}
+
+/**
+ * ADR-0186: the state the page sees.
+ *
+ * @param status  The updater's state.
+ * @param running The version running now.
+ * @param busy    What holds a restart back (a live call, Drive uploads) or null.
+ * @returns The page's copy (plain values only).
+ * Called from: main.ts (the update channels and broadcasts); tests
+ */
+export function pageUpdateState(
+  status: UpdateStatus,
+  running: string,
+  busy: DesktopUpdateState['busy'],
+): DesktopUpdateState {
+  return { ...status, running, busy };
+}
+
+/**
+ * ADR-0186: whether closing the home panel should quit the app so a downloaded update installs. Only on a Mac:
+ * there the app has no Dock icon and no menu bar item, and closing the last window does not quit it (Windows
+ * quits when its last window closes, which installs the update already). Never during a call or Drive uploads,
+ * never while another window is on screen, and only once macOS's updater has the update ready to install.
+ *
+ * @param input.platform     process.platform.
+ * @param input.staged       The update is downloaded and ready to install (Updater.isStaged()).
+ * @param input.busy         A call is live or Drive uploads are left.
+ * @param input.quitting     The app is already quitting.
+ * @param input.othersOpen   Another Paramount AI window is still open and shown (the call window, the player).
+ * @returns True to quit and install now (without reopening).
+ * Called from: the home panel's 'closed' event in main.ts; tests
+ */
+export function closeAppliesUpdate(input: {
+  /** process.platform. */
+  platform: NodeJS.Platform;
+  /** The update is ready to install. */
+  staged: boolean;
+  /** A call or Drive uploads hold it back. */
+  busy: boolean;
+  /** The app is quitting already. */
+  quitting: boolean;
+  /** Another window is still shown. */
+  othersOpen: boolean;
+}): boolean {
+  return (
+    input.platform === 'darwin' &&
+    input.staged &&
+    !input.busy &&
+    !input.quitting &&
+    !input.othersOpen
+  );
+}
+
 /** What startUpdater() needs from main.ts. */
 export interface UpdaterOptions {
   /** Electron's ipcMain. */
@@ -179,6 +320,10 @@ export interface UpdaterOptions {
    * never reports the end). Absent: the page's own reports (CALL_ACTIVE_CHANNEL) are used.
    */
   isCallActive?: () => boolean;
+  /** ADR-0186: called with each new update state (the page's notice and the tray follow it). */
+  onStatus?: (status: UpdateStatus) => void;
+  /** ADR-0186: process.platform (tests pass their own; default process.platform). */
+  platform?: NodeJS.Platform;
 }
 
 /** What startUpdater() gives main.ts. */
@@ -218,6 +363,34 @@ export interface Updater {
    * @returns True when a check was started.
    */
   checkSoon(trigger: 'resume' | 'focus'): boolean;
+  /**
+   * ADR-0186: the update state now, for the page's notice.
+   *
+   * @returns See UpdateStatus.
+   */
+  status(): UpdateStatus;
+  /**
+   * ADR-0186: "Check for updates" in the page: checks now (no message box; the page shows the state). With an
+   * update already downloaded it checks nothing and the state stays `ready`.
+   *
+   * @returns Resolves once the check has answered (or failed).
+   */
+  checkFromPage(): Promise<void>;
+  /**
+   * ADR-0186: true once the update can be installed by quitting: downloaded on Windows; on a Mac, also handed to
+   * macOS's updater (Squirrel.Mac), which installs it when the app quits.
+   *
+   * @returns Whether it is staged.
+   */
+  isStaged(): boolean;
+  /**
+   * ADR-0186: quits so the downloaded update installs, without reopening the app (the home panel was closed on a
+   * Mac; closeAppliesUpdate() decided). Refused, and logged, during a call or Drive uploads.
+   *
+   * @param via What asked, for the log.
+   * @returns True when the app is quitting to install.
+   */
+  installOnClose(via: string): boolean;
 }
 
 /**
@@ -301,6 +474,21 @@ export function manualCheckReply(
 export function startUpdater(options: UpdaterOptions): Updater {
   const state: UpdateState = { downloaded: false, callActive: false, asked: false };
   const now = options.now ?? Date.now;
+  const platform = options.platform ?? process.platform;
+  // ADR-0186: the state the page's update notice shows, and whether macOS's updater has the update staged.
+  let status: UpdateStatus = IDLE_STATUS;
+  let staged = false;
+  /**
+   * ADR-0186: moves the state on and tells main.ts when it changed.
+   *
+   * @param event What happened.
+   */
+  const move = (event: UpdateEvent) => {
+    const next = nextUpdateStatus(status, event);
+    if (next === status) return;
+    status = next;
+    options.onStatus?.(status);
+  };
   /**
    * ADR-0185: writes one updater event to the shell log (versions, codes and flags only).
    *
@@ -387,8 +575,10 @@ export function startUpdater(options: UpdaterOptions): Updater {
   let milestones = new Set<number>();
   autoUpdater.on('update-not-available', (info) => {
     log('update-not-available', { version: info.version, running: app.getVersion() });
+    move({ type: 'not-available' });
   });
   autoUpdater.on('download-progress', (progress) => {
+    move({ type: 'progress', percent: progress.percent });
     for (const percent of newMilestones(progress.percent, milestones)) {
       log('update-download-progress', { percent });
     }
@@ -398,6 +588,9 @@ export function startUpdater(options: UpdaterOptions): Updater {
     const wasReady = state.downloaded;
     state.downloaded = true;
     state.asked = false;
+    // Windows installs from the downloaded file at quit; a Mac waits for macOS's updater to stage it (below).
+    if (platform !== 'darwin') staged = true;
+    move({ type: 'downloaded', version: info.version });
     // The update test (Day 6) has no one to click: it restarts at once, outside a call and uploads.
     refresh();
     log('update-downloaded', { version: info.version, running: app.getVersion() });
@@ -414,8 +607,19 @@ export function startUpdater(options: UpdaterOptions): Updater {
   autoUpdater.on('error', (error) => {
     // Offline or the feed unreachable: try again at the next check.
     console.warn(`[kite] update check failed: ${error.name}`);
-    log('update-error', errorFields(error));
+    const fields = errorFields(error);
+    log('update-error', fields);
+    move({ type: 'error', code: fields.code ?? fields.name });
   });
+  // ADR-0186: on a Mac, electron-updater hands the downloaded zip to Squirrel.Mac, which fetches it again from a
+  // server on this computer and stages it; only then does quitting install it. Its own 'update-downloaded' says so.
+  if (platform === 'darwin') {
+    nativeUpdater.on('update-downloaded', () => {
+      if (staged) return;
+      staged = true;
+      log('update-staged', { running: app.getVersion() });
+    });
+  }
 
   // Mac 1.8.1 / Windows 1.7.5: the version a check found and is downloading (for "Check for Updates…").
   let found: string | null = null;
@@ -423,6 +627,7 @@ export function startUpdater(options: UpdaterOptions): Updater {
     if (found !== info.version) milestones = new Set();
     found = info.version;
     log('update-available', { version: info.version, running: app.getVersion() });
+    move({ type: 'available', version: info.version });
   });
 
   // ADR-0185: when the last check started, and whether one is running (checkSoon()'s rate limit).
@@ -432,17 +637,24 @@ export function startUpdater(options: UpdaterOptions): Updater {
    * Starts a check and logs it. A failure is logged by the 'error' event; it is tried again later.
    *
    * @param trigger What started it.
+   * @returns Resolves when the check has answered or failed (ADR-0186: the page's check waits for it).
    */
   const check = (trigger: CheckTrigger) => {
     lastCheckAt = now();
     checking = true;
     log('update-checking', { trigger });
-    void autoUpdater
+    move({ type: 'checking' });
+    const running = autoUpdater
       .checkForUpdates()
+      .then((result) => {
+        // No result: this copy does not update itself (electron-updater's own rule for a development run).
+        if (!result) move({ type: 'unavailable' });
+      })
       .catch(() => undefined)
       .finally(() => {
         checking = false;
       });
+    return running;
   };
   check('start');
   setInterval(() => check('interval'), CHECK_EVERY_MS);
@@ -491,6 +703,8 @@ export function startUpdater(options: UpdaterOptions): Updater {
       return 'waiting';
     }
     log('update-decision', { decision: 'install', via });
+    // ADR-0186: reopen afterwards (installOnClose() is the only path that turns this off, and it quits).
+    autoUpdater.autoRunAppAfterInstall = true;
     autoUpdater.quitAndInstall(true, true);
     return 'installing';
   };
@@ -507,11 +721,46 @@ export function startUpdater(options: UpdaterOptions): Updater {
     return true;
   };
 
+  /**
+   * ADR-0186: the page's "Check for updates" (see Updater.checkFromPage).
+   *
+   * @returns Resolves when the check has answered.
+   */
+  const checkFromPage = async (): Promise<void> => {
+    if (state.downloaded) return;
+    await check('page');
+  };
+
+  /**
+   * ADR-0186: quit to install, without reopening (see Updater.installOnClose).
+   *
+   * @param via What asked, for the log.
+   * @returns True when quitting to install.
+   */
+  const installOnClose = (via: string): boolean => {
+    if (!state.downloaded || !staged) return false;
+    refresh();
+    if (state.callActive || state.uploading) {
+      log('update-decision', { decision: 'wait', via, ...busy() });
+      return false;
+    }
+    log('update-decision', { decision: 'install-on-close', via });
+    // Quit without starting the app again: the user closed its window. (On a Mac, electron-updater then quits
+    // and Squirrel.Mac installs; on Windows the installer runs silently.)
+    autoUpdater.autoRunAppAfterInstall = false;
+    autoUpdater.quitAndInstall(true, false);
+    return true;
+  };
+
   return {
     checkNow,
     foundVersion: () => found,
     isReady: () => state.downloaded,
     restartToUpdate,
     checkSoon,
+    status: () => status,
+    checkFromPage,
+    isStaged: () => staged,
+    installOnClose,
   };
 }
