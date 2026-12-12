@@ -11,13 +11,14 @@
  * Depends on: src/server/auth.ts (getCachedSession), src/server/env.ts, src/server/validate.ts, src/server/claude.ts,
  *             src/server/sse.ts, src/server/prompts/hello.ts, src/server/prompt.ts,
  *             src/server/usage.ts (the daily limit, ADR-0036), src/server/aiInstructions.ts (the admin's
- *             global prompt, ADR-0089, from the call's pinned version, ADR-0083)
+ *             global prompt, ADR-0089, from the call's pinned version, ADR-0083), src/server/freshFacts.ts (ADR-0188)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6 (answer flow), §7.2 (/api/answer);
  *               day-04-answers.md Stage 3; ADR-0095 (Groq as a third answer model, with Claude Haiku as
  *               its fallback: src/server/groq.ts); ADR-0099 (Google's Gemini as an answer model for
  *               the accounts in the rollout, screenshots included, with the same Claude Haiku fallback:
  *               src/server/gemini.ts, src/server/providerStream.ts); ADR-0163 (the GPT models are retired: a
- *               request for one is answered by Claude Haiku, and nothing here calls OpenAI)
+ *               request for one is answered by Claude Haiku, and nothing here calls OpenAI); ADR-0188 (today's date in
+ *               the tail; a question about the latest things is looked up on the web first: server/freshFacts.ts)
  *
  * The reply must stream, not be collected and sent at the end: "time to first word" is the main
  * latency number, and buffering would turn it into "time to last word". Each Claude text piece
@@ -44,6 +45,7 @@ import {
   streamReply,
   warmCache,
   type ReplyResult,
+  type SearchDigest,
 } from '@/server/claude';
 import {
   withAnswerMeta,
@@ -51,7 +53,15 @@ import {
   withContractFallback,
   type ContractStats,
   type ReplyItem,
+  type ReplyStatus,
 } from '@/server/answer-meta';
+import {
+  freshQuestion,
+  lookUpFreshFacts,
+  NOT_FIRED,
+  withFreshFacts,
+  type FreshLog,
+} from '@/server/freshFacts';
 import { getClaudeEnv, getGeminiEnv, getGroqEnv } from '@/server/env';
 import { streamGeminiReply, warmGemini } from '@/server/gemini';
 import { streamGroqReply } from '@/server/groq';
@@ -359,9 +369,12 @@ async function respond(
   // ADR-0095: why a third-party answer moved to Claude Haiku (null while it has not).
   let fallback: FallbackReason | null = null;
   let model: string;
+  // ADR-0188: the web search step always uses the fast model, whatever the session's.
+  let fastModel: string;
   try {
     const env = getClaudeEnv();
     model = tier === 'smart' ? env.modelSmart : env.modelFast;
+    fastModel = env.modelFast;
   } catch (error) {
     // The message names missing variables only (no values), so it is safe to log.
     console.error('answer: Claude is not configured', {
@@ -390,6 +403,24 @@ async function respond(
     AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
     overLimit.signal,
   ]);
+  // ADR-0188: the day the prompt's date line and a web search's "as of" name (one clock reading for both).
+  const today = new Date();
+  // ADR-0188: a typed question or the other side's last line about the latest things is looked up on the web,
+  // started now, in parallel with the global prompt's read and the daily count. Never for a screenshot, a warm-up,
+  // the hello test or Ask AI (freshQuestion() returns null for them). The sentence is never logged.
+  const freshText = freshQuestion(data);
+  const fresh =
+    freshText === null
+      ? null
+      : lookUpFreshFacts({
+          question: freshText,
+          userId: session.user.id,
+          model: fastModel,
+          signal,
+          today,
+        });
+  // Flags, counts and timings only (FreshLog); set when the lookup ends.
+  let freshLog: FreshLog = NOT_FIRED;
   let streamOpenAt: number | null = null;
   const markOpen = () => {
     streamOpenAt ??= performance.now();
@@ -421,7 +452,7 @@ async function respond(
   const company = await companyRead;
   context.globalPromptChars = company.globalPrompt.length;
   context.defaultPrompt = company.isDefault;
-  let source: AsyncGenerator<ReplyItem, ReplyResult, undefined>;
+  let source: AsyncGenerator<ReplyItem | ReplyStatus, ReplyResult, undefined>;
   if (mode === 'warm') {
     source = warmReply(data, {
       model,
@@ -443,100 +474,120 @@ async function respond(
       onStreamOpen: markOpen,
     });
   } else {
-    // 'answer', 'chat' and 'screenshot': the three cached parts, then the uncached tail
-    // (with the screenshot first for 'screenshot'; server/prompt.ts). 'kite': the Ask Kite page.
-    // The SDK's single retry happens only before any text arrives (server/claude.ts).
-    const prompt =
-      mode === 'kite'
-        ? buildKiteChatPrompt(data, company.globalPrompt)
-        : buildPrompt(data, company.globalPrompt);
-    // ADR-0121: a screenshot answer (often a whole coding answer) has its own, larger limit.
-    const maxTokens = mode === 'kite' ? KITE_CHAT_MAX_TOKENS : liveMaxTokens(mode);
-    // The answer from Claude (the session's tier; Haiku for a Groq session).
-    const claudeReply = () =>
-      streamReply({
-        model,
-        tier,
-        system: prompt.system,
-        messages: prompt.messages,
-        maxTokens,
-        signal,
-        onStreamOpen: markOpen,
-      });
-    // ADR-0095: Groq gets the same prompt (locked contract, global prompt, preferences, end reminder). When it
-    // fails or sends no first token within 4 s, the same answer is asked of Claude Haiku, and that is recorded.
-    // ADR-0099: Gemini the same (with the screenshot when there is one).
-    const third = thirdParty;
-    const reply = third
-      ? withFirstTokenFallback(
-          (stop) => {
-            const input = {
-              apiKey: third.apiKey,
-              model: third.model,
-              system: prompt.system,
-              messages: prompt.messages,
-              maxTokens,
-              signal: AbortSignal.any([signal, stop]),
-              onStreamOpen: markOpen,
-            };
-            if (third.provider === 'gemini') return streamGeminiReply(input);
-            return streamGroqReply(input);
-          },
-          () => {
-            // The timings then describe Claude's stream, the one that answered.
-            streamOpenAt = null;
-            return claudeReply();
-          },
-          {
-            firstTokenMs: FIRST_TOKEN_MS,
-            signal,
-            onFallback: (reason, error) => {
-              fallback = reason;
-              // Ids, the reason and the provider's HTTP status only.
-              console.warn(`answer: ${third.provider} fallback to haiku`, {
-                requestId,
-                userId: session.user.id,
-                mode,
-                provider: third.provider,
-                model: third.model,
-                reason,
-                status: error instanceof ProviderError ? error.status : undefined,
-                error: error instanceof Error ? error.name : undefined,
-              });
-            },
-          },
-        )
-      : claudeReply();
-    // The hidden first line becomes its own event, so the first delta is the first real word.
-    // ADR-0089: a reply that breaks the contract still shows cleanly: the default type when the hidden
-    // first line is missing, stray tags taken out; the counts go in this request's log line. ADR-0095: the
-    // same for a Groq reply.
-    // ADR-0103: text written before the hidden first line is never shown (flagged in the log).
-    // ADR-0112 stopped a live reply that opened with a copied template ("[[type|for|source]]"), so the
-    // browser asked again. ADR-0143 replaces the stop for live answers: the template, a question line written
-    // first and format chatter are taken out and the answer is shown; only a reply with no answer text left
-    // ends empty, and the browser then asks again once (useLiveAnswers.ts). The Ask AI page keeps ADR-0103's
-    // drop-and-continue.
-    source = withContractFallback(
-      withAnswerMeta(
-        reply,
-        contract,
-        // ADR-0143: live answers read the reply's start tolerantly (hidden lines out of order, a copied template,
-        // format chatter) instead of stopping on a template; only a reply with no answer text ends empty.
-        // ADR-0173: the second try of an empty reply keeps a reply's only text.
+    /**
+     * The reply, built from the prompt with a web search's results (ADR-0188) or without them (null).
+     *
+     * @param webResults The search's digest, or null.
+     * @returns The reply's items (after the contract's wrappers) and its result.
+     */
+    const replyWith = (
+      webResults: SearchDigest | null,
+    ): AsyncGenerator<ReplyItem, ReplyResult, undefined> => {
+      // 'answer', 'chat' and 'screenshot': the three cached parts, then the uncached tail
+      // (with the screenshot first for 'screenshot'; server/prompt.ts). 'kite': the Ask Kite page.
+      // The SDK's single retry happens only before any text arrives (server/claude.ts).
+      // ADR-0188: the tail names today's date, and a web search's results when there are some (Claude, Gemini and
+      // Groq get the same prompt).
+      const prompt =
         mode === 'kite'
-          ? {}
-          : { tolerant: true, ...(data.mustReply ? { keepOnlyText: true } : {}) },
-      ),
-      {
-        type: 'other',
-        target: mode === 'kite' || data.target === 'kite' ? 'kite' : 'call',
-        source: 'general',
-      },
-      contract,
-    );
-    // ADR-0107: the user's own choice of reader wins over the model's hidden line.
-    if (data.target && mode !== 'kite') source = withChosenTarget(source, data.target);
+          ? buildKiteChatPrompt(data, company.globalPrompt)
+          : buildPrompt(data, company.globalPrompt, { today, webResults });
+      // ADR-0121: a screenshot answer (often a whole coding answer) has its own, larger limit.
+      const maxTokens = mode === 'kite' ? KITE_CHAT_MAX_TOKENS : liveMaxTokens(mode);
+      // The answer from Claude (the session's tier; Haiku for a Groq session).
+      const claudeReply = () =>
+        streamReply({
+          model,
+          tier,
+          system: prompt.system,
+          messages: prompt.messages,
+          maxTokens,
+          signal,
+          onStreamOpen: markOpen,
+        });
+      // ADR-0095: Groq gets the same prompt (locked contract, global prompt, preferences, end reminder). When it
+      // fails or sends no first token within 4 s, the same answer is asked of Claude Haiku, and that is recorded.
+      // ADR-0099: Gemini the same (with the screenshot when there is one).
+      const third = thirdParty;
+      const reply = third
+        ? withFirstTokenFallback(
+            (stop) => {
+              const input = {
+                apiKey: third.apiKey,
+                model: third.model,
+                system: prompt.system,
+                messages: prompt.messages,
+                maxTokens,
+                signal: AbortSignal.any([signal, stop]),
+                onStreamOpen: markOpen,
+              };
+              if (third.provider === 'gemini') return streamGeminiReply(input);
+              return streamGroqReply(input);
+            },
+            () => {
+              // The timings then describe Claude's stream, the one that answered.
+              streamOpenAt = null;
+              return claudeReply();
+            },
+            {
+              firstTokenMs: FIRST_TOKEN_MS,
+              signal,
+              onFallback: (reason, error) => {
+                fallback = reason;
+                // Ids, the reason and the provider's HTTP status only.
+                console.warn(`answer: ${third.provider} fallback to haiku`, {
+                  requestId,
+                  userId: session.user.id,
+                  mode,
+                  provider: third.provider,
+                  model: third.model,
+                  reason,
+                  status: error instanceof ProviderError ? error.status : undefined,
+                  error: error instanceof Error ? error.name : undefined,
+                });
+              },
+            },
+          )
+        : claudeReply();
+      // The hidden first line becomes its own event, so the first delta is the first real word.
+      // ADR-0089: a reply that breaks the contract still shows cleanly: the default type when the hidden
+      // first line is missing, stray tags taken out; the counts go in this request's log line. ADR-0095: the
+      // same for a Groq reply.
+      // ADR-0103: text written before the hidden first line is never shown (flagged in the log).
+      // ADR-0112 stopped a live reply that opened with a copied template ("[[type|for|source]]"), so the
+      // browser asked again. ADR-0143 replaces the stop for live answers: the template, a question line written
+      // first and format chatter are taken out and the answer is shown; only a reply with no answer text left
+      // ends empty, and the browser then asks again once (useLiveAnswers.ts). The Ask AI page keeps ADR-0103's
+      // drop-and-continue.
+      let answer = withContractFallback(
+        withAnswerMeta(
+          reply,
+          contract,
+          // ADR-0143: live answers read the reply's start tolerantly (hidden lines out of order, a copied template,
+          // format chatter) instead of stopping on a template; only a reply with no answer text ends empty.
+          // ADR-0173: the second try of an empty reply keeps a reply's only text.
+          mode === 'kite'
+            ? {}
+            : { tolerant: true, ...(data.mustReply ? { keepOnlyText: true } : {}) },
+        ),
+        {
+          type: 'other',
+          target: mode === 'kite' || data.target === 'kite' ? 'kite' : 'call',
+          source: 'general',
+        },
+        contract,
+      );
+      // ADR-0107: the user's own choice of reader wins over the model's hidden line.
+      if (data.target && mode !== 'kite') answer = withChosenTarget(answer, data.target);
+      return answer;
+    };
+    // ADR-0188: a looked-up question sends 'checking' at once when the search runs, waits for it (at most
+    // FRESH_DEADLINE_MS), then answers with the results, or without them exactly as before.
+    source = fresh
+      ? withFreshFacts(fresh, replyWith, (log) => {
+          freshLog = log;
+        })
+      : replyWith(null);
   }
 
   if (counting) {
@@ -583,6 +634,8 @@ async function respond(
         ...(fallback ? { fallback } : {}),
         ...context,
         ...(mode === 'warm' || mode === 'hello' ? {} : { contract }),
+        // ADR-0188: the web search step (flags, counts and timings; never the question, query, digest or sites).
+        ...(mode === 'answer' || mode === 'chat' ? { fresh: freshLog } : {}),
         // ADR-0107: the press's trace id from the browser (links this line to the call's screenshot trace),
         // a screen-only screenshot, and a reply with no answer text at all (flags only, never text).
         ...(data.traceId ? { traceId: data.traceId } : {}),
@@ -630,6 +683,8 @@ async function respond(
         ...(fallback ? { fallback } : {}),
         ...context,
         ...(mode === 'warm' || mode === 'hello' ? {} : { contract }),
+        // ADR-0188: the web search step (flags, counts and timings; never the question, query, digest or sites).
+        ...(mode === 'answer' || mode === 'chat' ? { fresh: freshLog } : {}),
         code: described.code,
         ...(error instanceof ProviderError ? { status: error.status } : errorLogDetails(error)),
         msAuth: elapsed(startedAt, authDoneAt),

@@ -772,12 +772,20 @@ export const CLAUDE_UNAVAILABLE_MESSAGES = {
 /**
  * One server-sent event from /api/answer. The SSE event name equals `type`; the remaining fields
  * are the JSON `data` payload.
+ * - `status`: ADR-0188: what the answer waits for before its first word (`checking`: a web search for a question
+ *   about the latest things); sent before `meta`, at most once. It is a reply: the browser's resend timer stops.
  * - `meta`: the answer's type, target and source, sent once before its first word.
  * - `delta`: the next piece of answer text.
  * - `done`: the reply finished; carries token usage and server timings.
  * - `error`: the reply failed; no more events follow.
  */
 export type AnswerEvent =
+  | {
+      /** Event name. */
+      type: 'status';
+      /** ADR-0188: 'checking': the server is looking the question up on the web (at most a few seconds). */
+      state: 'checking';
+    }
   | {
       /** Event name. */
       type: 'meta';

@@ -7,8 +7,9 @@
  *          ADR-0099: Gemini gets a switch too, and is offered only when the server has its key and the account is
  *          in the rollout list KITE_ANSWER_MODELS_USERS (account ids, or `*` for everyone) until its key is on a
  *          paid tier. ADR-0163: the GPT models are retired; OpenAI's switch (openai_model_enabled) is no longer read.
+ *          ADR-0188: the "Web search for live answers" switch, the one switch that is off until an admin turns it on.
  * Used by: app/api/answer/route.ts, app/api/models/route.ts, app/(app)/admin/usage/page.tsx,
- *          app/(app)/admin/usage/actions.ts
+ *          app/(app)/admin/usage/actions.ts, src/server/freshFacts.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (appSetting), src/server/env.ts (the provider
  *             keys), src/server/userList.ts (the rollout list)
  * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0036 (app_setting); ADR-0095 (Groq); ADR-0099
@@ -31,6 +32,9 @@ const GROQ_MODEL_KEY = 'groq_model_enabled';
 /** ADR-0099: the app_setting key that holds Gemini's switch. */
 const GEMINI_MODEL_KEY = 'gemini_model_enabled';
 
+/** ADR-0188: the app_setting key that holds the "Web search for live answers" switch (off unless set to 'true'). */
+const WEB_SEARCH_KEY = 'web_search_enabled';
+
 /** How long a switch is kept in memory before it is read again, in ms. */
 const CACHE_MS = 60_000;
 
@@ -50,15 +54,17 @@ export function parseDeepModelEnabled(value: string | undefined): boolean {
 
 /**
  * Reads one switch (from memory when read in the last 60 s). When the database cannot be reached it answers
- * the last known value, else true, as the daily limit does: stopping or changing answers because a setting
- * could not be read would be worse.
+ * the last known value, else the switch's default, as the daily limit does: stopping or changing answers because
+ * a setting could not be read would be worse.
  *
- * @param key The app_setting key.
- * @param now Clock in ms.
+ * @param key       The app_setting key.
+ * @param now       Clock in ms.
+ * @param defaultOn ADR-0188: true (the default) for a switch that is on unless an admin turned it off; false for
+ *                  one that is off unless an admin turned it on (web search).
  * @returns True when on.
- * Called from: getDeepModelEnabled(), getGroqSwitch()
+ * Called from: getDeepModelEnabled(), getGroqSwitch(), getProviderSwitch(), getWebSearchEnabled()
  */
-async function readSwitch(key: string, now: number): Promise<boolean> {
+async function readSwitch(key: string, now: number, defaultOn = true): Promise<boolean> {
   const known = cached.get(key);
   if (known && now - known.at < CACHE_MS) return known.value;
   try {
@@ -66,7 +72,8 @@ async function readSwitch(key: string, now: number): Promise<boolean> {
       .select({ value: appSetting.value })
       .from(appSetting)
       .where(eq(appSetting.key, key));
-    const value = parseDeepModelEnabled(rows[0]?.value);
+    const stored = rows[0]?.value;
+    const value = defaultOn ? parseDeepModelEnabled(stored) : stored === 'true';
     cached.set(key, { value, at: now });
     return value;
   } catch (error) {
@@ -74,7 +81,7 @@ async function readSwitch(key: string, now: number): Promise<boolean> {
       key,
       reason: error instanceof Error ? error.name : 'unknown',
     });
-    return known?.value ?? true;
+    return known?.value ?? defaultOn;
   }
 }
 
@@ -84,7 +91,7 @@ async function readSwitch(key: string, now: number): Promise<boolean> {
  * @param key     The app_setting key.
  * @param enabled The new state.
  * @returns Nothing.
- * Called from: setDeepModelEnabled(), setGroqEnabled()
+ * Called from: setDeepModelEnabled(), setGroqEnabled(), setProviderEnabled(), setWebSearchEnabled()
  */
 async function writeSwitch(key: string, enabled: boolean): Promise<void> {
   await db
@@ -281,4 +288,27 @@ export function allowedTier(requested: AnswerModel, enabled: boolean, groq = fal
  */
 export function resetModelAccessCache(): void {
   cached.clear();
+}
+
+/**
+ * ADR-0188: whether live answers may look time-sensitive questions up on the web (the admin's "Web search for live
+ * answers" switch). Off until an admin turns it on; an unreadable setting keeps the last known value, else off.
+ *
+ * @param now Clock in ms (tests pass one).
+ * @returns True when on.
+ * Called from: lookUpFreshFacts() in src/server/freshFacts.ts; app/(app)/admin/usage/page.tsx
+ */
+export async function getWebSearchEnabled(now: number = Date.now()): Promise<boolean> {
+  return readSwitch(WEB_SEARCH_KEY, now, false);
+}
+
+/**
+ * ADR-0188: turns web search for live answers on or off (admins only: the caller checks).
+ *
+ * @param enabled The new state.
+ * @returns Nothing.
+ * Called from: setWebSearchAction() in app/(app)/admin/usage/actions.ts
+ */
+export async function setWebSearchEnabled(enabled: boolean): Promise<void> {
+  await writeSwitch(WEB_SEARCH_KEY, enabled);
 }

@@ -4,11 +4,12 @@
  *          (v1.0.2, ADR-0036). Each Claude request a user makes is counted in usage_day (one row per
  *          user and UTC day); over the limit (default 300 a day, set by an admin) the request is
  *          refused before anything is sent to Claude. Counts only: no text is stored or logged.
- * Used by: app/api/answer/route.ts, app/api/notes/route.ts, app/api/ask/route.ts,
+ * Used by: app/api/answer/route.ts, app/api/notes/route.ts, app/api/ask/route.ts, src/server/freshFacts.ts,
  *          app/api/prepare/route.ts, app/api/job-import/route.ts,
  *          app/(app)/admin/usage/page.tsx, app/(app)/admin/usage/actions.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (usageDay, appSetting, user)
- * Architecture: docs/architecture/kite-architecture-v3.1.md §8.1; ADR-0036
+ * Architecture: docs/architecture/kite-architecture-v3.1.md §8.1; ADR-0036; ADR-0188 (each user's web searches a
+ *               day, for the daily search cap; never part of the answer limit)
  *
  * A refused request still counts: the counter is increased first (one atomic statement) and the
  * request is refused when the new count is above the limit. So the hot path is one database round
@@ -16,7 +17,7 @@
  */
 import 'server-only';
 import type { AnswerProvider } from '@kite/shared';
-import { eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, sql } from 'drizzle-orm';
 import { db } from './db';
 import { appSetting, usageDay, user } from './schema';
 
@@ -174,6 +175,49 @@ export async function countRequest(
     });
     return { allowed: true, count: 0, limit: cachedLimit?.value ?? DEFAULT_DAILY_LIMIT, ms: ms() };
   }
+}
+
+/**
+ * ADR-0188: how many web searches a user's live answers ran today (UTC), for the daily search cap. Not cached: it
+ * is read only for a question that would search.
+ *
+ * @param userId The signed-in user's id.
+ * @param now    The time (tests pass one).
+ * @returns The count (0 when there is no row yet).
+ * @throws The database error; the caller fails open (src/server/freshFacts.ts).
+ * Called from: lookUpFreshFacts() in src/server/freshFacts.ts
+ */
+export async function searchesToday(userId: string, now: Date = new Date()): Promise<number> {
+  const rows = await db
+    .select({ searches: usageDay.searchRequests })
+    .from(usageDay)
+    .where(and(eq(usageDay.userId, userId), eq(usageDay.day, utcDay(now))));
+  return rows[0]?.searches ?? 0;
+}
+
+/**
+ * ADR-0188: adds web searches to a user's count for today, in one atomic statement. A new row starts with
+ * requests 0: a search is never an answer request, so it never counts toward the daily answer limit.
+ *
+ * @param userId   The signed-in user's id.
+ * @param searches How many searches ran (at least 1).
+ * @param now      The time (tests pass one).
+ * @returns Nothing.
+ * @throws The database error; the caller ignores it (the answer never waits for this).
+ * Called from: lookUpFreshFacts() in src/server/freshFacts.ts
+ */
+export async function countSearches(
+  userId: string,
+  searches: number,
+  now: Date = new Date(),
+): Promise<void> {
+  await db
+    .insert(usageDay)
+    .values({ userId, day: utcDay(now), requests: 0, searchRequests: searches })
+    .onConflictDoUpdate({
+      target: [usageDay.userId, usageDay.day],
+      set: { searchRequests: sql`${usageDay.searchRequests} + ${searches}` },
+    });
 }
 
 /** One user's row on Admin → Usage. */

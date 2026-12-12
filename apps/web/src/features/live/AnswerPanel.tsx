@@ -12,6 +12,7 @@
  *          "Wrong screen?" (ScreenshotSource.tsx).
  *          ADR-0178: every finished card has Edit (AnswerEditor: Save adds it to Saved answers; Restore original);
  *          an edited card shows its edited text with "Edited", and a saved one its name in Saved answers.
+ *          ADR-0188: while the server checks the web before the first word, the status says "Checking the latest…".
  * Used by: src/features/live/LiveAnswers.tsx
  * Depends on: src/core/answer/format.ts, src/features/answers (AnswerBody, AnswerTags),
  *             src/features/live/useLiveAnswers.ts (AnswerEntry), src/ui (Button, icons)
@@ -27,7 +28,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AnswerRating } from '@/core/storage/types';
 // ADR-0128: the Answer key in words, from the one source (the call window's top bar subscribes to it).
 import { shownKeyLabel } from '@/ui/shownKeys';
-import { answerText, cardQuestion, splitAnswer } from '@/core/answer/format';
+import { answerText, cardQuestion, CHECKING_TEXT, splitAnswer } from '@/core/answer/format';
 import { stoppedEmpty } from '@/core/answer/history';
 import { sentenceCase, type DisplayTerm } from '@/core/transcript/display';
 import { AnswerBody } from '@/features/answers/AnswerBody';
@@ -94,6 +95,23 @@ const STATUS_TEXT: Record<Exclude<AnswerEntry['status'], 'done'>, string> = {
   error: 'The answer failed.',
   cancelled: 'Stopped.',
 };
+
+/**
+ * ADR-0188: the status text of an answer: CHECKING_TEXT while the server checks the web and no word has arrived,
+ * otherwise STATUS_TEXT's (the error's own text for a failure that has one).
+ *
+ * @param entry The answer.
+ * @returns The text.
+ * Called from: the collapsed card and the card's footer below
+ */
+function statusText(entry: AnswerEntry): string {
+  if (entry.status === 'done') return '';
+  if (entry.status === 'error' && entry.error) return entry.error;
+  if (entry.status === 'streaming' && entry.checking && entry.text.trim() === '') {
+    return CHECKING_TEXT;
+  }
+  return STATUS_TEXT[entry.status];
+}
 
 /** A quiet icon button in a card's footer; the caller adds its colour. */
 const FOOTER_BUTTON =
@@ -183,12 +201,7 @@ function AnswerCard(props: AnswerCardProps) {
             {question}
           </span>
           <span className="mt-0.5 block truncate text-[14px] leading-5 text-ui-muted">
-            {line ||
-              (entry.status === 'error'
-                ? (entry.error ?? STATUS_TEXT.error)
-                : entry.status === 'cancelled'
-                  ? STATUS_TEXT.cancelled
-                  : STATUS_TEXT.streaming)}
+            {line || (entry.status === 'done' ? STATUS_TEXT.streaming : statusText(entry))}
           </span>
         </button>
       </article>
@@ -332,9 +345,7 @@ function AnswerCard(props: AnswerCardProps) {
           </span>
         )}
         {entry.status !== 'done' && !entry.unavailable && !entry.problem && (
-          <span role={entry.status === 'error' ? 'alert' : 'status'}>
-            · {entry.status === 'error' && entry.error ? entry.error : STATUS_TEXT[entry.status]}
-          </span>
+          <span role={entry.status === 'error' ? 'alert' : 'status'}>· {statusText(entry)}</span>
         )}
         {entry.status === 'streaming' ? (
           <span className="ml-auto">

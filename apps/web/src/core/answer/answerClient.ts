@@ -4,7 +4,8 @@
  *          they arrive, calls back for each text piece, and measures time to first text and total
  *          time. Returns a cancel function. createAnswerRunner() (Day 4) runs live answers one
  *          at a time (a new one cancels the old) and measures key press → request sent → first
- *          word → headline complete → done.
+ *          word → headline complete → done. ADR-0188: a 'status' event (the server checking the web first) is a
+ *          reply: it stops the resend timer and is passed on (onStatus).
  * Used by: src/features/dev/ClaudeTest.tsx (Day 1); src/core/answer/warm.ts; the live answer
  *          panel (Day 4)
  * Depends on: @kite/shared (AnswerRequest, AnswerEvent types), browser fetch and streams,
@@ -67,6 +68,11 @@ export interface AnswerHandlers {
   onDelta: (text: string) => void;
   /** Called once before the first word, with the answer's type, target and source (ADR-0030). */
   onMeta?: (meta: AnswerMeta) => void;
+  /**
+   * ADR-0188: called before the first word when the server is checking the web first ('checking'). Other states
+   * from a newer server are ignored.
+   */
+  onStatus?: (state: 'checking') => void;
   /**
    * Called at most once, after the answer's words, with the cleaned question from the hidden last
    * line (v1.0.2, ADR-0037). Not called when the reply has none.
@@ -220,7 +226,10 @@ export function streamAnswer(
       finish(() => handlers.onError({ code: 'internal', message: 'Malformed reply from server' }));
       return;
     }
-    if (event === 'meta') {
+    if (event === 'status') {
+      // ADR-0188: only a known state is passed on.
+      if (payload.state === 'checking') handlers.onStatus?.('checking');
+    } else if (event === 'meta') {
       handlers.onMeta?.(payload.meta as AnswerMeta);
     } else if (event === 'question') {
       // Only a non-empty string is a question; anything else is ignored, never shown.
@@ -337,6 +346,8 @@ export interface RunHandlers {
   onText: (text: string) => void;
   /** The answer's type, target and source, before its first word (ADR-0030). */
   onMeta?: (meta: AnswerMeta) => void;
+  /** ADR-0188: the server is checking the web before the first word (the card says "Checking the latest…"). */
+  onStatus?: (state: 'checking') => void;
   /** The cleaned question, after the answer's words (v1.0.2, ADR-0037). */
   onQuestion?: (question: string) => void;
   /** The answer finished: its full text, the server's details and the timeline. */
@@ -412,7 +423,8 @@ export function createAnswerRunner(options: AnswerRunnerOptions = {}): AnswerRun
       let firstWordAt: number | null = null;
       let headlineAt: number | null = null;
       const sentAt = now();
-      // 1.5.1 (ADR-0069): any reply (its type, its question or a word) stops the first-reply timer.
+      // 1.5.1 (ADR-0069): any reply (its type, its question or a word) stops the first-reply timer. ADR-0188: so
+      // does a status: a web search may take a few seconds, and a resend would run the search again.
       let replied = false;
       const gotReply = () => {
         replied = true;
@@ -437,6 +449,11 @@ export function createAnswerRunner(options: AnswerRunnerOptions = {}): AnswerRun
         current = send(request, {
           onPhase: (phase, at) => {
             if (live()) handlers.onPhase?.(phase, at);
+          },
+          onStatus: (state) => {
+            if (!live()) return;
+            gotReply();
+            handlers.onStatus?.(state);
           },
           onMeta: (meta) => {
             if (!live()) return;

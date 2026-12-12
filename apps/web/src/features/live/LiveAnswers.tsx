@@ -21,7 +21,7 @@
  * Depends on: src/features/live (useLiveAnswers, TopBar, ChatBox, AnswerPanel, useCallDictation),
  *             src/features/session-setup/AnswerPreferencesDialog.tsx, src/platform
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (Live session), §7.3 (hotkeys);
- *               day-04-answers.md Stage 6
+ *               day-04-answers.md Stage 6; ADR-0188 (the overlay's "checking" flag)
  */
 'use client';
 
@@ -630,6 +630,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
               claims: entry.claims ?? [],
               // ADR-0121: the reply reached its output limit (the overlay card says so).
               ...(entry.cutOff ? { cutOff: true } : {}),
+              // ADR-0188: the overlay's waiting text says "Checking the latest…" while the server searches.
+              ...(entry.checking ? { checking: true } : {}),
               // ADR-0156: the overlay card lays it out in the same format.
               ...(entry.format ? { format: entry.format } : {}),
               askedAt: entry.askedAt,
