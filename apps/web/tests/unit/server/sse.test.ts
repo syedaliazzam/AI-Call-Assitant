@@ -2,7 +2,8 @@
  * Tests for apps/web/src/server/sse.ts:
  * formatEvent() produces valid SSE text; toEventStream() sends each text piece as its own
  * `delta` chunk the moment it exists (no buffering), ends with the `done` event from onDone,
- * turns a thrown error into an `error` event, and stops the source when the reader cancels.
+ * turns a thrown error into an `error` event, and stops the source when the reader cancels. ADR-0188: a status
+ * item becomes its own `status` event and is not the first word.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { formatEvent, SSE_HEADERS, toEventStream } from '@/server/sse';
@@ -118,5 +119,33 @@ describe('toEventStream', () => {
     await reader.read();
     await reader.cancel();
     expect(cleanedUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('toEventStream: the status event (ADR-0188)', () => {
+  it('sends a status as its own event, before the words', async () => {
+    async function* source() {
+      yield { status: 'checking' as const };
+      yield 'Hi';
+      return 'result';
+    }
+    const reader = toEventStream(source(), handlers).getReader();
+    expect(decode((await reader.read()).value)).toBe(
+      'event: status\ndata: {"state":"checking"}\n\n',
+    );
+    expect(decode((await reader.read()).value)).toBe('event: delta\ndata: {"text":"Hi"}\n\n');
+  });
+
+  it('does not count a status as the first word', async () => {
+    const onDone = vi.fn(handlers.onDone);
+    async function* source() {
+      yield { status: 'checking' as const };
+      return 'result';
+    }
+    const reader = toEventStream(source(), { ...handlers, onDone }).getReader();
+    while (!(await reader.read()).done) {
+      // read everything
+    }
+    expect(onDone).toHaveBeenCalledWith('result', { firstDeltaAt: null });
   });
 });

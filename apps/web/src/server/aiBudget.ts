@@ -5,10 +5,10 @@
  *          when a long prompt brings it near the input budget.
  * Used by: app/(app)/admin/ai-settings/page.tsx
  * Depends on: @kite/shared (limits), src/server/budget.ts,
- *             src/server/prompt.ts (LEARNED_HEADING, TODAY_LINE_MAX_CHARS),
+ *             src/server/prompt.ts (LEARNED_HEADING, TODAY_LINE_MAX_CHARS, WEB_RESULTS_MAX_CHARS),
  *             src/server/prompts/contract.ts
  * Architecture: docs/decisions/ADR-0089-global-prompts-with-locked-contract.md,
- *               ADR-0091-simpler-ai-settings.md; ADR-0188 (the tail's date line)
+ *               ADR-0091-simpler-ai-settings.md; ADR-0188 (the tail's date line and web results)
  */
 import 'server-only';
 import {
@@ -24,7 +24,7 @@ import {
   IMAGE_TOKENS,
   SESSION_BLOCK_MAX_CHARS,
 } from './budget';
-import { LEARNED_HEADING, TODAY_LINE_MAX_CHARS } from './prompt';
+import { LEARNED_HEADING, TODAY_LINE_MAX_CHARS, WEB_RESULTS_MAX_CHARS } from './prompt';
 import {
   GLOBAL_HEADING,
   LIVE_CONTRACT,
@@ -59,8 +59,9 @@ const EMPTY_SESSION: SessionContext = {
 /**
  * The live answers budget facts. The largest request is counted the way server/budget.ts counts
  * (BUDGET_CHARS_PER_TOKEN characters a token): the contract, the session block at its ceiling with the
- * most lessons, the conversation at its cap, the end reminder, the screenshot text, today's date line (ADR-0188)
- * and a screenshot.
+ * most lessons, the conversation at its cap, the end reminder, the screenshot text, today's date line and the largest
+ * web results block (ADR-0188; a screenshot is never looked up, so counting both over-counts, on the safe side) and a
+ * screenshot.
  * The budget's own step (dropping the oldest parts) still keeps any request within the limit.
  *
  * @returns See BudgetFacts.
@@ -75,7 +76,8 @@ export function budgetFacts(): BudgetFacts {
     CONVERSATION_CAP_TOKENS * CHARS_PER_TOKEN +
     liveEndReminder(EMPTY_SESSION).length +
     SCREENSHOT_TAIL.length +
-    TODAY_LINE_MAX_CHARS;
+    TODAY_LINE_MAX_CHARS +
+    WEB_RESULTS_MAX_CHARS;
   return {
     baseTokens: Math.ceil(chars / BUDGET_CHARS_PER_TOKEN) + IMAGE_TOKENS,
     budgetTokens: BUDGET_TOKENS,

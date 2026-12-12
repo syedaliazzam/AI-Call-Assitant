@@ -40,6 +40,16 @@ export interface ReplyQuestion {
 export type ReplyItem = string | ReplyMeta | ReplyQuestion;
 
 /**
+ * ADR-0188: what the answer is waiting for before its first word ('checking': a web search), sent as a 'status'
+ * event. Not answer text and not a hidden line: it is added around the reply (freshFacts.ts withFreshFacts()),
+ * after the contract's wrappers, which never see it.
+ */
+export interface ReplyStatus {
+  /** What the server is doing. */
+  status: 'checking';
+}
+
+/**
  * ADR-0103: the most text held while a reply that did not open with its hidden line might still put
  * it on the next line. Measured stray openings were one line: a single word, a sentence of
  * self-correction, and 64 words of reasoning (about 380 characters). A longer first line is released

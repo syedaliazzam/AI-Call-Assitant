@@ -1,0 +1,585 @@
+/**
+ * Tests ADR-0188's web search step: searchDigest() and readSearchDigest() in apps/web/src/server/claude.ts, and
+ * freshQuestion(), lookUpFreshFacts() and withFreshFacts() in apps/web/src/server/freshFacts.ts. The Anthropic SDK
+ * is mocked (no real request), and so are the switch and the counts (no database).
+ * - The request carries the fixed system text and the question sentence alone: never the CV, documents,
+ *   transcript, session details, instructions or anyone's name or company; one basic web search at most, 400 tokens.
+ * - A digest is read from the text after the search, with up to 3 cited sites; an error block, no search, a
+ *   NO_RESULTS reply, a refusal, a paused turn, an API error and the deadline each give null, with their outcome.
+ * - The sentence looked up: a typed question, or the other side's last line; never a screenshot, warm-up or Ask AI.
+ * - The switch (default off) and the daily cap gate the search; only a search that ran is counted.
+ * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results.
+ * All session, call and web text is invented.
+ */
+import type Anthropic from '@anthropic-ai/sdk';
+import type { AnswerRequest } from '@kite/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** Spy standing in for client.messages.create(). */
+const createMock = vi.fn();
+
+vi.mock('@anthropic-ai/sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@anthropic-ai/sdk')>();
+  // Subclass the real client so its static error classes stay real.
+  class FakeAnthropic extends actual.default {
+    override messages = { create: createMock } as unknown as Anthropic['messages'];
+  }
+  return { ...actual, default: FakeAnthropic, Anthropic: FakeAnthropic };
+});
+// No database: the real switch and counts are never read here (tests pass their own).
+vi.mock('@/server/modelAccess', () => ({ getWebSearchEnabled: vi.fn(async () => false) }));
+vi.mock('@/server/usage', () => ({
+  searchesToday: vi.fn(async () => 0),
+  countSearches: vi.fn(async () => undefined),
+}));
+
+vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+vi.stubEnv('KITE_MODEL_FAST', 'claude-haiku-5-5');
+vi.stubEnv('KITE_MODEL_SMART', 'claude-sonnet-5-5');
+
+const { readSearchDigest, searchDigest, thinkingFor, NO_RESULTS_REPLY } =
+  await import('@/server/claude');
+const {
+  FRESH_DAILY_SEARCHES,
+  FRESH_DEADLINE_MS,
+  FRESH_QUESTION_MAX_CHARS,
+  freshQuestion,
+  lookUpFreshFacts,
+  searchSystem,
+  withFreshFacts,
+} = await import('@/server/freshFacts');
+type FreshDeps = import('@/server/freshFacts').FreshDeps;
+type SearchDigestStats = import('@/server/claude').SearchDigestStats;
+
+/** The day the tests search on. */
+const AS_OF = '12 December 2026';
+
+/** The search request's block (the model's query). */
+const SEARCH_USE = {
+  type: 'server_tool_use',
+  id: 'srvtoolu_1',
+  name: 'web_search',
+  input: { query: 'Example Labs latest model 2026' },
+};
+
+/**
+ * A search result block with results from these URLs.
+ *
+ * @param urls The results' addresses.
+ * @returns The block.
+ */
+function resultBlock(urls: string[]) {
+  return {
+    type: 'web_search_tool_result',
+    tool_use_id: 'srvtoolu_1',
+    content: urls.map((url) => ({
+      type: 'web_search_result',
+      url,
+      title: 'An invented page',
+      encrypted_content: 'x',
+      page_age: '2 December 2026',
+    })),
+  };
+}
+
+/**
+ * A text block citing these URLs.
+ *
+ * @param text The text.
+ * @param urls The cited addresses.
+ * @returns The block.
+ */
+function textBlock(text: string, urls: string[] = []) {
+  return {
+    type: 'text',
+    text,
+    citations: urls.map((url) => ({
+      type: 'web_search_result_location',
+      url,
+      title: 'An invented page',
+      encrypted_index: 'x',
+      cited_text: 'invented',
+    })),
+  };
+}
+
+/**
+ * A whole reply.
+ *
+ * @param content    Its blocks.
+ * @param stopReason Its stop reason.
+ * @param searches   The searches the API counted.
+ * @returns The message.
+ */
+function reply(content: unknown[], stopReason = 'end_turn', searches = 1): Anthropic.Message {
+  return {
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-haiku-5-5',
+    content,
+    stop_reason: stopReason,
+    stop_sequence: null,
+    usage: {
+      input_tokens: 14_000,
+      output_tokens: 300,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      server_tool_use: { web_search_requests: searches },
+    },
+  } as unknown as Anthropic.Message;
+}
+
+/** A good reply: a search, three results, and a cited digest. */
+const GOOD = reply([
+  textBlock("I'll search."),
+  SEARCH_USE,
+  resultBlock([
+    'https://www.example.com/a',
+    'https://news.example.org/b',
+    'https://third.example.net/c',
+    'https://fourth.example.io/d',
+  ]),
+  textBlock('- Example Labs released Model Nine (example.com, 2 Dec 2026)', [
+    'https://www.example.com/a',
+  ]),
+  textBlock('\n- It replaced Model Eight (news.example.org, 3 Dec 2026)', [
+    'https://news.example.org/b',
+    'https://www.example.com/a',
+  ]),
+]);
+
+/**
+ * searchDigest()'s input.
+ *
+ * @param signal The abort signal (default: never aborts).
+ * @returns The input.
+ */
+function input(signal: AbortSignal = new AbortController().signal) {
+  return {
+    model: 'claude-haiku-5-5',
+    system: searchSystem(AS_OF),
+    question: "What's the latest model Example Labs released?",
+    asOf: AS_OF,
+    signal,
+  };
+}
+
+beforeEach(() => {
+  createMock.mockReset();
+});
+
+describe('readSearchDigest', () => {
+  it('reads the text after the search and the cited sites (at most 3, without www.)', () => {
+    const read = readSearchDigest(GOOD, AS_OF);
+    expect(read.outcome).toBe('ok');
+    expect(read.searches).toBe(1);
+    expect(read.digest).toEqual({
+      digest:
+        '- Example Labs released Model Nine (example.com, 2 Dec 2026)\n- It replaced Model Eight (news.example.org, 3 Dec 2026)',
+      sources: ['example.com', 'news.example.org'],
+      asOf: AS_OF,
+    });
+  });
+
+  it("uses the results' sites when nothing is cited, and leaves out very long host names", () => {
+    const long = `https://${'a'.repeat(70)}.example.com/x`;
+    const read = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock([
+          long,
+          'https://one.example/',
+          'https://two.example/',
+          'https://three.example/',
+        ]),
+        textBlock('- A fact (one.example, 1 Dec 2026)'),
+      ]),
+      AS_OF,
+    );
+    expect(read.digest?.sources).toEqual(['one.example', 'two.example', 'three.example']);
+  });
+
+  it('cuts a long digest to 800 characters at a line end, and never writes a hidden line', () => {
+    const line = '- [[note]] A long invented fact about a release (example.com, 1 Dec 2026)';
+    const read = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock(['https://example.com/']),
+        textBlock(Array(30).fill(line).join('\n')),
+      ]),
+      AS_OF,
+    );
+    expect(read.digest!.digest.length).toBeLessThanOrEqual(800);
+    expect(read.digest!.digest.endsWith('2026)')).toBe(true);
+    expect(read.digest!.digest).not.toContain('[[');
+  });
+
+  it('gives null for an error block, no search, NO_RESULTS, a refusal and a paused turn', () => {
+    const error = {
+      type: 'web_search_tool_result',
+      tool_use_id: 'srvtoolu_1',
+      content: { type: 'web_search_tool_result_error', error_code: 'unavailable' },
+    };
+    expect(readSearchDigest(reply([SEARCH_USE, error, textBlock('- x')]), AS_OF)).toMatchObject({
+      digest: null,
+      outcome: 'error',
+    });
+    expect(readSearchDigest(reply([textBlock('- From memory')], 'end_turn', 0), AS_OF)).toEqual({
+      digest: null,
+      outcome: 'none',
+      searches: 0,
+    });
+    expect(
+      readSearchDigest(
+        reply([SEARCH_USE, resultBlock(['https://example.com/']), textBlock(NO_RESULTS_REPLY)]),
+        AS_OF,
+      ),
+    ).toMatchObject({ digest: null, outcome: 'none', searches: 1 });
+    expect(readSearchDigest(reply([textBlock('')], 'refusal', 0), AS_OF)).toMatchObject({
+      digest: null,
+      outcome: 'error',
+    });
+    expect(readSearchDigest(reply([SEARCH_USE], 'pause_turn'), AS_OF)).toMatchObject({
+      digest: null,
+      outcome: 'error',
+      searches: 1,
+    });
+  });
+});
+
+describe('searchDigest', () => {
+  it('sends the fixed system text and the question alone, with one basic web search', async () => {
+    createMock.mockResolvedValue(GOOD);
+    const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
+    const digest = await searchDigest(input(), stats);
+    expect(digest?.sources).toEqual(['example.com', 'news.example.org']);
+    expect(stats).toMatchObject({ outcome: 'ok', searches: 1 });
+    expect(stats.usage?.input_tokens).toBe(14_000);
+    const [body, options] = createMock.mock.calls[0]!;
+    expect(Object.keys(body).sort()).toEqual(
+      ['max_tokens', 'messages', 'model', 'system', 'thinking', 'tools'].sort(),
+    );
+    expect(body).toMatchObject({
+      model: 'claude-haiku-5-5',
+      max_tokens: 400,
+      system: searchSystem(AS_OF),
+      messages: [{ role: 'user', content: "What's the latest model Example Labs released?" }],
+      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+      thinking: thinkingFor('fast'),
+    });
+    // Not retried: the deadline is short.
+    expect(options).toMatchObject({ maxRetries: 0 });
+  });
+
+  it('gives null with "error" when the request fails', async () => {
+    createMock.mockRejectedValue(new Error('overloaded'));
+    const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
+    expect(await searchDigest(input(), stats)).toBeNull();
+    expect(stats.outcome).toBe('error');
+  });
+
+  it('gives null with "timeout" when the deadline passes', async () => {
+    createMock.mockImplementation(
+      (_body: unknown, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason));
+        }),
+    );
+    const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
+    expect(await searchDigest(input(AbortSignal.timeout(20)), stats)).toBeNull();
+    expect(stats.outcome).toBe('timeout');
+  });
+
+  it('gives null for a refusal', async () => {
+    createMock.mockResolvedValue(reply([textBlock('')], 'refusal', 0));
+    const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
+    expect(await searchDigest(input(), stats)).toBeNull();
+    expect(stats.outcome).toBe('error');
+  });
+});
+
+/** An invented session full of private details that must never reach the search. */
+const PRIVATE_REQUEST: AnswerRequest = {
+  mode: 'answer',
+  session: {
+    type: 'interview',
+    company: 'Zephyrine Holdings',
+    role: 'Staff Engineer',
+    description: 'Interview with Quentin Marlowe.',
+    instructions: 'Mention my years at Brightwater.',
+    keyTerms: ['Brightwater'],
+    style: { format: 'headline+bullets', length: 'short', tone: 'simple' },
+    documents: [{ name: 'cv.pdf', text: 'Ottoline Faraday. Led payments at Brightwater.' }],
+  },
+  conversation: [
+    [{ kind: 'line', speaker: 'them', text: 'Hi Ottoline, I am Quentin from Zephyrine.', at: 1 }],
+  ],
+  tail: [
+    { speaker: 'you', text: 'Hello Quentin, nice to meet you.', at: 5 },
+    { speaker: 'them', text: "What's the newest Example Labs model?", at: 9 },
+  ],
+};
+
+describe('the search request holds only the question (privacy)', () => {
+  it('never sends the CV, documents, transcript, session details or names', async () => {
+    createMock.mockResolvedValue(GOOD);
+    const question = freshQuestion(PRIVATE_REQUEST);
+    expect(question).toBe("What's the newest Example Labs model?");
+    const lookup = lookUpFreshFacts(
+      {
+        question: question!,
+        userId: 'user-1',
+        model: 'claude-haiku-5-5',
+        signal: new AbortController().signal,
+        today: new Date('2026-12-12T09:00:00Z'),
+      },
+      {
+        enabled: async () => true,
+        searchesToday: async () => 0,
+        countSearches: async () => undefined,
+        search: searchDigest,
+      },
+    );
+    await lookup.result;
+    const sent = JSON.stringify(createMock.mock.calls[0]![0]);
+    for (const secret of [
+      'Ottoline',
+      'Quentin',
+      'Zephyrine',
+      'Brightwater',
+      'Staff Engineer',
+      'payments',
+      'nice to meet you',
+      'Interview with',
+    ]) {
+      expect(sent).not.toContain(secret);
+    }
+  });
+});
+
+describe('freshQuestion', () => {
+  it('takes a typed question, cut to 300 characters', () => {
+    expect(freshQuestion({ mode: 'chat', question: 'Any big AI news this week?' })).toBe(
+      'Any big AI news this week?',
+    );
+    const long = `What is the latest release ${'of the thing '.repeat(40)}?`;
+    const sent = freshQuestion({ mode: 'chat', question: long });
+    expect(sent?.length).toBe(FRESH_QUESTION_MAX_CHARS);
+  });
+
+  it("takes the other side's last line: from the press's window, else the latest lines", () => {
+    expect(
+      freshQuestion({
+        mode: 'answer',
+        press: {
+          recent: [
+            { speaker: 'them', text: "Who's the current CEO of Example Labs?", at: 3 },
+            { speaker: 'you', text: 'Let me think.', at: 4 },
+          ],
+        },
+        tail: [{ speaker: 'them', text: 'How was your weekend?', at: 1 }],
+      } as AnswerRequest),
+    ).toBe("Who's the current CEO of Example Labs?");
+    // The end of a long line holds its question.
+    const long = `${'So anyway, '.repeat(40)}what's the latest version of Next.js?`;
+    const sent = freshQuestion({ mode: 'answer', tail: [{ speaker: 'them', text: long, at: 1 }] });
+    expect(sent?.endsWith("what's the latest version of Next.js?")).toBe(true);
+    expect(sent!.length).toBeLessThanOrEqual(FRESH_QUESTION_MAX_CHARS);
+  });
+
+  it('gives null when the question is not about the latest things, or about the user', () => {
+    expect(
+      freshQuestion({ mode: 'chat', question: 'How would you reverse a linked list?' }),
+    ).toBeNull();
+    expect(
+      freshQuestion({ mode: 'chat', question: 'Tell me about your current role.' }),
+    ).toBeNull();
+    expect(
+      freshQuestion({
+        mode: 'answer',
+        tail: [{ speaker: 'you', text: 'Any news this week?', at: 1 }],
+      }),
+    ).toBeNull();
+  });
+
+  it('is never used for a screenshot, a warm-up, the hello test or Ask AI', () => {
+    const question = "What's the latest model?";
+    for (const mode of ['screenshot', 'warm', 'hello', 'kite'] as const) {
+      expect(freshQuestion({ mode, question } as AnswerRequest)).toBeNull();
+    }
+  });
+});
+
+/**
+ * Dependencies for lookUpFreshFacts() with spies.
+ *
+ * @param overrides The parts a test changes.
+ * @returns The dependencies.
+ */
+function deps(overrides: Partial<FreshDeps> = {}): FreshDeps {
+  return {
+    enabled: vi.fn(async () => true),
+    searchesToday: vi.fn(async () => 0),
+    countSearches: vi.fn(async () => undefined),
+    search: vi.fn<FreshDeps['search']>(async (_input, stats) => {
+      stats!.outcome = 'ok';
+      stats!.searches = 1;
+      return {
+        digest: '- A fact (example.com, 1 Dec 2026)',
+        sources: ['example.com'],
+        asOf: AS_OF,
+      };
+    }),
+    ...overrides,
+  };
+}
+
+/** lookUpFreshFacts()'s input. */
+const LOOKUP = {
+  question: "What's the newest Example Labs model?",
+  userId: 'user-1',
+  model: 'claude-haiku-5-5',
+  signal: new AbortController().signal,
+  today: new Date('2026-12-12T09:00:00Z'),
+};
+
+describe('lookUpFreshFacts', () => {
+  it('reads no count and runs no search while the switch is off', async () => {
+    const fake = deps({ enabled: vi.fn(async () => false) });
+    const lookup = lookUpFreshFacts(LOOKUP, fake);
+    expect(await lookup.allowed).toBe(false);
+    expect((await lookup.result).log).toEqual({
+      fired: true,
+      ran: false,
+      outcome: 'off',
+      ms: 0,
+      searches: 0,
+    });
+    expect(fake.searchesToday).not.toHaveBeenCalled();
+    expect(fake.search).not.toHaveBeenCalled();
+  });
+
+  it('runs no search at the daily cap', async () => {
+    const fake = deps({ searchesToday: vi.fn(async () => FRESH_DAILY_SEARCHES) });
+    const lookup = lookUpFreshFacts(LOOKUP, fake);
+    expect(await lookup.allowed).toBe(false);
+    expect((await lookup.result).log.outcome).toBe('capped');
+    expect(fake.search).not.toHaveBeenCalled();
+  });
+
+  it('treats an unreadable switch as off, and an unreadable count as zero', async () => {
+    const broken = deps({ enabled: vi.fn(async () => Promise.reject(new Error('db'))) });
+    expect(await lookUpFreshFacts(LOOKUP, broken).allowed).toBe(false);
+    const counted = deps({ searchesToday: vi.fn(async () => Promise.reject(new Error('db'))) });
+    expect(await lookUpFreshFacts(LOOKUP, counted).allowed).toBe(true);
+  });
+
+  it('searches with the fast model and the dated system text, and counts the search', async () => {
+    const fake = deps();
+    const lookup = lookUpFreshFacts(LOOKUP, fake);
+    expect(await lookup.allowed).toBe(true);
+    const { facts, log } = await lookup.result;
+    expect(facts?.sources).toEqual(['example.com']);
+    expect(log).toMatchObject({ fired: true, ran: true, outcome: 'ok', searches: 1 });
+    const [sent] = vi.mocked(fake.search).mock.calls[0]!;
+    expect(sent).toMatchObject({
+      model: 'claude-haiku-5-5',
+      question: LOOKUP.question,
+      asOf: AS_OF,
+      system: searchSystem(AS_OF),
+    });
+    expect(fake.countSearches).toHaveBeenCalledWith('user-1', 1);
+  });
+
+  it('stops waiting at the deadline, and counts the search that may have run', async () => {
+    const fake = deps({
+      search: vi.fn(
+        (sent: { signal: AbortSignal }, stats: SearchDigestStats) =>
+          new Promise((resolve) => {
+            sent.signal.addEventListener('abort', () => {
+              stats.outcome = 'timeout';
+              resolve(null);
+            });
+          }),
+      ) as unknown as FreshDeps['search'],
+    });
+    const { facts, log } = await lookUpFreshFacts({ ...LOOKUP, deadlineMs: 20 }, fake).result;
+    expect(facts).toBeNull();
+    expect(log).toMatchObject({ ran: true, outcome: 'timeout', searches: 0 });
+    expect(log.ms).toBeGreaterThanOrEqual(15);
+    expect(fake.countSearches).toHaveBeenCalledWith('user-1', 1);
+  });
+
+  it('does not count a search that never ran', async () => {
+    const fake = deps({
+      search: vi.fn<FreshDeps['search']>(async (_input, stats) => {
+        stats!.outcome = 'error';
+        stats!.searches = 0;
+        return null;
+      }),
+    });
+    const { log } = await lookUpFreshFacts(LOOKUP, fake).result;
+    expect(log.outcome).toBe('error');
+    expect(fake.countSearches).not.toHaveBeenCalled();
+  });
+
+  it('waits at most the measured deadline, capped at 5 s', () => {
+    expect(FRESH_DEADLINE_MS).toBeGreaterThan(0);
+    expect(FRESH_DEADLINE_MS).toBeLessThanOrEqual(5_000);
+  });
+});
+
+/**
+ * Collects a generator's items and result.
+ *
+ * @param source The generator.
+ * @returns The items and the result.
+ */
+async function collect<T, R>(
+  source: AsyncGenerator<T, R, undefined>,
+): Promise<{ items: T[]; result: R }> {
+  const items: T[] = [];
+  let next = await source.next();
+  while (!next.done) {
+    items.push(next.value);
+    next = await source.next();
+  }
+  return { items, result: next.value };
+}
+
+/**
+ * A reply built from the results: says whether it got some.
+ *
+ * @param facts The results.
+ * @returns The reply.
+ */
+async function* replyFrom(facts: unknown): AsyncGenerator<string, string, undefined> {
+  yield facts ? 'with results' : 'without results';
+  return 'done';
+}
+
+describe('withFreshFacts', () => {
+  it("sends 'checking' first when the search runs, then the reply with its results", async () => {
+    const onLog = vi.fn();
+    const { items, result } = await collect(
+      withFreshFacts(lookUpFreshFacts(LOOKUP, deps()), replyFrom, onLog),
+    );
+    expect(items).toEqual([{ status: 'checking' }, 'with results']);
+    expect(result).toBe('done');
+    expect(onLog).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'ok', ran: true }));
+  });
+
+  it('sends no status and answers without results when the search does not run', async () => {
+    const onLog = vi.fn();
+    const { items } = await collect(
+      withFreshFacts(
+        lookUpFreshFacts(LOOKUP, deps({ enabled: vi.fn(async () => false) })),
+        replyFrom,
+        onLog,
+      ),
+    );
+    expect(items).toEqual(['without results']);
+    expect(onLog).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'off', ran: false }));
+  });
+});

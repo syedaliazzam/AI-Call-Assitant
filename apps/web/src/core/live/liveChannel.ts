@@ -15,7 +15,7 @@
  *          src/features/live/CompactLive.tsx (shows, sends commands)
  * Depends on: the browser's BroadcastChannel (injectable for tests)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §5 (compact view), §7.1;
- *               day-05-overlay-screenshots-notes.md Stages 3–4
+ *               day-05-overlay-screenshots-notes.md Stages 3–4; ADR-0188 (CompactAnswer.checking)
  *
  * BroadcastChannel stays inside this browser profile and origin: nothing leaves the computer.
  * Messages are checked before use, and their text is never logged.
@@ -117,6 +117,8 @@ export interface CompactAnswer {
   claims: string[];
   /** ADR-0121: the reply reached its output limit, so its end is missing (the card says so). Absent otherwise. */
   cutOff?: boolean;
+  /** ADR-0188: the server is checking the web before the first word ("Checking the latest…"). Absent otherwise. */
+  checking?: boolean;
   /** ADR-0156: the session's answer format when it was asked ("Read it out" shows spoken paragraphs). */
   format?: AnswerStyle['format'];
   /** When it was asked (Unix ms). */

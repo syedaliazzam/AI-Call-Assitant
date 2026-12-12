@@ -2,7 +2,7 @@
  * File: apps/web/app/(app)/admin/usage/actions.ts
  * Purpose: Server actions behind Admin → Usage: set the daily limit (v1.0.2, ADR-0036), the deeper
  *          model's switch (v1.2.0, spec §6), Groq's switch (ADR-0095) and the Gemini
- *          switch (ADR-0099). Check the
+ *          switch (ADR-0099) and the web search switch for live answers (ADR-0188). Check the
  *          caller is an admin (layouts do not protect actions), validates with zod, saves through
  *          src/server/usage.ts and returns a result; errors are returned, never thrown to the UI.
  * Used by: app/(app)/admin/usage/page.tsx (passed to DailyLimitForm)
@@ -19,6 +19,7 @@ import {
   setDeepModelEnabled,
   setGroqEnabled,
   setProviderEnabled,
+  setWebSearchEnabled,
   type RolloutProvider,
 } from '@/server/modelAccess';
 import { DAILY_LIMIT_RANGE, setDailyLimit } from '@/server/usage';
@@ -160,4 +161,32 @@ async function setProviderAction(provider: RolloutProvider, enabled: boolean): P
  */
 export async function setGeminiModelAction(enabled: boolean): Promise<boolean> {
   return setProviderAction('gemini', enabled);
+}
+
+/**
+ * ADR-0188: turns web search for live answers on or off (default off). On: a question about the latest things is
+ * looked up on the web before it is answered (at most FRESH_DAILY_SEARCHES searches a person a day).
+ *
+ * @param enabled The new state (anything but a real boolean is refused).
+ * @returns True when saved.
+ * Called from: the web search DeepModelSwitch on app/(app)/admin/usage/page.tsx
+ */
+export async function setWebSearchAction(enabled: boolean): Promise<boolean> {
+  const session = await requireAdmin();
+  // A server action's argument comes from the browser: take only a real boolean.
+  if (typeof enabled !== 'boolean') return false;
+  try {
+    await setWebSearchEnabled(enabled);
+  } catch (error) {
+    // Ids and the error's name only.
+    console.error('admin action failed', {
+      action: 'setWebSearch',
+      userId: session.user.id,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+    return false;
+  }
+  console.info('admin: web search set', { userId: session.user.id, enabled });
+  revalidatePath(USAGE_PATH);
+  return true;
 }

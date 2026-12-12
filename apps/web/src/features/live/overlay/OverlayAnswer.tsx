@@ -2,7 +2,7 @@
  * File: apps/web/src/features/live/overlay/OverlayAnswer.tsx
  * Purpose: The answer panel (spec S15): ← and → between this call's questions, Stop while an answer
  *          streams, Clear and collapse (1.6.3, ADR-0075: Auto answer is on bar 1); then the question as a title with an accent bar,
- *          "Thinking…" until the first word, the answer (AnswerBody, shared with the call window), and a
+ *          "Thinking…" until the first word (ADR-0188: "Checking the latest…" while the server checks the web), the answer (AnswerBody, shared with the call window), and a
  *          footer: copy, thumbs and report on the left; type, how and when on the right. A grip at the
  *          bottom right resizes the window.
  *          ADR-0113: the top strip keeps the same buttons and labels at every width (Clear always shows its
@@ -33,7 +33,7 @@
 import { hotkeyLabel, type AnswerType, type OverlayResizeStep } from '@kite/shared';
 import { shownAccelerator, shownKeyLabel, useHeldHotkeys } from '@/ui/shownKeys';
 import { useEffect, useRef, useState } from 'react';
-import { answerText, cardQuestion } from '@/core/answer/format';
+import { answerText, cardQuestion, CHECKING_TEXT } from '@/core/answer/format';
 import type { CompactCommand, CompactState } from '@/core/live/liveChannel';
 import { AnswerBody } from '@/features/answers/AnswerBody';
 import { AnswerEditor } from '@/features/answers/AnswerEditor';
@@ -289,7 +289,8 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
               )}
               {streaming && answer.text.trim() === '' ? (
                 <p role="status" className="mt-2 text-[15px] text-ui-muted">
-                  Thinking…
+                  {/* ADR-0188: while the server checks the web, the waiting text says so (text only). */}
+                  {answer.checking ? CHECKING_TEXT : 'Thinking…'}
                 </p>
               ) : editing ? (
                 // ADR-0178: the editor in the answer's place. Save stores the text and adds it to Saved answers.

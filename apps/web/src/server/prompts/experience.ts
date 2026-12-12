@@ -7,12 +7,14 @@
  *          Also the smart-model choice for own-experience questions, measured but off (option B: only
  *          scripts/eval-answers.ts --experience-model=sonnet uses it; later, typed questions only).
  * Used by: src/server/prompt.ts (tailText()), scripts/eval-answers.ts
- * Depends on: src/core/documents/chunks.ts (terms(), BM25 constants; pure functions, no browser APIs)
+ * Depends on: src/core/documents/chunks.ts (terms(), BM25 constants; pure functions, no browser APIs),
+ *             src/server/claude.ts (the SearchDigest type of PromptOptions.webResults, ADR-0188)
  * Architecture: docs/decisions/ADR-0108-cv-match-signal.md; docs/testing/answer-eval.md
  */
 import 'server-only';
 import type { AnswerRequest, SessionContext } from '@kite/shared';
 import { BM25_B, BM25_K1, terms } from '@/core/documents/chunks';
+import type { SearchDigest } from '../claude';
 
 /** Options for buildPrompt(); every one has its default. */
 export interface PromptOptions {
@@ -26,6 +28,11 @@ export interface PromptOptions {
    * the route passes the request's start, so the date and a web search's "as of" agree.
    */
   today?: Date;
+  /**
+   * ADR-0188: a web search's dated digest (server/freshFacts.ts), put in the uncached tail as <web_results>; absent
+   * or null when the question was not looked up, or the search gave nothing in time.
+   */
+  webResults?: SearchDigest | null;
 }
 
 /**

@@ -13,7 +13,7 @@
  *          src/features/live/LiveAnswers.tsx (the overlay), src/core/review/conversation.ts
  * Depends on: src/core/transcript/display.ts (sentenceCase, chipWords: for the card's question)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1 step 6 (headline, then
- *               bullets); day-04-answers.md Stage 6; ADR-0030 (the coding shape)
+ *               bullets); day-04-answers.md Stage 6; ADR-0030 (the coding shape); ADR-0188 (CHECKING_TEXT)
  *
  * The prompt asks for a headline first and then at most 5 bullets (server/prompt.ts), but the
  * text arrives a few words at a time, and Claude sometimes adds Markdown marks (**bold**, "- ",
@@ -21,6 +21,12 @@
  */
 
 import { chipWords, sentenceCase, type DisplayTerm } from '../transcript/display';
+
+/**
+ * ADR-0188: the answer card's waiting text while the server checks the web (after a 'status' event), in place of
+ * "Thinking…" (overlay) or "Answering…" (call window). Text only: no animation and no sound.
+ */
+export const CHECKING_TEXT = 'Checking the latest…';
 
 /** ADR-0156: the user's answer format (session preferences: 'headline+bullets', 'bullets' or 'paragraph'). */
 export type AnswerFormat = 'headline+bullets' | 'bullets' | 'paragraph';

@@ -8,7 +8,8 @@
  *          plain-text reply that survives being cut off, used by the documents summary (ADR-0067,
  *          plain text since ADR-0116); and countInputTokens(), the free token count a measurement
  *          uses (ADR-0067); jsonBatch(), many JSON requests as one Message Batch at half price (the
- *          evaluations' graders only, 30 Nov 2026).
+ *          evaluations' graders only, 30 Nov 2026); searchDigest(), ADR-0188's web search step for a
+ *          time-sensitive live question (Anthropic's web search tool, the question sentence alone).
  * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts
  *          (Day 5); scripts/verify-warm.ts, scripts/verify-answer-cache.ts,
  *          scripts/eval-answers.ts (developer-only)
@@ -469,6 +470,200 @@ export async function textReply(input: TextReplyInput): Promise<TextReplyResult>
   );
   const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
   return { text, usage: toAnswerUsage(message.usage), stopReason: message.stop_reason };
+}
+
+/** ADR-0188: most tokens the web search step may write (at most 5 short bullets). */
+export const SEARCH_DIGEST_MAX_TOKENS = 400;
+
+/** ADR-0188: most characters of the search digest put into the answer's prompt. */
+export const DIGEST_MAX_CHARS = 800;
+
+/** ADR-0188: most source sites named in the answer's Note line. */
+export const MAX_DIGEST_SOURCES = 3;
+
+/** ADR-0188: most characters of a source's host name; a longer one is left out (it bounds the prompt's size). */
+export const MAX_SITE_CHARS = 64;
+
+/** ADR-0188: what the search step replies when the results do not answer the question (no digest then). */
+export const NO_RESULTS_REPLY = 'NO_RESULTS';
+
+/** ADR-0188: input for searchDigest(). */
+export interface SearchDigestInput {
+  /** Full model name (KITE_MODEL_FAST). */
+  model: string;
+  /** The fixed system text (server/freshFacts.ts SEARCH_SYSTEM()); never anything from the session. */
+  system: string;
+  /** The one question sentence, and nothing else: no CV, documents, transcript, session or names. Never logged. */
+  question: string;
+  /** Today's date in words (the digest's "as of"). */
+  asOf: string;
+  /** Aborts the request: the route's signal and the search's deadline together. */
+  signal: AbortSignal;
+}
+
+/** ADR-0188: what searchDigest() found. Never logged (counts only). */
+export interface SearchDigest {
+  /** At most 5 short bullets "fact (site, page date)", at most DIGEST_MAX_CHARS characters. */
+  digest: string;
+  /** The sites the digest cites (host names without "www."), at most MAX_DIGEST_SOURCES. */
+  sources: string[];
+  /** The day the search ran, in words ("12 December 2026"). */
+  asOf: string;
+}
+
+/** ADR-0188: how a search step ended, for the route's log line (flags and counts only). */
+export type SearchOutcome = 'ok' | 'none' | 'error' | 'timeout';
+
+/** ADR-0188: what searchDigest() reports besides its result (filled in place). */
+export interface SearchDigestStats {
+  /** How it ended. */
+  outcome: SearchOutcome;
+  /** Web searches the API ran (billed per search); 0 when it reported none. */
+  searches: number;
+  /** Token counts, when a reply arrived (search results count as input tokens). */
+  usage?: AnswerUsage;
+}
+
+/**
+ * ADR-0188: a host name for the Note line ("www.example.com" → "example.com"), or null for a URL that does not
+ * parse or a host name longer than MAX_SITE_CHARS.
+ *
+ * @param url A result's or citation's URL.
+ * @returns The host name, or null.
+ * Called from: readSearchDigest()
+ */
+function siteOf(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    return host !== '' && host.length <= MAX_SITE_CHARS ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-0188: cuts a digest to at most `max` characters at a line end (a whole bullet), or at a word when its first
+ * line alone is longer.
+ *
+ * @param text The digest.
+ * @param max  The most characters.
+ * @returns The text, cut.
+ * Called from: readSearchDigest()
+ */
+function clampDigest(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lineEnd = cut.lastIndexOf('\n');
+  if (lineEnd > 0) return cut.slice(0, lineEnd).trimEnd();
+  const wordEnd = cut.lastIndexOf(' ');
+  return (wordEnd > 0 ? cut.slice(0, wordEnd) : cut).trimEnd();
+}
+
+/**
+ * ADR-0188: reads the web search step's reply: the text written after the last search result (with its citations),
+ * as at most DIGEST_MAX_CHARS characters, and the sites it cites (or, without citations, the sites of the results).
+ * No digest when no search ran, a search failed (its result is an error object, with HTTP 200), the reply was
+ * refused or paused, or the results did not answer the question (NO_RESULTS_REPLY).
+ *
+ * @param message The API's reply.
+ * @param asOf    Today's date in words.
+ * @returns The digest (or null), how it ended and the searches the API ran.
+ * Called from: searchDigest(); tests
+ */
+export function readSearchDigest(
+  message: Anthropic.Message,
+  asOf: string,
+): { digest: SearchDigest | null; outcome: SearchOutcome; searches: number } {
+  const ran = message.content.filter(
+    (block) => block.type === 'server_tool_use' && block.name === 'web_search',
+  ).length;
+  const searches = message.usage.server_tool_use?.web_search_requests ?? ran;
+  if (message.stop_reason === 'refusal' || message.stop_reason === 'pause_turn') {
+    return { digest: null, outcome: 'error', searches };
+  }
+  const results = message.content.flatMap((block, index) =>
+    block.type === 'web_search_tool_result' ? [{ block, index }] : [],
+  );
+  if (results.some(({ block }) => !Array.isArray(block.content))) {
+    return { digest: null, outcome: 'error', searches };
+  }
+  if (ran === 0 || results.length === 0) return { digest: null, outcome: 'none', searches };
+  const after = message.content.slice(results.at(-1)!.index + 1);
+  const text = after
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .join('')
+    .trim()
+    // The answer's prompt reads hidden lines as [[…]]: a digest never writes one.
+    .replaceAll('[[', '[')
+    .replaceAll(']]', ']');
+  if (text === '' || text.includes(NO_RESULTS_REPLY)) {
+    return { digest: null, outcome: 'none', searches };
+  }
+  const cited = after.flatMap((block) =>
+    block.type === 'text'
+      ? (block.citations ?? []).flatMap((citation) =>
+          citation.type === 'web_search_result_location' ? [citation.url] : [],
+        )
+      : [],
+  );
+  const found = results.flatMap(({ block }) =>
+    Array.isArray(block.content) ? block.content.map((result) => result.url) : [],
+  );
+  const sites = [...new Set((cited.length > 0 ? cited : found).map(siteOf))].filter(
+    (site): site is string => site !== null,
+  );
+  return {
+    digest: {
+      digest: clampDigest(text, DIGEST_MAX_CHARS),
+      sources: sites.slice(0, MAX_DIGEST_SOURCES),
+      asOf,
+    },
+    outcome: 'ok',
+    searches,
+  };
+}
+
+/**
+ * ADR-0188: looks a live question up on the web: one non-streaming request with Anthropic's web search tool (the
+ * basic version, no dynamic filtering, at most one search), the fixed system text and the question sentence alone.
+ * Never throws: every failure (an API error, a failed search, a refusal, a paused turn, an abort or the deadline)
+ * gives null, and `stats` says which. Not retried: the deadline is short, and the answer goes on without it.
+ *
+ * @param input See SearchDigestInput.
+ * @param stats Filled in place: how it ended and the searches the API ran.
+ * @returns The digest, or null.
+ * Called from: lookUpFreshFacts() in src/server/freshFacts.ts; scripts/measure-search.ts
+ */
+export async function searchDigest(
+  input: SearchDigestInput,
+  stats: SearchDigestStats = { outcome: 'none', searches: 0 },
+): Promise<SearchDigest | null> {
+  try {
+    const message = await getClaude().messages.create(
+      {
+        model: input.model,
+        max_tokens: SEARCH_DIGEST_MAX_TOKENS,
+        system: input.system,
+        messages: [{ role: 'user', content: input.question }],
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+        thinking: thinkingFor('fast'),
+      },
+      { signal: input.signal, maxRetries: 0 },
+    );
+    const read = readSearchDigest(message, input.asOf);
+    stats.outcome = read.outcome;
+    stats.searches = read.searches;
+    stats.usage = toAnswerUsage(message.usage);
+    return read.digest;
+  } catch {
+    // An abort at the deadline is a timeout; anything else (an API error, the browser leaving) is an error.
+    const reason: unknown = input.signal.reason;
+    stats.outcome =
+      input.signal.aborted && reason instanceof DOMException && reason.name === 'TimeoutError'
+        ? 'timeout'
+        : 'error';
+    return null;
+  }
 }
 
 /** Input for countInputTokens(). */

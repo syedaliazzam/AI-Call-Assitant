@@ -229,6 +229,12 @@ export const usageDay = pgTable(
     geminiRequests: integer('gemini_requests').default(0).notNull(),
     /** ADR-0099: the same for OpenAI (the GPT answer models). Added by migration 0011. ADR-0163: old counts only. */
     openaiRequests: integer('openai_requests').default(0).notNull(),
+    /**
+     * ADR-0188: web searches a live answer ran that day (Anthropic's web search tool, billed per search), for the
+     * per-user daily search cap. NOT included in `requests`: a search never counts toward the daily answer limit.
+     * Added by migration 0015 with 0 for every existing row.
+     */
+    searchRequests: integer('search_requests').default(0).notNull(),
   },
   // One row per user and day: the counter is increased in place (INSERT … ON CONFLICT).
   (table) => [primaryKey({ columns: [table.userId, table.day] })],

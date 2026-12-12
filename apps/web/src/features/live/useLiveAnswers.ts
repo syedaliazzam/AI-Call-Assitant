@@ -26,7 +26,7 @@
  *             unavailable.ts),
  *             src/core/transcript/transcript.ts, src/core/storage (answers.ts, types.ts)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6.1, §6.3; day-04-answers.md; ADR-0154 (only a shown
- *               answer marks the question answered)
+ *               answer marks the question answered); ADR-0188 (a 'status' event marks the entry "checking")
  *               Stages 6–7
  *
  * Logs only ids, timings and token counts; never the question or answer text.
@@ -329,6 +329,12 @@ export interface AnswerEntry {
    * re-answer on the card makes a new entry without it.
    */
   editedText?: string;
+  /**
+   * ADR-0188: the server is checking the web before the first word, so the card's waiting text says "Checking the
+   * latest…". Set by the 'status' event; the answer's words replace the waiting text when they arrive. In memory
+   * only.
+   */
+  checking?: true;
 }
 
 /**
@@ -1722,6 +1728,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
           cleanQuestion = received;
           update(entry.id, { cleanQuestion });
         },
+        // ADR-0188: the server is looking the question up on the web first.
+        onStatus: () => update(entry.id, { checking: true }),
         onMeta: (received) => {
           // A steady label (v1.0.1): the same question keeps its first type, and a clearly
           // technical question is not shown as behavioural or small talk. A type the user chose

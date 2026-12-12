@@ -5,6 +5,7 @@
  * the same way, and Groq is off whatever it says when the server has no Groq key. ADR-0099: Gemini
  * has a switch, is on only for the accounts in KITE_ANSWER_MODELS_USERS with its key, and
  * allowedModel() falls back to the fast model for any model that is off. ADR-0163: the GPT models always do.
+ * ADR-0188: the web search switch for live answers is off until an admin turns it on (and off on a read error).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,6 +46,8 @@ import {
   resetModelAccessCache,
   setDeepModelEnabled,
   setGroqEnabled,
+  getWebSearchEnabled,
+  setWebSearchEnabled,
 } from '@/server/modelAccess';
 
 beforeEach(() => {
@@ -193,5 +196,29 @@ describe('Gemini (ADR-0099)', () => {
     expect(allowedModel('smart', { ...allOn, smart: false })).toBe('fast');
     // The older form never gives a Gemini model.
     expect(allowedTier('gemini-lite', true, true)).toBe('fast');
+  });
+});
+
+describe('web search for live answers (ADR-0188)', () => {
+  it('is off until an admin turns it on, and off when the setting cannot be read', async () => {
+    rows.select.mockResolvedValue([]);
+    expect(await getWebSearchEnabled(1_000)).toBe(false);
+    resetModelAccessCache();
+    rows.select.mockResolvedValue([{ value: 'true' }]);
+    expect(await getWebSearchEnabled(1_000)).toBe(true);
+    resetModelAccessCache();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    rows.select.mockRejectedValue(new Error('down'));
+    expect(await getWebSearchEnabled(1_000)).toBe(false);
+  });
+
+  it('saves its own switch, apart from the deeper model', async () => {
+    const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+    rows.insert.mockReturnValue({ onConflictDoUpdate });
+    await setWebSearchEnabled(true);
+    expect(rows.insert).toHaveBeenCalledWith({ key: 'web_search_enabled', value: 'true' });
+    expect(await getWebSearchEnabled()).toBe(true);
+    rows.select.mockResolvedValue([]);
+    expect(await getDeepModelEnabled()).toBe(true);
   });
 });
