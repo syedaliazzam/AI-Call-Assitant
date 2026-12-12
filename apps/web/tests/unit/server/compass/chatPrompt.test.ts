@@ -2,11 +2,13 @@
  * Tests chatPrompt() in apps/web/src/server/compass/prompt.ts (ADR-0180, ADR-0182): the prompt's layout and order:
  * the instruction, the call details, the CV (when there is one), all in the stable system part; then the transcript,
  * the chat so far and the question in the per-turn part. Speaker names (practice's "Them (assistant)") are kept.
- * Invented content only.
+ * ADR-0187: the fixed status-line suffix comes right after the instruction in force (also a saved one), before the
+ * call details, and the per-turn part reminds the model of it. Invented content only.
  */
 import { describe, expect, it } from 'vitest';
 import type { CompassChatRequest } from '@kite/shared';
 import { chatPrompt } from '@/server/compass/prompt';
+import { STATUS_SUFFIX } from '@/server/compass/status';
 
 /** A request with every part filled. */
 const REQUEST: CompassChatRequest = {
@@ -72,6 +74,14 @@ describe('chatPrompt', () => {
     expect(prompt.system).not.toContain('<cv>');
     expect(prompt.user).toContain('(no transcript yet)');
     expect(prompt.user).toContain('(no previous Compass messages)');
+  });
+
+  it('adds the fixed status suffix after any instruction, before the call details (ADR-0187)', () => {
+    for (const instruction of ['COACH INSTRUCTION', 'A SAVED ADMIN INSTRUCTION']) {
+      const { system, user } = chatPrompt(REQUEST, instruction);
+      expect(system.startsWith(`${instruction}\n\n${STATUS_SUFFIX}\n\n<call>`)).toBe(true);
+      expect(user).toContain('end with the status line');
+    }
   });
 
   it('keeps tag-like text in the CV from closing a block', () => {

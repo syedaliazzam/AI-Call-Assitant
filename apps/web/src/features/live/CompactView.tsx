@@ -97,6 +97,9 @@
  * An older desktop shell (1.1.0) has a fixed height for "no panels open" and cannot make an icon. So the
  * page tells every shell how tall its bars are (OverlayLayout.popupHeight, which any shell from 1.1.0
  * honours), and compact collapses to bar 1 where there is no icon.
+ *
+ * ADR-0187: the status row carries the private Compass call status pill; a click opens Compass, and a stale status
+ * sends the 'status' command (a status-only request on the live page).
  */
 'use client';
 
@@ -1351,6 +1354,12 @@ export function CompactView(props: CompactViewProps) {
       compassChatOpen={compassChatOpen}
       onCompassChat={toggleCompassChat}
       compassKeyTaken={compassChatState.hotkeyTaken === true}
+      // ADR-0187: the call status pill opens Compass; a stale status asks for a new one.
+      compassState={compassChatState}
+      onCompassStatus={(stale) => {
+        if (!compassChatOpen) toggleCompassChat();
+        if (stale) props.onCompassChat?.({ type: 'compass-chat', action: 'status' });
+      }}
     />
   );
   // ADR-0118: the call's current message (statusLine.ts) in a slim line of its own under bar 2, only while it

@@ -2,7 +2,8 @@
  * File: apps/web/src/core/compass/client.ts
  * Purpose: The browser's side of the /api/compass/* routes (ADR-0164): whether this account may use Compass, the
  *          company's playbooks, the streamed live run, the planner, the documents' digest, the after-call results and
- *          the learning signals. Never throws: a failure comes back as a code.
+ *          the learning signals. Never throws: a failure comes back as a code. ADR-0187: the manual chat's reply
+ *          may end with a call status (the route's 'status' event), checked here before anything uses it.
  * Used by: src/features/live/useCompass.ts, src/features/compass/*, src/core/compass/{digest,planSession,afterCall}.ts
  * Depends on: @kite/shared (Compass types), the browser's fetch
  * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md; architecture §7.2
@@ -11,6 +12,7 @@
  */
 import {
   normaliseTemplate,
+  toCompassStatus,
   type AnswerUsage,
   type CompassAccessResponse,
   type CompassChatFailure,
@@ -22,6 +24,7 @@ import {
   type CompassLiveRequest,
   type CompassPlanRequest,
   type CompassPlanResponse,
+  type CompassStatus,
   type CompassResultsRequest,
   type CompassResultsResponse,
   type CompassSignalsRequest,
@@ -241,6 +244,8 @@ export type CompassChatEnd =
       cut: boolean;
       /** Server time, ms. */
       ms: number;
+      /** ADR-0187: the call status the reply ended with; absent when it had none or a malformed one. */
+      status?: CompassStatus;
     }
   | {
       /** It failed (text already shown stays). */
@@ -252,7 +257,8 @@ export type CompassChatEnd =
 /**
  * Streams one manual Compass chat reply (ADR-0180). Each way it can fail has its own reason, so the panel can say
  * what happened: the server's code, 'timeout' after CHAT_IDLE_MS with no data, 'network' when the request could
- * not be made or broke, 'empty' for a reply with no words. Never rejects.
+ * not be made or broke, 'empty' for a reply with no words and no status. Never rejects. ADR-0187: a 'status' event
+ * is checked (toCompassStatus) and returned with the reply; a status-only reply has text '' and a status.
  *
  * @param body      The chat request.
  * @param onText    Receives the whole reply so far, each time some arrives.
@@ -288,6 +294,7 @@ export async function streamCompassChat(
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     let text = '';
+    let status: CompassStatus | null = null;
     for (;;) {
       wait();
       const { done, value } = await reader.read();
@@ -314,10 +321,19 @@ export async function streamCompassChat(
         if (name === 'delta' && payload.text) {
           text += payload.text;
           onText(text);
+        } else if (name === 'status') {
+          // ADR-0187: an unknown level or a broken event means no status, never a guess.
+          status = toCompassStatus(payload);
         } else if (name === 'done') {
-          // A reply with no words is a failure to retry, never an empty bubble.
-          if (text.trim() === '') return { ok: false, failure: 'empty' };
-          return { ok: true, text, cut: payload.cut === true, ms: payload.ms ?? 0 };
+          // A reply with no words is a failure to retry, never an empty bubble (unless it carried a status).
+          if (text.trim() === '' && !status) return { ok: false, failure: 'empty' };
+          return {
+            ok: true,
+            text,
+            cut: payload.cut === true,
+            ms: payload.ms ?? 0,
+            ...(status ? { status } : {}),
+          };
         } else if (name === 'error') {
           return {
             ok: false,

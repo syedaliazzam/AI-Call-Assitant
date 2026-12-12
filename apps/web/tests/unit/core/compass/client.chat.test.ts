@@ -2,7 +2,8 @@
  * Tests streamCompassChat() in apps/web/src/core/compass/client.ts (ADR-0180 fixes, 8 Dec 2026): each way a reply
  * can end has its own result: the whole text (and whether it was cut), the server's code, 'timeout' when no data
  * arrives within the idle limit, 'network' when the request fails or the stream breaks, 'empty' for a reply with no
- * words. fetch is a fake. Invented content only.
+ * words. ADR-0187: a 'status' event is checked and returned with the reply; a status-only reply (no words) is not
+ * 'empty'; a malformed status is dropped. fetch is a fake. Invented content only.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { CompassChatRequest } from '@kite/shared';
@@ -46,6 +47,25 @@ describe('streamCompassChat', () => {
     const refused: typeof fetch = async () =>
       Response.json({ code: 'bad_request', message: 'Invalid: lines' }, { status: 400 });
     expect(await run(refused)).toEqual({ ok: false, failure: 'bad_request' });
+  });
+
+  it('returns a valid status with the reply, drops a malformed one, and accepts a status-only reply', async () => {
+    const status = { level: 'attention', confidence: 'low', reason: 'Budget not discussed' };
+    expect(
+      await run(sse(['delta', { text: 'Ask.' }], ['status', status], ['done', { ms: 3 }])),
+    ).toEqual({ ok: true, text: 'Ask.', cut: false, ms: 3, status });
+    expect(
+      await run(
+        sse(['delta', { text: 'Ask.' }], ['status', { level: '90%' }], ['done', { ms: 3 }]),
+      ),
+    ).toEqual({ ok: true, text: 'Ask.', cut: false, ms: 3 });
+    expect(await run(sse(['status', status], ['done', { ms: 2 }]))).toEqual({
+      ok: true,
+      text: '',
+      cut: false,
+      ms: 2,
+      status,
+    });
   });
 
   it('says network when the request fails or the stream ends early', async () => {

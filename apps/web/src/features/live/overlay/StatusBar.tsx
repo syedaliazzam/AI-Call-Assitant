@@ -1,17 +1,19 @@
 /**
  * File: apps/web/src/features/live/overlay/StatusBar.tsx
- * Purpose: Show the compact overlay's live words and the transcript and answer window toggles.
+ * Purpose: Show the compact overlay's live words and the transcript and answer window toggles. ADR-0187: the
+ *          private Compass call status pill sits to the right of the Compass button.
  * Used by: CompactView.tsx
- * Depends on: @kite/shared, React, liveChannel, shownKeys, parts
- * Architecture: ADR-0179
+ * Depends on: @kite/shared, React, liveChannel, shownKeys, parts, CompassStatusPill
+ * Architecture: ADR-0179, ADR-0187
  */
 'use client';
 
-import { hotkeyLabel } from '@kite/shared';
+import { hotkeyLabel, type CompassChatState } from '@kite/shared';
 import { useLayoutEffect, useRef } from 'react';
 import type { CompactChip, CompactState } from '@/core/live/liveChannel';
 import { ExpandIcon, SparkIcon } from '@/ui/icons';
 import { shownAccelerator, useHeldHotkeys } from '@/ui/shownKeys';
+import { CompassStatusPill } from './CompassStatusPill';
 import { ICON_BUTTON, LevelBars, tipShortcut, type LevelStore } from './parts';
 
 /** Inputs for the compact status row. */
@@ -42,6 +44,14 @@ export interface StatusBarProps {
   onCompassChat?: () => void;
   /** ADR-0180 (amended 8 Dec 2026): another app holds the Compass key, so the button's tooltip says to use it. */
   compassKeyTaken?: boolean;
+  /** ADR-0187: the manual Compass state, for the call status pill (no pill without it). */
+  compassState?: CompassChatState;
+  /**
+   * ADR-0187: the call status pill was clicked.
+   *
+   * @param stale True when its status is older than five minutes (a new one is then asked for).
+   */
+  onCompassStatus?: (stale: boolean) => void;
 }
 
 /** Maximum live phrases kept in the row. */
@@ -163,6 +173,9 @@ export function StatusBar(props: StatusBarProps) {
         >
           <SparkIcon />
         </button>
+      )}
+      {props.compassChat && props.compassState && props.onCompassStatus && (
+        <CompassStatusPill state={props.compassState} onSelect={props.onCompassStatus} />
       )}
       <button
         type="button"

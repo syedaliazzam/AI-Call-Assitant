@@ -927,6 +927,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
         else if (command.action === 'retry') compassChatRef.current.retry();
         else if (command.action === 'draft')
           compassChatRef.current.setDraft(command.question ?? '');
+        // ADR-0187: the stale call status pill asks for a new status (its reply text is never shown).
+        else if (command.action === 'status') compassChatRef.current.refreshStatus();
       } else if (command.type === 'compass') {
         compassRef.current.command(command);
         // ADR-0170: the overlay has no box to type in, so the plan is edited in the call window.

@@ -722,6 +722,69 @@ export interface CompassChatState {
    * Ctrl+Alt+C / ⌘⌥C); the overlay's Compass button says so. False or absent when held or unknown.
    */
   hotkeyTaken?: boolean;
+  /** ADR-0187: the latest call status Compass gave (in memory only; absent until the first one). */
+  callStatus?: CompassCallStatus;
+  /** ADR-0187: true while a status-only request runs (the pill says "Updating…"). */
+  statusPending?: boolean;
+  /** ADR-0187: true while the call is too new to judge (the other side said under 60 words, or under 2 minutes). */
+  early?: boolean;
+  /** ADR-0187: true in practice (nobody but the user heard; the assistant's answers play the other side). */
+  practice?: boolean;
+}
+
+/**
+ * ADR-0187: how the call is going, as Compass judges it at the end of each reply: 'on-track' (the user is getting
+ * what they came for), 'attention' (something important is missing, unclear or drifting), 'off-track' (going
+ * against the user's aims) or 'early' (too little said to judge).
+ */
+export const COMPASS_STATUS_LEVELS = ['on-track', 'attention', 'off-track', 'early'] as const;
+
+/** ADR-0187: one call status level. */
+export type CompassStatusLevel = (typeof COMPASS_STATUS_LEVELS)[number];
+
+/** ADR-0187: the longest reason kept with a status, characters (about 12 words). */
+export const COMPASS_STATUS_REASON_CHARS = 90;
+
+/**
+ * ADR-0187: the question of a status-only request (the pill's refresh). The fixed prompt suffix tells the model to
+ * reply with the status line alone; the browser never shows the reply's text.
+ */
+export const COMPASS_STATUS_QUESTION = 'status only';
+
+/** ADR-0187: a call status as the chat route's 'status' event carries it. */
+export interface CompassStatus {
+  /** The level. */
+  level: CompassStatusLevel;
+  /** 'high' when the transcript clearly shows it, otherwise 'low' (the pill then says "Likely …"). */
+  confidence: 'high' | 'low';
+  /** The main evidence or gap, at most COMPASS_STATUS_REASON_CHARS characters. Never logged. */
+  reason: string;
+}
+
+/** ADR-0187: a call status kept by the browser, with when it arrived. */
+export interface CompassCallStatus extends CompassStatus {
+  /** When it arrived (Unix ms); the pill greys out five minutes later (apps/web/src/core/compass/callStatus.ts). */
+  updatedAt: number;
+}
+
+/**
+ * ADR-0187: a value checked as a call status (the 'status' event's data, or what crosses the overlay channel).
+ * Unknown levels, an empty reason or the wrong types give null; the reason is trimmed and cut to its limit.
+ *
+ * @param value The value.
+ * @returns The status, or null.
+ * Called from: apps/web/src/core/compass/client.ts, apps/web/src/core/live/liveChannel.ts; tests
+ */
+export function toCompassStatus(value: unknown): CompassStatus | null {
+  const candidate = value as Partial<Record<keyof CompassStatus, unknown>> | null;
+  if (!candidate || typeof candidate !== 'object') return null;
+  const { level, confidence, reason } = candidate;
+  if (!COMPASS_STATUS_LEVELS.includes(level as CompassStatusLevel)) return null;
+  if (confidence !== 'high' && confidence !== 'low') return null;
+  if (typeof reason !== 'string') return null;
+  const text = reason.trim().slice(0, COMPASS_STATUS_REASON_CHARS).trim();
+  if (text === '') return null;
+  return { level: level as CompassStatusLevel, confidence, reason: text };
 }
 
 /** Why a live run was started. */

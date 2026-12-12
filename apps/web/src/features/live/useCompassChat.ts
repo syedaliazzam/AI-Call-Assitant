@@ -5,18 +5,33 @@
  *          Retry always act on the latest status. Retry replaces the failed question and reply with a new attempt,
  *          so exactly one copy of the question stays. The request body is built by core/compass/chatRequest.ts
  *          (ADR-0182: with the CV, the speakers' names and, in practice, the assistant's answers as the other side).
+ *          ADR-0187: each reply's call status is kept (memory only, with when it arrived), with the early and practice
+ *          flags the pill needs; refreshStatus() asks a status-only question whose reply text is never shown.
  * Used by: src/features/live/LiveAnswers.tsx
- * Depends on: src/core/compass/client.ts, src/core/compass/chatRequest.ts, src/core/transcript/transcript.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
+ * Depends on: src/core/compass/client.ts, src/core/compass/chatRequest.ts, src/core/compass/callStatus.ts,
+ *             src/core/transcript/transcript.ts, src/core/transcript/practice.ts
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187
  */
 'use client';
 
-import type { CompassChatMessage, CompassChatState } from '@kite/shared';
+import {
+  COMPASS_STATUS_QUESTION,
+  type CompassChatMessage,
+  type CompassChatState,
+  type CompassStatus,
+} from '@kite/shared';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  EARLY_CALL_MS,
+  EARLY_THEM_WORDS,
+  isEarly,
+  themSaidAtLeast,
+} from '@/core/compass/callStatus';
 import { buildChatRequest } from '@/core/compass/chatRequest';
 import type { AssistantAnswer } from '@/core/compass/lines';
 import { fetchCompassAccess, streamCompassChat } from '@/core/compass/client';
 import type { Session } from '@/core/storage/types';
+import { heardOnlyUser } from '@/core/transcript/practice';
 import type { Transcript } from '@/core/transcript/transcript';
 import { getPlatform } from '@/platform';
 
@@ -37,7 +52,20 @@ export interface CompassChatControls {
   clear: () => void;
   /** Asks the last failed question again, in place of the failed attempt. */
   retry: () => void;
+  /**
+   * ADR-0187: asks Compass for the call status only (the stale pill was clicked). The reply's text is never shown
+   * and never joins the chat. Ignored while any reply streams or a refresh runs, or when Compass is off.
+   */
+  refreshStatus: () => void;
 }
+
+/**
+ * ADR-0187: the status kept with the time it arrived.
+ *
+ * @param status The status from the reply.
+ * @returns The status for the state.
+ */
+const stamped = (status: CompassStatus) => ({ ...status, updatedAt: Date.now() });
 
 /**
  * Manual, in-memory Compass chat. It never starts a request until the user sends a question.
@@ -79,6 +107,8 @@ export function useCompassChat({
   // The state as it is now, for actions that arrive between renders (commands from the overlay window).
   const current = useRef<CompassChatState>(EMPTY);
   const abort = useRef<AbortController | null>(null);
+  // ADR-0187: the status-only request in progress (a normal question cancels it).
+  const statusAbort = useRef<AbortController | null>(null);
   // The values a request needs, as they are now.
   const context = useRef({
     session,
@@ -120,6 +150,7 @@ export function useCompassChat({
     return () => {
       active = false;
       abort.current?.abort();
+      statusAbort.current?.abort();
       void getPlatform().setCompassHotkey(false);
     };
   }, [session.compass?.enabled, access, update]);
@@ -134,6 +165,30 @@ export function useCompassChat({
     () => transcript.lines().length === 0,
     () => true,
   );
+  // ADR-0187: the early and practice rules. Each count stops early (60 and 4 words), and both are booleans, so a
+  // new line re-renders nothing unless one flips.
+  const themEnough = useSyncExternalStore(
+    subscribe,
+    () => themSaidAtLeast(transcript.lines(), EARLY_THEM_WORDS),
+    () => false,
+  );
+  const heardOnly = useSyncExternalStore(
+    subscribe,
+    () => heardOnlyUser(transcript.lines().map((line) => ({ ...line, final: line.final ?? true }))),
+    () => true,
+  );
+  // ADR-0187: the call counts as long enough to judge from EARLY_CALL_MS after it connected (a timer, not a tick).
+  const [oldCall, setOldCall] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setOldCall(callStartedAt),
+      Math.max(0, callStartedAt + EARLY_CALL_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [callStartedAt]);
+  const early = isEarly(themEnough, oldCall === callStartedAt ? EARLY_CALL_MS : 0);
+  // Practice as the request sees it: nobody else heard, and the assistant's answers play the other side.
+  const practice = heardOnly && (answers?.length ?? 0) > 0;
 
   /**
    * Starts a request for a question after the given messages. The draft is left alone: the panel owns the text
@@ -145,6 +200,9 @@ export function useCompassChat({
   const start = useCallback(
     (question: string, before: CompassChatMessage[]) => {
       abort.current?.abort();
+      // ADR-0187: a question replaces a status refresh (its reply brings a status too).
+      statusAbort.current?.abort();
+      statusAbort.current = null;
       const controller = new AbortController();
       abort.current = controller;
       const now = context.current;
@@ -162,6 +220,7 @@ export function useCompassChat({
       update((state) => ({
         ...state,
         status: 'streaming',
+        statusPending: false,
         error: undefined,
         messages: [...before, { role: 'user', text: question }, { role: 'assistant', text: '' }],
       }));
@@ -190,9 +249,13 @@ export function useCompassChat({
       ).then((result) => {
         if (!mine()) return;
         abort.current = null;
-        if (result.ok) {
+        // ADR-0187: the reply's status, kept even when the reply had no words (then shown as a failure).
+        const status = result.ok && result.status ? { callStatus: stamped(result.status) } : {};
+        if (result.ok && result.text.trim() === '') {
+          update((state) => ({ ...state, ...status, status: 'error', error: 'empty' }));
+        } else if (result.ok) {
           setReply({ text: result.text, ...(result.cut ? { cut: true } : {}) });
-          update((state) => ({ ...state, status: 'idle' }));
+          update((state) => ({ ...state, ...status, status: 'idle' }));
         } else {
           update((state) => ({ ...state, status: 'error', error: result.failure }));
         }
@@ -249,5 +312,43 @@ export function useCompassChat({
     update((state) => ({ ...state, status: 'idle', messages: [], draft: '', error: undefined }));
   }, [update]);
 
-  return { state: { ...inner, noTranscript }, send, close, setDraft, clear, retry };
+  const refreshStatus = useCallback(() => {
+    const state = current.current;
+    if (!state.enabled || state.status === 'streaming' || statusAbort.current) return;
+    const controller = new AbortController();
+    statusAbort.current = controller;
+    const now = context.current;
+    const body = buildChatRequest({
+      callId: now.callId,
+      session: now.session,
+      lines: now.transcript.lines(),
+      callStartedAt: now.callStartedAt,
+      history: state.messages,
+      question: COMPASS_STATUS_QUESTION,
+      resume: now.resume,
+      voiceNames: now.voiceNames,
+      answers: now.answers,
+    });
+    update((next) => ({ ...next, statusPending: true }));
+    // The reply's text is never shown: only its status is used.
+    void stream(body, () => undefined, controller.signal).then((result) => {
+      if (statusAbort.current !== controller || controller.signal.aborted) return;
+      statusAbort.current = null;
+      update((next) => ({
+        ...next,
+        statusPending: false,
+        ...(result.ok && result.status ? { callStatus: stamped(result.status) } : {}),
+      }));
+    });
+  }, [stream, update]);
+
+  return {
+    state: { ...inner, noTranscript, early, practice },
+    send,
+    close,
+    setDraft,
+    clear,
+    retry,
+    refreshStatus,
+  };
 }

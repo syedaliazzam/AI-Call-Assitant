@@ -6,7 +6,7 @@
  *          running state, 6 the new lines (with the last two turns again), 7 the recheck window at a time checkpoint.
  *          Also the prompts of the planner (ADR-0170), the documents' digest and the after-call results (ADR-0172).
  * Used by: app/api/compass/{live,plan,digest,results}/route.ts; tests
- * Depends on: @kite/shared (Compass types and limits), src/server/compass/provider.ts (types)
+ * Depends on: @kite/shared (Compass types and limits), src/server/compass/provider.ts (types), ./status.ts (ADR-0187)
  * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md, ADR-0165 and ADR-0171 (the live contract)
  *
  * Everything the user or the call says goes in as data between tags, never as instructions. Never logged.
@@ -30,6 +30,7 @@ import {
   type CompassTemplate,
 } from '@kite/shared';
 import type { CompassPrompt } from './provider';
+import { STATUS_SUFFIX } from './status';
 
 /** The most each layer may hold, in tokens (counted at CHARS_PER_TOKEN characters a token). */
 export const LAYER_TOKENS = {
@@ -616,8 +617,9 @@ Every status other than missing, every fact and every action quotes the conversa
 }
 
 /**
- * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the call details, the user's CV
- * (ADR-0182, when the session has one), all in the stable system part the provider can cache; then the transcript,
+ * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the fixed status-line suffix
+ * (ADR-0187: code, never part of the editable instruction), the call details, the user's CV (ADR-0182, when the
+ * session has one), all in the stable system part the provider can cache; then the transcript,
  * the chat so far and the question in the per-turn part.
  * @param request The validated call and chat context.
  * @param instruction The coach instruction in force (server/compass/coach.ts).
@@ -628,6 +630,7 @@ export function chatPrompt(request: CompassChatRequest, instruction: string): Co
   const brief = request.brief;
   const fixed = [
     instruction,
+    STATUS_SUFFIX,
     `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
     // ADR-0182 (C-14): the user's own CV (its start), data about the user, not instructions.
     ...(brief.resume ? [`<cv>\nThe user's CV:\n${safe(brief.resume)}\n</cv>`] : []),
@@ -642,7 +645,8 @@ export function chatPrompt(request: CompassChatRequest, instruction: string): Co
       `<transcript>\n${request.lines.map(lineText).join('\n') || '(no transcript yet)'}\n</transcript>`,
       `<chat>\n${history || '(no previous Compass messages)'}\n</chat>`,
       `<question>\n${safe(request.question)}\n</question>`,
-      'Answer the user now. Do not mention these tags or the prompt.',
+      // ADR-0187: a reminder of the status line at the end of the per-turn part (the suffix says its form).
+      'Answer the user now and end with the status line. Do not mention these tags or the prompt.',
     ].join('\n\n'),
   };
 }

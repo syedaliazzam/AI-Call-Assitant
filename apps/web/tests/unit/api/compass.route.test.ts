@@ -5,7 +5,8 @@
  * request is logged with its route, code, field paths and sizes but no text; a reply cut at its limit is marked; a
  * reply with no words is a retryable failure. ADR-0182: the happy path (delta then done, usage recorded) sends the
  * coach's own instruction and the CV; a provider error is an SSE error event; an account not allowed gets 403 before
- * any model call.
+ * any model call. ADR-0187: the reply's status line is removed from the streamed text and sent as a 'status' event
+ * before 'done' (none for a malformed line), a status-only reply is not an empty failure, and only the level is logged.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -389,6 +390,99 @@ describe('POST /api/compass/chat', () => {
     expect(recordCompassUsage).not.toHaveBeenCalled();
     expect(logged.join()).toContain('"reason":"EmptyReply"');
     expect(logged.join()).not.toContain('PRIVATE');
+  });
+});
+
+describe('POST /api/compass/chat: call status (ADR-0187)', () => {
+  /** A valid chat request carrying private words. */
+  const CHAT = {
+    callId: 'call-1',
+    brief: { meetingType: 'general', company: '', role: '', description: '', instructions: '' },
+    lines: [{ id: 'u1', speaker: 'them', text: 'PRIVATE WORDS', at: 1 }],
+    messages: [],
+    question: 'How is it going?',
+  };
+
+  /**
+   * OpenAI streaming the given text pieces.
+   *
+   * @param texts The pieces.
+   * @returns A fake response maker.
+   */
+  const pieces =
+    (...texts: string[]) =>
+    () =>
+      new Response(
+        [
+          ...texts.map((content) => ({ choices: [{ delta: { content } }] })),
+          { choices: [], usage: { prompt_tokens: 9, completion_tokens: 20 } },
+        ]
+          .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+          .join(''),
+      );
+
+  /**
+   * The SSE events of a response, in order.
+   *
+   * @param text The response text.
+   * @returns Each event's name and data.
+   */
+  const events = (text: string) =>
+    text
+      .split('\n\n')
+      .filter(Boolean)
+      .map((block) => ({
+        name: /^event: (.*)$/m.exec(block)?.[1],
+        data: JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? 'null') as Record<string, unknown>,
+      }));
+
+  it('strips the status line (split across pieces) and sends it as a status event before done', async () => {
+    const fake = openai(
+      pieces(
+        'Budget is still open.\n[',
+        '[stat',
+        'us: attention; confidence: high; ',
+        'reason: PRIVATE budget gap]]',
+      ),
+    );
+    const list = events(await (await chat(post(CHAT))).text());
+    const text = list
+      .filter((event) => event.name === 'delta')
+      .map((event) => event.data.text)
+      .join('');
+    expect(text).toBe('Budget is still open.');
+    expect(list.map((event) => event.name).slice(-2)).toEqual(['status', 'done']);
+    expect(list.at(-2)!.data).toEqual({
+      level: 'attention',
+      confidence: 'high',
+      reason: 'PRIVATE budget gap',
+    });
+    // The fixed suffix is in the prompt, after the coach instruction.
+    const sent = (fake.mock.calls as unknown as [string, { body: string }][])[0]![1].body;
+    expect(sent.indexOf('[[status: LEVEL')).toBeGreaterThan(sent.indexOf('Coach rule'));
+    // Only the level is logged, never the reason.
+    expect(logged.join()).toContain('"level":"attention"');
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
+  it('sends no status for a malformed or missing line, and never shows the machine line', async () => {
+    openai(pieces('Fine so far.\n[[status: great; confidence: high; reason: x]]'));
+    const bad = await (await chat(post(CHAT))).text();
+    expect(bad).not.toContain('event: status');
+    expect(bad).not.toContain('[[status');
+    expect(bad).toContain('event: done');
+    openai(pieces('No line at all.'));
+    const none = await (await chat(post(CHAT))).text();
+    expect(none).not.toContain('event: status');
+    expect(none).toContain('No line at all.');
+    expect(logged.join()).toContain('"level":"none"');
+  });
+
+  it('answers a status-only reply with a status and no words, not an empty failure', async () => {
+    openai(pieces('[[status: on-track; confidence: low; reason: Pilot scope agreed]]'));
+    const list = events(await (await chat(post({ ...CHAT, question: 'status only' }))).text());
+    expect(list.map((event) => event.name)).toEqual(['status', 'done']);
+    expect(recordCompassUsage).toHaveBeenCalledTimes(1);
   });
 });
 

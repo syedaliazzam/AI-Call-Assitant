@@ -31,7 +31,7 @@ import {
   type ScreenshotScreen,
   type TargetChoice,
 } from '@kite/shared';
-import type { CompassChatState } from '@kite/shared';
+import { toCompassStatus, type CompassChatState } from '@kite/shared';
 import {
   isCompassCommand,
   isCompassPanel,
@@ -376,8 +376,8 @@ export interface CompactState {
 export interface CompassChatCommand {
   /** Command type. */
   type: 'compass-chat';
-  /** The action. */
-  action: 'toggle' | 'message' | 'close' | 'clear' | 'retry' | 'draft';
+  /** The action (ADR-0187: 'status' asks for the call status only, from the stale status pill). */
+  action: 'toggle' | 'message' | 'close' | 'clear' | 'retry' | 'draft' | 'status';
   /** The user's question for message. */
   question?: string;
 }
@@ -814,7 +814,13 @@ export function isCommand(value: unknown): value is CompactCommand {
   if (!command || typeof command.type !== 'string') return false;
   if (command.type === 'compass-chat') {
     const action = (value as { action?: unknown }).action;
-    if (action === 'toggle' || action === 'close' || action === 'clear' || action === 'retry')
+    if (
+      action === 'toggle' ||
+      action === 'close' ||
+      action === 'clear' ||
+      action === 'retry' ||
+      action === 'status'
+    )
       return true;
     if (action === 'draft')
       return typeof command.question === 'string' && command.question.length <= 2_000;
@@ -983,7 +989,8 @@ export function isState(value: unknown): value is CompactState {
 }
 
 /**
- * Validates the small manual Compass state crossing the BroadcastChannel.
+ * Validates the small manual Compass state crossing the BroadcastChannel. ADR-0187: a call status, when present,
+ * must be a valid one with its time.
  * @param value Candidate state.
  * @returns Whether the value is a valid manual Compass state.
  * Called from: openLiveChannel(); tests
@@ -1001,7 +1008,9 @@ export function isCompassChatState(value: unknown): value is CompassChatState {
         !!message &&
         (message.role === 'user' || message.role === 'assistant') &&
         typeof message.text === 'string',
-    )
+    ) &&
+    (state.callStatus === undefined ||
+      (toCompassStatus(state.callStatus) !== null && Number.isFinite(state.callStatus.updatedAt)))
   );
 }
 

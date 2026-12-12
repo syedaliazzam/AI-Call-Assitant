@@ -4,10 +4,11 @@
  *          panel and is copied to the call window after a pause or when the panel closes; each failure has its
  *          own sentence and code, with Retry only where asking again can help; every line of a reply is shown.
  *          ADR-0182 (C-20): the messages are a polite live log, the failure an alert, the box has a label and every
- *          control a visible keyboard focus ring.
+ *          control a visible keyboard focus ring. ADR-0187: the header shows the call status (dot, level and reason)
+ *          under its title, in the same 44 px header.
  * Used by: src/features/live/CompactView.tsx
- * Depends on: @kite/shared, React
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md
+ * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, ./CompassStatusPill.tsx (useStatusNow)
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187
  */
 'use client';
 
@@ -18,6 +19,8 @@ import {
   type CompassChatMessage,
   type CompassChatState,
 } from '@kite/shared';
+import { callStatusLook, callStatusView } from '@/core/compass/callStatus';
+import { useStatusNow } from './CompassStatusPill';
 
 const CHIPS = [
   ['Goals', 'What are the goals of this call?'],
@@ -178,6 +181,16 @@ export function CompassChatPanel({
     state.status === 'error'
       ? (FAILURE_TEXT[state.error ?? 'retry_later'] ?? FAILURE_TEXT.retry_later)
       : null;
+  // ADR-0187: the call status line in the header (nothing before the first status, or when Compass is off).
+  const now = useStatusNow(state.callStatus?.updatedAt);
+  const statusView = callStatusView(state, now);
+  const statusLook =
+    statusView.kind === 'hidden' || statusView.kind === 'ask' ? null : callStatusLook(statusView);
+  const statusText = statusLook
+    ? [statusLook.word, statusView.kind === 'level' ? statusView.reason : '', statusLook.age]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   const jumpToLatest = () => {
     if (!scroll.current) return;
     scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -189,9 +202,28 @@ export function CompassChatPanel({
       aria-label="Compass private coach"
     >
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-ui-border px-3">
-        <div>
-          <strong>Compass</strong>
-          <span className="ml-2 text-xs text-ui-muted">Private side chat</span>
+        <div className="flex min-w-0 flex-col justify-center leading-tight">
+          <div>
+            <strong>Compass</strong>
+            <span className="ml-2 text-xs text-ui-muted">Private side chat</span>
+          </div>
+          {statusLook && (
+            <p
+              className={`flex min-w-0 items-center gap-1.5 text-[11px] ${statusLook.text}`}
+              data-compass-status-line=""
+              data-tip={statusText}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full ${statusLook.dot}`}
+              />
+              {/* The words carry the meaning; screen readers hear them with a short lead-in. */}
+              <span className="truncate">
+                <span className="sr-only">Call status: </span>
+                {statusText}
+              </span>
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
