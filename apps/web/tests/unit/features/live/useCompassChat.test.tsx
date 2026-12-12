@@ -6,8 +6,10 @@
  * from before the failure, and leaves exactly one copy of the question; an empty or failed reply is never sent
  * back to the model; "no transcript yet" follows the live line count. ADR-0182: the CV's first 4,000 characters are
  * sent; Clear aborts the reply in progress; in practice the assistant's answers said on the call are "Them
- * (assistant)" lines and its private answers are left out; each voice keeps its name. Rendered in happy-dom with a
- * fake stream. Invented content only.
+ * (assistant)" lines and its private answers are left out; each voice keeps its name. ADR-0187: a reply's call
+ * status is kept with its time (also when the reply had no words); refreshStatus() asks "status only" without
+ * touching the chat and a question cancels it; the early and practice flags follow the transcript and the clock.
+ * Rendered in happy-dom with a fake stream. Invented content only.
  *
  * @vitest-environment happy-dom
  */
@@ -374,5 +376,95 @@ describe('no transcript yet', () => {
     expect(controls.state.noTranscript).toBe(true);
     await act(async () => add('Hello there'));
     expect(controls.state.noTranscript).toBe(false);
+  });
+});
+
+describe('call status (ADR-0187)', () => {
+  /** A status the fake stream returns. */
+  const STATUS = { level: 'attention', confidence: 'high', reason: 'Budget open' } as const;
+
+  it('keeps a reply’s status with when it arrived, and a status with no words is still kept', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    results = [{ ok: true, text: 'Ask about budget.', cut: false, ms: 5, status: STATUS }];
+    const before = Date.now();
+    await ask('How is it going?');
+    expect(controls.state.callStatus).toMatchObject(STATUS);
+    expect(controls.state.callStatus!.updatedAt).toBeGreaterThanOrEqual(before);
+    expect(controls.state.messages.at(-1)!.text).toBe('Ask about budget.');
+    results = [{ ok: true, text: '', cut: false, ms: 5, status: { ...STATUS, level: 'on-track' } }];
+    await ask('And now?');
+    expect(controls.state).toMatchObject({ status: 'error', error: 'empty' });
+    expect(controls.state.callStatus!.level).toBe('on-track');
+  });
+
+  it('refreshStatus asks "status only" with the chat so far, and never changes the chat', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    await ask('First?');
+    const messages = controls.state.messages;
+    let finish: (end: CompassChatEnd) => void = () => undefined;
+    stream.mockImplementationOnce(async (body) => {
+      bodies.push(body);
+      return new Promise<CompassChatEnd>((resolve) => {
+        finish = resolve;
+      });
+    });
+    await act(async () => controls.refreshStatus());
+    expect(controls.state.statusPending).toBe(true);
+    // A second click while it runs sends nothing more.
+    await act(async () => controls.refreshStatus());
+    expect(stream).toHaveBeenCalledTimes(2);
+    expect(bodies[1]!.question).toBe('status only');
+    expect(bodies[1]!.messages).toEqual(messages);
+    expect(parseCompassChat(JSON.parse(JSON.stringify(bodies[1])))).toMatchObject({ ok: true });
+    await act(async () =>
+      finish({ ok: true, text: 'HIDDEN TEXT', cut: false, ms: 1, status: STATUS }),
+    );
+    expect(controls.state.statusPending).toBe(false);
+    expect(controls.state.callStatus).toMatchObject(STATUS);
+    expect(controls.state.messages).toEqual(messages);
+    expect(JSON.stringify(controls.state)).not.toContain('HIDDEN TEXT');
+  });
+
+  it('a question cancels a status refresh, whose late reply changes nothing', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    let signal: AbortSignal | undefined;
+    let finish: (end: CompassChatEnd) => void = () => undefined;
+    stream.mockImplementationOnce(async (body, _onText, given) => {
+      bodies.push(body);
+      signal = given;
+      return new Promise<CompassChatEnd>((resolve) => {
+        finish = resolve;
+      });
+    });
+    await act(async () => controls.refreshStatus());
+    await ask('What next?');
+    expect(signal!.aborted).toBe(true);
+    expect(controls.state.statusPending).toBe(false);
+    await act(async () => finish({ ok: true, text: '', cut: false, ms: 1, status: STATUS }));
+    expect(controls.state.callStatus).toBeUndefined();
+  });
+
+  it('is early until the other side said 60 words (the call here is long past 2 minutes)', async () => {
+    const { transcript, add } = fakeTranscript(0);
+    await mount(SESSION, transcript);
+    // The two-minute timer fires at once for a call that connected long ago.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(controls.state.early).toBe(true);
+    await act(async () => add(Array.from({ length: 60 }, (_, at) => `w${at}`).join(' ')));
+    expect(controls.state.early).toBe(false);
+    expect(controls.state.practice).toBe(false);
+  });
+
+  it('is practice when only the user was heard and the assistant’s answers play the other side', async () => {
+    const { transcript, replace } = fakeTranscript(0);
+    replace([
+      { id: 'y1', speaker: 'you', text: 'Tell me about yourself.', tStart: START },
+    ] as Utterance[]);
+    await mount(SESSION, transcript, { answers: [{ id: 'a1', text: 'I build.', at: START + 1 }] });
+    expect(controls.state.practice).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await mount(SESSION, transcript);
+    expect(controls.state.practice).toBe(false);
   });
 });

@@ -4,7 +4,8 @@
  * view; a command sent by the compact view reaches the live page; malformed states and commands
  * are dropped (an empty or over-long chat question, an unknown type); close() stops delivery.
  * Desktop 1.5.0 (ADR-0068): the recording commands in their shapes. ADR-0178: the edit, present and saved-answer
- * commands in their shapes.
+ * commands in their shapes. ADR-0187: the Compass 'status' command, and a manual Compass state's call status must be
+ * valid (with its time) or the state is dropped.
  * All text is invented.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import {
   firstWords,
   channelName,
   isCommand,
+  isCompassChatState,
   isState,
   openLiveChannel,
   type ChannelPort,
@@ -374,5 +376,25 @@ describe("Batch C (P1-2): an answer's first words reach the overlay at once", ()
     expect(firstWords(withText, { id: 'a1', hasText: true })).toBe(false);
     expect(firstWords({ ...STATE, answer: { ...STATE.answer!, text: ' ' } }, null)).toBe(false);
     expect(firstWords({ ...STATE, answer: null }, null)).toBe(false);
+  });
+});
+
+describe('the Compass call status (ADR-0187)', () => {
+  /** A manual Compass state. */
+  const CHAT = { enabled: true, status: 'idle', messages: [], draft: '' };
+
+  it('takes the status command, with no question', () => {
+    expect(isCommand({ type: 'compass-chat', action: 'status' })).toBe(true);
+    expect(isCommand({ type: 'compass-chat', action: 'percent' })).toBe(false);
+  });
+
+  it('takes a state with a valid call status or none, and drops a broken one', () => {
+    const status = { level: 'attention', confidence: 'low', reason: 'Budget open', updatedAt: 5 };
+    expect(isCompassChatState(CHAT)).toBe(true);
+    expect(isCompassChatState({ ...CHAT, callStatus: status })).toBe(true);
+    expect(isCompassChatState({ ...CHAT, callStatus: { ...status, level: '80%' } })).toBe(false);
+    expect(isCompassChatState({ ...CHAT, callStatus: { ...status, updatedAt: 'now' } })).toBe(
+      false,
+    );
   });
 });
