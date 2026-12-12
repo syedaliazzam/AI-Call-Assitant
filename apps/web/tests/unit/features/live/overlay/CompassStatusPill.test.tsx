@@ -150,7 +150,7 @@ describe('CompassChatPanel header status', () => {
    * @param state The chat state.
    * @returns Nothing.
    */
-  const panel =(state: CompassChatState) =>
+  const panel = (state: CompassChatState) =>
     act(() =>
       root.render(
         <CompassChatPanel
