@@ -36,8 +36,11 @@ import { parseAnswerRequest } from '@/server/validate';
  * no Tip, the format decides the layout); released without an evaluation run, at the developer's request.
  * 8 Dec 2026 (ADR-0181): the first line is always the opening sentence to say, a Note only last, and questions
  * nothing covers answered in the user's voice; released without an evaluation run, at the developer's request.
+ * 12 Dec 2026 (ADR-0188): the contract's last line, CURRENT_INFO_RULE (latest and current things dated, "as of"
+ * with web results); released without an evaluation run, at the developer's request (the eval rubric in
+ * scripts/eval-answers.ts is out of date).
  */
-const RULES_SHA256 = 'ef060f13e400434d5bab209ce6cf4e5f02e850a0304d52f6b1d8fca0630c9f7f';
+const RULES_SHA256 = '39551921e37853a98b6f9bb3df614d683febf038b4ce069706092f7ab2e42080';
 
 /**
  * SHA-256 of the v-previous rules block (the rollback target, ADR-0032). It must stay byte-for-byte
