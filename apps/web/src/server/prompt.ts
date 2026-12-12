@@ -17,7 +17,8 @@
  *             src/server/prompts/rules-previous.ts (the rollback rules, ADR-0032)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6.3 (prompt caching rules),
  *               §7.2 (prompt structure); day-04-answers.md Stage 2; ADR-0025; ADR-0089; ADR-0157 (a key press
- *               sends everything said since the last answer, and the model chooses what to answer)
+ *               sends everything said since the last answer, and the model chooses what to answer); ADR-0188 (today's
+ *               date in the uncached tail)
  *
  * Caching depends on bytes, not meaning: Claude reuses its cache only when everything up to a
  * breakpoint is byte-for-byte identical to an earlier request. So:
@@ -30,7 +31,7 @@
  *   each chunk is its own block, so request N+1 starts with request N's blocks, byte for byte,
  *   and its cache read lands on request N's last breakpoint.
  * - Lines that can still change, the question and the end reminder are in the tail, after every
- *   breakpoint.
+ *   breakpoint. So is today's date (ADR-0188): it changes once a day, and must never reach a cached block.
  *
  * Session and document text is the user's own content: it is put into the prompt only, never
  * logged.
@@ -717,6 +718,55 @@ export function mustReplyLines(request: AnswerRequest): string[] {
   return request.mustReply === true && request.mode === 'chat' ? [MUST_REPLY_LINE] : [];
 }
 
+/** ADR-0188: the months in the tail's date line, in English, whatever the server's locale. */
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/** ADR-0188: the words before the date in the tail's date line. */
+export const TODAY_PREFIX = "Today's date: ";
+
+/**
+ * ADR-0188: the longest date line there can be ("Today's date: 30 September 2026", with room for a five-digit
+ * year), so the input budget (server/aiBudget.ts) can count it without a clock.
+ */
+export const TODAY_LINE_MAX_CHARS = TODAY_PREFIX.length + '30 September 99999'.length;
+
+/**
+ * ADR-0188: today's date as a day in words, from the server clock in UTC, for example "12 December 2026". Only
+ * the day: a time would change every request, and the tail is uncached anyway.
+ *
+ * @param now The moment (default: now).
+ * @returns The date in words.
+ * Called from: todayLine(); server/freshFacts.ts (the "as of" of a web search); tests
+ */
+export function dayInWords(now: Date = new Date()): string {
+  return `${now.getUTCDate()} ${MONTHS[now.getUTCMonth()]} ${now.getUTCFullYear()}`;
+}
+
+/**
+ * ADR-0188: the tail's date line, so the model can tell how old its own knowledge is and date what it says about
+ * the latest things (CURRENT_INFO_RULE in prompts/contract.ts). Uncached: in the tail, never in a cached block.
+ *
+ * @param now The moment (default: now).
+ * @returns For example "Today's date: 12 December 2026".
+ * Called from: tailText(); tests
+ */
+export function todayLine(now: Date = new Date()): string {
+  return `${TODAY_PREFIX}${dayInWords(now)}`;
+}
+
 /**
  * ADR-0107: whether a request is a screen-only screenshot (Ctrl+Shift+Enter or the Screenshot button).
  *
@@ -737,7 +787,8 @@ export function isScreenOnly(request: AnswerRequest): boolean {
  * @param request         The request (mode, tail, question, session).
  * @param hasConversation True when conversation blocks come before (their tag is closed here).
  * @param options         ADR-0108: cvMatchSignal (on unless false) adds NO_CV_MATCH_LINE last when no CV
- *                        project matches an own-experience question (prompts/experience.ts).
+ *                        project matches an own-experience question (prompts/experience.ts). ADR-0188: today
+ *                        (default now) is the day the date line names.
  * @returns The tail's text.
  * Called from: buildPromptParts()
  */
@@ -752,6 +803,8 @@ function tailText(
   if (isScreenOnly(request) && !previous) {
     return [
       SCREEN_ONLY_TAIL,
+      // ADR-0188: today's date, before the question.
+      todayLine(options.today),
       `Question about the screenshot: ${SCREEN_ONLY_QUESTION}`,
       ...choiceLines(request),
       request.session ? liveEndReminder(request.session) : CALL_REMINDER_PREVIOUS,
@@ -773,7 +826,8 @@ function tailText(
       : ['(nothing new)']),
     '</latest>',
   );
-  parts.push('', ...similarLines(request), ...chunkLines(request));
+  // ADR-0188: today's date, after the newest lines and before the earlier answer, document parts and question.
+  parts.push('', todayLine(options.today), '', ...similarLines(request), ...chunkLines(request));
   if (request.mode === 'screenshot') {
     parts.push(
       previous ? SCREENSHOT_RULES_PREVIOUS : SCREENSHOT_TAIL,

@@ -14,13 +14,18 @@ import 'server-only';
 import type { AnswerRequest, SessionContext } from '@kite/shared';
 import { BM25_B, BM25_K1, terms } from '@/core/documents/chunks';
 
-/** Options for buildPrompt(); the app passes none, so every one has its default. */
+/** Options for buildPrompt(); every one has its default. */
 export interface PromptOptions {
   /**
    * The CV match signal (NO_CV_MATCH_LINE). On unless false: only the evaluation turns it off
    * (--no-cv-match), to compare.
    */
   cvMatchSignal?: boolean;
+  /**
+   * ADR-0188: the moment whose UTC day the tail's "Today's date:" line names (default: now). Tests pin it;
+   * the route passes the request's start, so the date and a web search's "as of" agree.
+   */
+  today?: Date;
 }
 
 /**

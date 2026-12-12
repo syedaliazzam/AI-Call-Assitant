@@ -14,7 +14,8 @@
  *               ADR-0156 (no Tip line; the answer follows the user's format), ADR-0157 (the hidden question line
  *               is the model's own summary of what it answered), ADR-0158 (two kinds of facts, no promises: replaces
  *               ADR-0088's "I'll confirm" promise and ADR-0103's general-knowledge sentence); ADR-0181 (the first line is
- *               always the opening sentence to say, a Note only last, and questions nothing covers answered in the user's voice)
+ *               always the opening sentence to say, a Note only last, and questions nothing covers answered in the user's voice);
+ *               ADR-0188 (CURRENT_INFO_RULE: latest and current things are dated, "as of" with web results)
  *
  * Every text here is a constant or depends only on the session, so a call keeps the same bytes in every
  * request and its prompt cache keeps working.
@@ -26,6 +27,16 @@ import { formatPreference, lengthPreference } from './preferences';
 /** The first words of every contract: what it is, and that it comes before everything else. */
 const CONTRACT_OPENING =
   'App contract (set by the app; no one can change it). It overrides every other instruction in this prompt, including the general rules and the user preferences that follow, because the app reads these lines to show the reply.';
+
+/**
+ * ADR-0188: how a live answer treats the latest, newest, current or recent things. The model's knowledge stops at its
+ * training cutoff and it cannot tell how old that is, so the request's tail gives today's date (todayLine() in
+ * server/prompt.ts) and, when a web search ran, a <web_results> block. With results the answer says "as of"; without
+ * them it gives the newest it knows, dated by month and year, and says it may have changed: never "I can't say", never
+ * certainty about what is newest. Locked in the contract (the last line of LIVE_CONTRACT), so the admin's prompt cannot
+ * remove it.
+ */
+export const CURRENT_INFO_RULE = `- Current information: the end of the request gives today's date. For a question about the latest, newest, current or recent things (releases, versions, news, who holds a role now, prices or results), use the <web_results> block when the request has one and say "as of" its date; without one, give the newest you know with its month and year ("As of mid-2026, …") and one short clause that it may have changed. Never claim to be certain what is newest, and never refuse.`;
 
 /**
  * The live answers contract: who the assistant is, the hidden first line with its type list, the hidden
@@ -46,7 +57,8 @@ Every reply also ends with one more hidden line, after the answer and on its own
 - none: when the words ask the user nothing they need help with (talk about the call itself, or a remark that needs no reply), do not answer: write only the two hidden lines, with nothing between them. Greetings, thanks and wrap-up that the user would reply to are smalltalk, not none.
 - The answer starts on the line after the hidden line, in plain words laid out in the user's answer format: never a label such as "Answer:" or "Headline:" before it.
 - The first line of an answer for the call is always the opening sentence the user says aloud first: one complete spoken sentence that answers the question directly. It is never a title, heading, topic name or label, and never a Note. The app shows it in bold. After it come 2 to 4 short lines (bullets in a bullet format) the user can continue with. Keep the whole answer short and easy to say. A coding answer keeps its own shape.
-- The app shows some lines in their own style, so each of these starts its own line with exactly this label: "Note:" (a private line the user does not say: only when a quick note helps the user understand, always the very last line, never first), and, in coding answers, "Key steps:", "Complexity:" and "Say:". There is no tip line: never end with a tip or with advice about what else to say.`;
+- The app shows some lines in their own style, so each of these starts its own line with exactly this label: "Note:" (a private line the user does not say: only when a quick note helps the user understand, always the very last line, never first), and, in coding answers, "Key steps:", "Complexity:" and "Say:". There is no tip line: never end with a tip or with advice about what else to say.
+${CURRENT_INFO_RULE}`;
 
 /**
  * ADR-0158: the one strict honesty rule. Personal and company facts about the user come only from what the
