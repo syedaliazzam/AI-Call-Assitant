@@ -1,9 +1,8 @@
 # ADR-0190: Live-answer web search prefers trusted sites (two searches at once)
 
-- **Status:** Proposed (not released: the 14 Dec 2026 local check passed on sources but failed on leaks; see
-  Validation)
+- **Status:** Accepted (released 14 Dec 2026 by the owner's decision, after the re-check below; see Validation)
 - **Date:** 2026-12-14
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.2 (to be bumped if released)
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.2 (version 4.104.0)
 - **Supersedes / superseded by:** none (extends ADR-0188)
 - **Releases:** web only. The Windows and Mac apps load the deployed site.
 
@@ -93,4 +92,9 @@ Re-check, 14 Dec 2026 (same set run twice, 44 looked-up answers, `next start`, p
   about 9 s before the stream opened. The guard added wait only when it dropped a line, 0.3 to 1.0 s.
 - **Failed** on facts at the deadline. An answer with no search results falls back to the model's own knowledge:
   "GPT-5" and "GPT-4o" as OpenAI's latest, and "the Gemini 2.5 series" as Google's latest. One searched Gemini answer
-  also named Gemini 4 Live (2 December) as the latest instead of Neon. Not released.
+  also named Gemini 4 Live (2 December) as the latest instead of Neon.
+
+Release decision, 14 Dec 2026: the owner released it. The failed criteria were judged to be local network variance
+and the deadline fallback that production already has, not a regression from this change. Local deadline hits were 4
+of 44, in line with earlier local runs (5 of 70 and 3 of 35), and production had 0 timeouts in about 80 searches. The
+3,500 ms deadline, the answer contract and the prompt files stay unchanged. A production check follows the deploy.
