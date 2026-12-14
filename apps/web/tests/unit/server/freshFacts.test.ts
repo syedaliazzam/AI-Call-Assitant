@@ -9,7 +9,9 @@
  * - The sentence looked up: a typed question, or the other side's last line; never a screenshot, warm-up or Ask AI.
  * - The switch (on unless an admin turns it off) and the daily cap gate the search; only a search that ran is
  *   counted.
- * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results.
+ * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results;
+ *   ADR-0189: a searched reply with no text is asked again once with the same results (nothing of the empty try
+ *   is sent), and the first try is stopped when the browser leaves.
  * All session, call and web text is invented.
  */
 import type Anthropic from '@anthropic-ai/sdk';
@@ -582,5 +584,88 @@ describe('withFreshFacts', () => {
     );
     expect(items).toEqual(['without results']);
     expect(onLog).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'off', ran: false }));
+  });
+
+  it('asks again once, with the same results, when the searched reply has no text (ADR-0189)', async () => {
+    const onLog = vi.fn();
+    const seen: unknown[] = [];
+    let tries = 0;
+    /**
+     * A reply whose first try holds only its hidden lines, and whose second try answers.
+     *
+     * @param facts The results it was built from.
+     * @yields The items.
+     * @returns Which try ended.
+     */
+    async function* emptyThenAnswer(facts: unknown) {
+      seen.push(facts);
+      tries += 1;
+      yield { meta: 'first label' };
+      yield '\n';
+      if (tries === 1) return 'first';
+      yield 'Model Nine.';
+      return 'second';
+    }
+    const { items, result } = await collect(
+      withFreshFacts(lookUpFreshFacts(LOOKUP, deps()), emptyThenAnswer, onLog),
+    );
+    // The empty first try sends nothing; the second try's items go out as they come.
+    expect(items).toEqual([{ status: 'checking' }, { meta: 'first label' }, '\n', 'Model Nine.']);
+    expect(result).toBe('second');
+    expect(tries).toBe(2);
+    expect(seen[0]).not.toBeNull();
+    expect(seen[1]).toBe(seen[0]);
+    expect(onLog.mock.calls[0]![0]).toMatchObject({ ran: true, emptyRetry: true });
+  });
+
+  it('does not ask again when the first try answers, or when the search did not run (ADR-0189)', async () => {
+    let tries = 0;
+    /**
+     * A reply with no text at all.
+     *
+     * @yields Nothing.
+     * @returns 'empty'.
+     */
+    async function* silent(): AsyncGenerator<string, string, undefined> {
+      tries += 1;
+      return 'empty';
+    }
+    const onLog = vi.fn();
+    await collect(withFreshFacts(lookUpFreshFacts(LOOKUP, deps()), replyFrom, onLog));
+    expect(onLog.mock.calls[0]![0].emptyRetry).toBeUndefined();
+    await collect(
+      withFreshFacts(
+        lookUpFreshFacts(LOOKUP, deps({ enabled: vi.fn(async () => false) })),
+        silent,
+        vi.fn(),
+      ),
+    );
+    expect(tries).toBe(1);
+  });
+
+  it('stops the reply when the browser leaves during it (ADR-0189)', async () => {
+    const stopped = vi.fn();
+    /**
+     * A reply that never ends by itself.
+     *
+     * @yields A hidden line's item, then waits.
+     * @returns Never.
+     */
+    async function* endless(): AsyncGenerator<unknown, string, undefined> {
+      try {
+        yield { meta: 'label' };
+        yield 'First words.';
+        await new Promise(() => undefined);
+        return 'never';
+      } finally {
+        stopped();
+      }
+    }
+    const reply = withFreshFacts(lookUpFreshFacts(LOOKUP, deps()), endless, vi.fn());
+    expect((await reply.next()).value).toEqual({ status: 'checking' });
+    expect((await reply.next()).value).toEqual({ meta: 'label' });
+    expect((await reply.next()).value).toBe('First words.');
+    await reply.return('left');
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 });
