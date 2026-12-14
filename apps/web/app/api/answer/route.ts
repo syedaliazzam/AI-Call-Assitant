@@ -640,7 +640,8 @@ async function respond(
         // a screen-only screenshot, and a reply with no answer text at all (flags only, never text).
         ...(data.traceId ? { traceId: data.traceId } : {}),
         ...(data.screenOnly ? { screenOnly: true } : {}),
-        ...(mode !== 'warm' && mode !== 'hello' && stats.firstDeltaAt === undefined
+        // toEventStream() sets firstDeltaAt to null until the first text piece (never undefined).
+        ...(mode !== 'warm' && mode !== 'hello' && stats.firstDeltaAt === null
           ? { emptyAnswer: true }
           : {}),
         stopReason: result.stopReason,

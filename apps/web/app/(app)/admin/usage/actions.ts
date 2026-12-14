@@ -164,7 +164,7 @@ export async function setGeminiModelAction(enabled: boolean): Promise<boolean> {
 }
 
 /**
- * ADR-0188: turns web search for live answers on or off (default off). On: a question about the latest things is
+ * ADR-0188: turns web search for live answers on or off (default on). On: a question about the latest things is
  * looked up on the web before it is answered (at most FRESH_DAILY_SEARCHES searches a person a day).
  *
  * @param enabled The new state (anything but a real boolean is refused).

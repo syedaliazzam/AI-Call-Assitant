@@ -1,9 +1,9 @@
 /**
  * File: apps/web/src/server/freshFacts.ts
  * Purpose: ADR-0188: the web search step of a live answer. For a typed question or the other side's last line that
- *          asks about something that changes over time (needsFreshInfo() in @kite/shared), and only when the admin's
- *          "Web search for live answers" switch is on and the user is under the daily search cap, it asks Claude to
- *          look the question up (searchDigest() in claude.ts) with the question sentence alone, waits at most
+ *          asks about something that changes over time (needsFreshInfo() in @kite/shared), unless an admin turned the
+ *          "Web search for live answers" switch off (it is on by default), and while the user is under the daily cap,
+ *          it asks Claude to look the question up (searchDigest() in claude.ts) with the question sentence alone, waits at most
  *          FRESH_DEADLINE_MS, and hands the answer's prompt a short dated digest (webResultsLines() in prompt.ts).
  *          Without results (off, capped, nothing found, an error or the deadline) the answer goes on as before.
  * Used by: app/api/answer/route.ts; tests
@@ -114,7 +114,7 @@ export interface FreshLookup {
 
 /** ADR-0188: what lookUpFreshFacts() needs, replaceable in tests. */
 export interface FreshDeps {
-  /** The admin's switch (default off). */
+  /** The admin's switch (on unless an admin turned it off). */
   enabled: () => Promise<boolean>;
   /** The user's searches today. */
   searchesToday: (userId: string) => Promise<number>;

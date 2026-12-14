@@ -3,7 +3,7 @@
  * Purpose: The /admin/usage route (v1.0.2, ADR-0036): the daily limit, the deeper model's switch
  *          (v1.2.0) and each person's AI requests today and over the last 7 days (with how many went to
  *          Groq). ADR-0121: Groq's switch (ADR-0095) is no longer shown: Groq is hidden and its switch stays off. ADR-0099: the Gemini switch and counts too (ADR-0163: OpenAI's are gone). Counts only,
- *          never text. ADR-0188: the web search switch for live answers (default off). Kept thin: loads the
+ *          never text. ADR-0188: the web search switch for live answers (default on). Kept thin: loads the
  *          data and passes it, with the server action, to the feature UI.
  * Used by: Next.js App Router (admins only, see ../layout.tsx)
  * Depends on: src/server/guard.ts, src/server/usage.ts, src/features/admin (UsageTable,
@@ -85,7 +85,7 @@ export default async function AdminUsagePage() {
         label="Allow Gemini models in sessions"
         hint={providerHint('Gemini', 'GEMINI_API_KEY', getGeminiEnv() !== null)}
       />
-      {/* ADR-0188: web search for live answers, off until an admin turns it on. */}
+      {/* ADR-0188: web search for live answers, on for everyone unless an admin turns it off. */}
       <DeepModelSwitch
         enabled={webSearch}
         action={setWebSearchAction}
