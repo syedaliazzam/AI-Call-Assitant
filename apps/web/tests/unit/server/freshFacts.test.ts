@@ -7,7 +7,8 @@
  * - A digest is read from the text after the search, with up to 3 cited sites; an error block, no search, a
  *   NO_RESULTS reply, a refusal, a paused turn, an API error and the deadline each give null, with their outcome.
  * - The sentence looked up: a typed question, or the other side's last line; never a screenshot, warm-up or Ask AI.
- * - The switch (default off) and the daily cap gate the search; only a search that ran is counted.
+ * - The switch (on unless an admin turns it off) and the daily cap gate the search; only a search that ran is
+ *   counted.
  * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results.
  * All session, call and web text is invented.
  */

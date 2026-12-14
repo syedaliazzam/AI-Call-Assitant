@@ -5,7 +5,8 @@
  * the same way, and Groq is off whatever it says when the server has no Groq key. ADR-0099: Gemini
  * has a switch, is on only for the accounts in KITE_ANSWER_MODELS_USERS with its key, and
  * allowedModel() falls back to the fast model for any model that is off. ADR-0163: the GPT models always do.
- * ADR-0188: the web search switch for live answers is off until an admin turns it on (and off on a read error).
+ * ADR-0188: the web search switch for live answers is on unless an admin turns it off (the default since 14 Dec
+ * 2026), and stays on when the setting cannot be read.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -200,16 +201,30 @@ describe('Gemini (ADR-0099)', () => {
 });
 
 describe('web search for live answers (ADR-0188)', () => {
-  it('is off until an admin turns it on, and off when the setting cannot be read', async () => {
+  it('is on unless an admin turns it off, and on when the setting cannot be read', async () => {
+    // Unset: on for everyone.
     rows.select.mockResolvedValue([]);
-    expect(await getWebSearchEnabled(1_000)).toBe(false);
+    expect(await getWebSearchEnabled(1_000)).toBe(true);
     resetModelAccessCache();
     rows.select.mockResolvedValue([{ value: 'true' }]);
     expect(await getWebSearchEnabled(1_000)).toBe(true);
     resetModelAccessCache();
+    // The admin's off-switch.
+    rows.select.mockResolvedValue([{ value: 'false' }]);
+    expect(await getWebSearchEnabled(1_000)).toBe(false);
+    resetModelAccessCache();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     rows.select.mockRejectedValue(new Error('down'));
+    expect(await getWebSearchEnabled(1_000)).toBe(true);
+  });
+
+  it('keeps the last known off when the setting cannot be read again', async () => {
+    rows.select.mockResolvedValue([{ value: 'false' }]);
     expect(await getWebSearchEnabled(1_000)).toBe(false);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    rows.select.mockRejectedValue(new Error('down'));
+    // Past the 60 s cache: read again, fails, keeps the admin's off.
+    expect(await getWebSearchEnabled(120_000)).toBe(false);
   });
 
   it('saves its own switch, apart from the deeper model', async () => {

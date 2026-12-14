@@ -7,7 +7,8 @@
  * - with the switch off, at the cap, or for a question that is not about the latest things, there is no status and
  *   no search, and the prompt is the one without results;
  * - the 'answer: done' log line carries `fresh` (flags, counts and timings) and never the question, query, digest
- *   or sites; the daily answer count is called once, as before.
+ *   or sites; the daily answer count is called once, as before;
+ * - the same line flags a reply with no answer text (emptyAnswer), and only such a reply.
  * All session, call and web text is invented.
  */
 import type Anthropic from '@anthropic-ai/sdk';
@@ -232,6 +233,19 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
     for (const secret of ['SECRETQ', 'SECRET-QUERY', 'SECRET-DIGEST', 'secret-site']) {
       expect(logged).not.toContain(secret);
     }
+  });
+
+  it('flags a reply with no answer text in the log, and only such a reply', async () => {
+    createMock.mockResolvedValue(SEARCH_REPLY);
+    await (await POST(post(FRESH_CHAT))).text();
+    expect(doneLog().emptyAnswer).toBeUndefined();
+
+    vi.mocked(console.info).mockClear();
+    // The hidden line alone: no text piece reaches the browser.
+    streamMock.mockReturnValue(fakeMessageStream({ pieces: ['[[factual|call|general]]\n'] }));
+    await (await POST(post(FRESH_CHAT))).text();
+    expect(doneLog().emptyAnswer).toBe(true);
+    expect(doneLog().fresh).toMatchObject({ outcome: 'ok' });
   });
 
   it('answers without results when the search fails', async () => {

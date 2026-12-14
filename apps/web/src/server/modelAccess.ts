@@ -7,7 +7,7 @@
  *          ADR-0099: Gemini gets a switch too, and is offered only when the server has its key and the account is
  *          in the rollout list KITE_ANSWER_MODELS_USERS (account ids, or `*` for everyone) until its key is on a
  *          paid tier. ADR-0163: the GPT models are retired; OpenAI's switch (openai_model_enabled) is no longer read.
- *          ADR-0188: the "Web search for live answers" switch, the one switch that is off until an admin turns it on.
+ *          ADR-0188: the "Web search for live answers" switch, on unless an admin turns it off (since 14 Dec 2026).
  * Used by: app/api/answer/route.ts, app/api/models/route.ts, app/(app)/admin/usage/page.tsx,
  *          app/(app)/admin/usage/actions.ts, src/server/freshFacts.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (appSetting), src/server/env.ts (the provider
@@ -32,7 +32,7 @@ const GROQ_MODEL_KEY = 'groq_model_enabled';
 /** ADR-0099: the app_setting key that holds Gemini's switch. */
 const GEMINI_MODEL_KEY = 'gemini_model_enabled';
 
-/** ADR-0188: the app_setting key that holds the "Web search for live answers" switch (off unless set to 'true'). */
+/** ADR-0188: the app_setting key that holds the "Web search for live answers" switch (on unless set to 'false'). */
 const WEB_SEARCH_KEY = 'web_search_enabled';
 
 /** How long a switch is kept in memory before it is read again, in ms. */
@@ -59,8 +59,8 @@ export function parseDeepModelEnabled(value: string | undefined): boolean {
  *
  * @param key       The app_setting key.
  * @param now       Clock in ms.
- * @param defaultOn ADR-0188: true (the default) for a switch that is on unless an admin turned it off; false for
- *                  one that is off unless an admin turned it on (web search).
+ * @param defaultOn True (the default) for a switch that is on unless an admin turned it off; false for one that is
+ *                  off unless an admin turned it on (none today: web search is on by default since 14 Dec 2026).
  * @returns True when on.
  * Called from: getDeepModelEnabled(), getGroqSwitch(), getProviderSwitch(), getWebSearchEnabled()
  */
@@ -292,14 +292,16 @@ export function resetModelAccessCache(): void {
 
 /**
  * ADR-0188: whether live answers may look time-sensitive questions up on the web (the admin's "Web search for live
- * answers" switch). Off until an admin turns it on; an unreadable setting keeps the last known value, else off.
+ * answers" switch). On for everyone unless an admin turns it off (the default since 14 Dec 2026, ADR-0188); an
+ * unreadable setting keeps the last known value, else on, as the other switches do. The daily cap
+ * (FRESH_DAILY_SEARCHES) and the deadline still bound each person's searches.
  *
  * @param now Clock in ms (tests pass one).
  * @returns True when on.
  * Called from: lookUpFreshFacts() in src/server/freshFacts.ts; app/(app)/admin/usage/page.tsx
  */
 export async function getWebSearchEnabled(now: number = Date.now()): Promise<boolean> {
-  return readSwitch(WEB_SEARCH_KEY, now, false);
+  return readSwitch(WEB_SEARCH_KEY, now);
 }
 
 /**

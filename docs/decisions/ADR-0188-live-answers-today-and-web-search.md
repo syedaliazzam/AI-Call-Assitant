@@ -1,8 +1,8 @@
 # ADR-0188: Live answers know today's date and can look up recent news
 
 - **Status:** Accepted
-- **Date:** 2026-12-12
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` (version 4.100.0, Step 0; 4.101.0, Step 1) §7.2
+- **Date:** 2026-12-12 (amended 2026-12-14: web search on by default)
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` (version 4.100.0, Step 0; 4.101.0, Step 1; 4.102.0, default on) §7.2
 - **Supersedes / superseded by:** none (extends ADR-0089 and ADR-0158)
 - **Releases:** web only. The Windows and Mac apps load the deployed site (`PRODUCTION_URL` in
   `apps/desktop/src/config.ts`), so no desktop release is needed.
@@ -105,8 +105,9 @@ answered exactly as in Step 0.
      first word. There is no layout change, animation or sound.
 6. **Controls.**
    - **Switch.** The admin switch "Web search for live answers" (Admin → Usage, `app_setting` `web_search_enabled`)
-     is **off by default**. It is read like the other switches and cached for 60 seconds. While it is off, no count
-     is read.
+     was **off by default** until 14 Dec 2026. Since then it is **on by default** (see "Amendment: on by default"
+     below), and the switch is an off-switch. It is read like the other switches and cached for 60 seconds. While it
+     is off, no count is read.
    - **Daily cap.** Each person gets at most 30 searches a UTC day. The count is `usage_day.search_requests`
      (migration 0015, additive).
      - Only a search that ran is counted. One cut off at the deadline counts as one, because it may have run.
@@ -202,8 +203,44 @@ Step 1:
   - screenshots are never looked up.
 - `tests/unit/core/answer/answerStatus.test.ts`: `status` is passed on and stops the resend timer.
 - `tests/unit/server/sse.test.ts`: the status event.
-- `tests/unit/server/modelAccess.test.ts`: the switch is off by default.
+- `tests/unit/server/modelAccess.test.ts`: the switch is on by default (since the amendment), off when an admin
+  turns it off, and keeps the last known value when the setting cannot be read.
 - `tests/unit/server/usage-searches.test.ts`: the counts.
 - `tests/unit/server/aiBudget.test.ts`: the results block is counted.
 - The separation tests stay green.
 - `scripts/measure-search.ts` (paid, 10 requests, $0.117): the latency numbers above.
+
+## Amendment: on by default (14 Dec 2026)
+
+### Context
+
+The owner turned on web search in Claude Console and the admin switch, and still saw old answers to "latest OpenAI
+model" questions. A check of production on 14 Dec 2026 (typed questions through `/api/answer` with a disposable test
+account) found the search step working: 7 of 7 time-sensitive questions searched (`fresh.outcome` `ok`, 2,520 to
+3,097 ms) and the 3 control questions did not. So the earlier stale answers came from the switch being off when they
+were asked. A feature that every account needs should not depend on an admin finding a switch.
+
+### Decision
+
+- **Default on.** `getWebSearchEnabled()` reads `web_search_enabled` like the other switches: on unless it is stored as
+  `false`. The admin switch stays, as an off-switch. An unreadable setting keeps the last known value, else on.
+- **Unchanged:** the 30-searches-a-day cap per person, `FRESH_DEADLINE_MS` (3,500 ms; no timeouts in the check, so it
+  is not raised), the fallback to the date and recency rule on a timeout or an error, and the privacy rules (the
+  search sees the matched sentence alone; nothing logs the question, query, digest or answer).
+- **Log fix.** The `answer: done` line's `emptyAnswer` flag never fired: it checked `firstDeltaAt === undefined`, but
+  `toEventStream()` sets it to `null` until the first text piece. It now checks `null`.
+- No migration: the setting is a row in `app_setting`, and a missing row now means on.
+
+### Consequences
+
+- Every account searches time-sensitive questions unless an admin turns the switch off.
+- Worst case spend rises with the number of active people: at most 30 searches a person a day (about $0.35 a day at
+  the cap). The daily cap and the $100 monthly Console limit still bound it.
+- Ask AI (`kite`), screenshots, warm-ups and the hello test still never search (v1).
+
+### Validation
+
+- `tests/unit/server/modelAccess.test.ts`: unset is on, `false` is off, an unreadable setting keeps the last known value.
+- `tests/unit/api/answer.fresh.route.test.ts`: `emptyAnswer` is logged for a reply with no text, and only then.
+- Production check on 14 Dec 2026 (the 10 questions of the task, the time-sensitive ones twice), before and after the
+  deploy: see the pull request.
