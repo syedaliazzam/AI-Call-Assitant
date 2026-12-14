@@ -4,11 +4,14 @@
  *          hands it on as one item of its own, so the browser never sees it as answer text and the
  *          time to the first word counts from the first word the user can read. Since v1.0.2 it
  *          also removes the hidden last line ("[[question|…]]", ADR-0037) the same way. ADR-0089: a reply
- *          that breaks the app contract (no hidden first line, stray tags) is still shown cleanly.
+ *          that breaks the app contract (no hidden first line, stray tags) is still shown cleanly. ADR-0189: short
+ *          lines of self-talk about writing the reply ("Here's what I'd say.", "Wait, that was wrong; here is the
+ *          correct reply:") before the answer's first line are dropped too (isSelfTalk()).
  * Used by: app/api/answer/route.ts; scripts/eval-answers.ts, scripts/measure-first-word.ts
  * Depends on: @kite/shared (splitMetaLine, AnswerMeta)
  * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md,
- *               docs/decisions/ADR-0089-global-prompts-with-locked-contract.md
+ *               docs/decisions/ADR-0089-global-prompts-with-locked-contract.md,
+ *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md
  *
  * Nothing is held back once the line has passed: every later piece goes out as it arrives.
  */
@@ -145,7 +148,66 @@ const REASONING_OPENERS: readonly string[] = [
   '**question',
   '<since',
   'answer for the call',
+  // ADR-0189: self-talk about writing the reply, measured on web-searched answers ("Here's what I'd say.", "Wait,
+  // that was wrong; here is the correct reply:"). Each is held to its line's end, so SELF_TALK can drop it.
+  "here's what i",
+  'here is what i',
+  "here's the correct",
+  'here is the correct',
+  "here's my corrected",
+  'here is my corrected',
+  'scratch that',
+  'correction',
+  'oops',
+  'i need to format',
+  "i'll write it",
+  'i will write it',
 ];
+
+/**
+ * ADR-0189: self-talk about writing or redoing the reply, which is never an answer (measured on web-searched answers:
+ * "Hmm, I need to format per contract.", "Here's what I'd say.", "Hmm, I'll write it properly now.", "Wait, that
+ * was wrong; here is the correct reply:"). Narrow on purpose: an announcement ("here is the correct reply", "what
+ * I'd say") or "scratch that" counts only when it ends the line, so "Here is the correct answer: Paris." stays an
+ * answer.
+ */
+const SELF_TALK =
+  /\bformat(?:ted)? (?:it )?per (?:the )?contract\b|\bi need to (?:format|follow the format|write (?:it|this|the (?:answer|reply)))\b|\b(?:i'll|i will|let me) (?:write|format|redo|rewrite|fix|try) (?:it|this|that|again|properly|the (?:answer|reply))\b|\b(?:write|format) it (?:properly|correctly|again)\b|\bhere(?:'s| is) (?:what i(?:'d| would) say|(?:the|my) (?:correct|corrected|right|proper|real|actual|fixed|better) (?:reply|answer|version|response))\s*[:.]?\s*$|\bscratch that\W*$|^\W*correction\W*$/i;
+
+/**
+ * ADR-0189: the longest line taken for self-talk, in characters. The measured lines were 20 to 50 characters; a longer
+ * line is more likely to carry an answer after its first words, so it is shown.
+ */
+const SELF_TALK_MAX_CHARS = 100;
+
+/**
+ * ADR-0189: whether a complete leading line is self-talk about writing the reply: a short line that opens like
+ * reasoning (reasoningOpener() says 'yes') and says something only a model writing its reply would say (SELF_TALK).
+ *
+ * @param line One complete line of the reply's start.
+ * @returns True when the line is to be dropped.
+ * Called from: withAnswerMeta() (tolerant); tests
+ */
+export function isSelfTalk(line: string): boolean {
+  const text = line.replace(/[‘’]/g, "'").trim();
+  if (text.length > SELF_TALK_MAX_CHARS) return false;
+  if (reasoningOpener(text) === 'yes' && SELF_TALK.test(text)) return true;
+  return INTERJECTION.test(text) && SELF_REFERENCE.test(text);
+}
+
+/**
+ * ADR-0189: an interjection that opens a line of self-talk ("Hmm,", "Wait,", "Oops."), with its punctuation, so
+ * "Wait times fell…" is not one.
+ */
+const INTERJECTION = /^(?:hmm+|wait|oops)\s*[,.!…—–-]/i;
+
+/**
+ * ADR-0189: what a model says about its own work on the reply (measured: "Hmm, I'll check the web results for you.",
+ * "Wait, let me correct that. The web search shows a clear answer, so here it is."). Only after an INTERJECTION:
+ * "Hmm, I'll be honest: we missed the date." stays an answer.
+ */
+const SELF_REFERENCE =
+  /\b(?:i'll|i will|let me|i need to|i should) (?:check|look|write|fix|redo|correct|rephrase|format|answer|try|start over)\b|\b(?:web|search) (?:results?|search)\b|\bhere it is\b|\bthat was wrong\b|\bthe (?:format|contract|reply)\b/i;
 
 /**
  * ADR-0143: whether text after the label opens like reasoning about the format.
@@ -155,7 +217,8 @@ const REASONING_OPENERS: readonly string[] = [
  * Called from: withAnswerMeta() (tolerant)
  */
 function reasoningOpener(text: string): 'yes' | 'maybe' | 'no' {
-  const start = text.toLowerCase();
+  // ADR-0189: curly apostrophes made straight ("Here’s what I’d say"), so one opener covers both.
+  const start = text.toLowerCase().replace(/[‘’]/g, "'");
   if (REASONING_OPENERS.some((opener) => start.startsWith(opener))) return 'yes';
   return REASONING_OPENERS.some((opener) => opener.startsWith(start)) ? 'maybe' : 'no';
 }
@@ -350,9 +413,11 @@ export async function* withAnswerMeta<R>(
         const firstLine = lineBreak === -1 ? held : held.slice(0, lineBreak);
         const complete = lineBreak !== -1 || ended;
         if (!held.startsWith('[')) {
-          if (complete && FORMAT_TALK.test(firstLine)) {
+          // ADR-0189: self-talk about writing the reply goes too, and is never kept as a last-resort answer.
+          const selfTalk = complete && isSelfTalk(firstLine);
+          if (complete && (selfTalk || FORMAT_TALK.test(firstLine))) {
             dropped += firstLine.length;
-            if (!CONTRACT_TALK.test(firstLine)) talk.push(firstLine.trim());
+            if (!selfTalk && !CONTRACT_TALK.test(firstLine)) talk.push(firstLine.trim());
             held = lineBreak === -1 ? '' : held.slice(lineBreak + 1);
             if (stats) stats.droppedLeadingText = true;
             continue;

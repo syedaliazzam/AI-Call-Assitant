@@ -10,7 +10,8 @@
  * Depends on: @kite/shared (needsFreshInfo), src/server/answer-meta.ts (ReplyStatus), src/server/claude.ts
  *             (searchDigest), src/server/prompt.ts (dayInWords), src/server/modelAccess.ts (getWebSearchEnabled),
  *             src/server/usage.ts (searchesToday, countSearches)
- * Architecture: docs/decisions/ADR-0188-live-answers-today-and-web-search.md
+ * Architecture: docs/decisions/ADR-0188-live-answers-today-and-web-search.md;
+ *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md (the second try)
  *
  * Privacy: the search request carries the fixed system text below and ONE sentence (at most
  * FRESH_QUESTION_MAX_CHARS characters): never the CV, documents, transcript, session details, user instructions,
@@ -93,6 +94,11 @@ export interface FreshLog {
   ms: number;
   /** Web searches the API ran (billed per search). */
   searches: number;
+  /**
+   * ADR-0189: set (true) when the reply that waited for the search ended with no answer text and was asked again once
+   * with the same results (withFreshFacts()). Absent otherwise.
+   */
+  emptyRetry?: boolean;
 }
 
 /** ADR-0188: the log of a request whose question did not match (no search, no wait). */
@@ -212,10 +218,27 @@ export function lookUpFreshFacts(input: FreshInput, deps: FreshDeps = DEPS): Fre
 }
 
 /**
+ * ADR-0189: whether a reply item is answer text (a string with more than white space), not a hidden line's item.
+ *
+ * @param item A reply item.
+ * @returns True for answer text.
+ * Called from: withFreshFacts()
+ */
+function isAnswerText(item: unknown): boolean {
+  return typeof item === 'string' && item.trim() !== '';
+}
+
+/**
  * ADR-0188: a reply that waits for a web search first. When the search runs it sends the 'checking' status at once
  * (the browser shows "Checking the latest…" and its resend timer stops), waits for the lookup (at most
  * FRESH_DEADLINE_MS), then builds and streams the reply with the results, or without them (off, capped, nothing
  * found, an error or the deadline), exactly as an answer that was never looked up.
+ *
+ * ADR-0189: when the search ran, a reply that ends with no answer text (measured: about 1 in 17 searched replies held
+ * only the hidden lines) is asked again once, with the same results and no second search, instead of leaving the
+ * browser to ask again (which would search again). Until the first reply's first word, its other items (the hidden
+ * lines' meta and question) are held, so an empty first reply sends nothing; after it, everything goes out as it
+ * comes. The log gains `emptyRetry: true`. A reply whose search did not run is passed through as before.
  *
  * @param lookup The started lookup (lookUpFreshFacts()).
  * @param build  Builds the reply's items from the results (null: none).
@@ -231,5 +254,34 @@ export async function* withFreshFacts<T, R>(
   if (await lookup.allowed) yield { status: 'checking' };
   const { facts, log } = await lookup.result;
   onLog(log);
+  if (!log.ran) return yield* build(facts);
+  const first = build(facts);
+  // ADR-0189: the first reply's items before its first word (meta, question, white space).
+  const held: T[] = [];
+  let spoke = false;
+  try {
+    for (;;) {
+      const next = await first.next();
+      if (next.done) {
+        if (spoke) return next.value;
+        break;
+      }
+      const item = next.value;
+      if (spoke) {
+        yield item;
+      } else if (isAnswerText(item)) {
+        spoke = true;
+        yield* held;
+        yield item;
+      } else {
+        held.push(item);
+      }
+    }
+  } finally {
+    // The browser left (or the reply ended): stop the first reply, so Claude stops writing it. A no-op once it is done.
+    await first.return(undefined as R);
+  }
+  // The log object is the one onLog() received, so the route's 'answer: done' line shows the second try.
+  log.emptyRetry = true;
   return yield* build(facts);
 }

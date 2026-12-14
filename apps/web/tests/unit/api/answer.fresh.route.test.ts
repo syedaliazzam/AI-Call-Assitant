@@ -8,7 +8,9 @@
  *   no search, and the prompt is the one without results;
  * - the 'answer: done' log line carries `fresh` (flags, counts and timings) and never the question, query, digest
  *   or sites; the daily answer count is called once, as before;
- * - the same line flags a reply with no answer text (emptyAnswer), and only such a reply.
+ * - the same line flags a reply with no answer text (emptyAnswer), and only such a reply;
+ * - ADR-0189: a searched reply with no text is asked again once (no second search, one meta event), and the log
+ *   says so (fresh.emptyRetry).
  * All session, call and web text is invented.
  */
 import type Anthropic from '@anthropic-ai/sdk';
@@ -243,9 +245,30 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
     vi.mocked(console.info).mockClear();
     // The hidden line alone: no text piece reaches the browser.
     streamMock.mockReturnValue(fakeMessageStream({ pieces: ['[[factual|call|general]]\n'] }));
+    streamMock.mockClear();
+    createMock.mockClear();
     await (await POST(post(FRESH_CHAT))).text();
     expect(doneLog().emptyAnswer).toBe(true);
-    expect(doneLog().fresh).toMatchObject({ outcome: 'ok' });
+    // ADR-0189: the searched reply was asked again once (both tries empty here), with no second search.
+    expect(streamMock).toHaveBeenCalledTimes(2);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(doneLog().fresh).toMatchObject({ outcome: 'ok', emptyRetry: true });
+  });
+
+  it('answers from the second try when the first searched reply had no text (ADR-0189)', async () => {
+    createMock.mockResolvedValue(SEARCH_REPLY);
+    streamMock
+      .mockReturnValueOnce(fakeMessageStream({ pieces: ['[[factual|call|general]]\n'] }))
+      .mockReturnValueOnce(
+        fakeMessageStream({ pieces: ['[[factual|call|general]]\n', 'Model Nine.'] }),
+      );
+    const text = await (await POST(post(FRESH_CHAT))).text();
+    expect(text).toContain('Model Nine.');
+    // One meta event: the empty first try sent nothing.
+    expect(text.split('event: meta').length - 1).toBe(1);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(doneLog().emptyAnswer).toBeUndefined();
+    expect(doneLog().fresh).toMatchObject({ outcome: 'ok', emptyRetry: true });
   });
 
   it('answers without results when the search fails', async () => {
