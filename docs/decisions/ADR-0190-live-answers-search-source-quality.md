@@ -1,0 +1,74 @@
+# ADR-0190: Live-answer web search prefers trusted sites (two searches at once)
+
+- **Status:** Proposed (not released: the 14 Dec 2026 local check passed on sources but failed on leaks; see
+  Validation)
+- **Date:** 2026-12-14
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.2 (to be bumped if released)
+- **Supersedes / superseded by:** none (extends ADR-0188)
+- **Releases:** web only. The Windows and Mac apps load the deployed site.
+
+## Context
+
+ADR-0188's search step (fast model, Anthropic's basic web search tool, one search, 3,500 ms deadline) cited AI-news
+aggregators and SEO blogs (blog.mean.ceo, buildfastwithai.com, theneuron.ai, aienews.org …). In a production test on
+14 Dec 2026, 4 of 20 answers carried a wrong or unconfirmed claim. For example, "Gemini 4 Argon" was given as
+Google's newest model in 1 of 4 runs; it is Gemini 4 Neon, from 18 Nov 2026.
+
+First attempt, the same day: a `blocked_domains` list of 12 aggregators, plus an instruction in the search step to
+trust the company's own site, then major outlets, then Wikipedia. Gemini became consistent (Neon 4 of 4), but other
+long-tail sites took the blocked ones' place, and news and CEO answers still had unconfirmed claims. With one search,
+the provider's result list decides what the step can use: an instruction cannot bring in primary sources that are not
+in the results, and a block-list (at most 64 sites) cannot cover the long tail.
+
+## Decision
+
+1. **Two searches at once** (`lookUpFreshFacts()` in `server/freshFacts.ts`), each `max_uses` 1, under the same
+   deadline, with the same fixed system text and the same sentence (privacy unchanged):
+   - **A, trusted:** `allowed_domains` = `SEARCH_ALLOWED_DOMAINS` (`server/searchDomains.ts`): the big AI and tech
+     companies' own sites, major news outlets and Wikipedia; 61 sites.
+   - **B, open:** `blocked_domains` = `SEARCH_BLOCKED_DOMAINS`, with the source-ranking instruction.
+2. **Selection** (`chooseSearch()`): A as soon as it ends with results. When B ends with results first, A still gets
+   `FRESH_PREFER_TRUSTED_MS` (500 ms), never past the deadline; then B. When one finds nothing, the other is waited
+   for; when neither finds anything, the answer goes on without results (ADR-0188, unchanged). The search not used
+   is stopped.
+3. **Counting and log:** one looked-up question counts as one search against the 30-a-day cap. The log's `fresh`
+   gains `used` ('A', 'B' or 'none') and `a` / `b` (each search's outcome and ms); `searches` is both requests'
+   billed searches. No question, query, digest or site in the log.
+4. **Notes:** a blocked site is never named; a trusted search names only allowed sites.
+5. **A refused second search** (`max_uses_exceeded`, when the model asks for a second search) no longer fails the
+   step if the first search returned results (`readSearchDigest()` in `server/claude.ts`).
+6. **Not changed:** the answer contract and prompt files, `FRESH_DEADLINE_MS`, the daily cap, `needsFreshInfo()`.
+
+The API rejects an `allowed_domains` list that names a site Anthropic's crawler may not read. On 14 Dec 2026 it
+rejected 21: reuters.com, apnews.com, nytimes.com, wsj.com, ft.com, bbc.com, bbc.co.uk, theguardian.com,
+theverge.com, wired.com, arstechnica.com, economist.com, businessinsider.com, marketwatch.com, politico.com,
+zdnet.com, latimes.com, usatoday.com, theatlantic.com, newscientist.com and pcmag.com. They are not on the list; a
+unit test keeps the main ones out, since one such site would fail every trusted request.
+
+## Consequences
+
+- About twice the search cost per looked-up question (two billed searches, about $0.02 more), with no added wait.
+- Questions the trusted sites do not cover (sport, local news) fall back to B.
+- The list needs care: a site that later blocks Anthropic's crawler makes every trusted request fail with a 400
+  (the step then uses B).
+
+## Validation
+
+Local check, 14 Dec 2026 (`next start`, production database and key), 22 looked-up answers (5 questions × 4, plus 2
+Node.js):
+
+- A used in 20 of 22, B in 1, neither in 1 (both searches at the deadline: 1 of 22).
+- A's Note sites were all on the allowed list (cnbc.com, fortune.com, finance.yahoo.com, anthropic.com,
+  en.wikipedia.org, blog.google, deepmind.google, time.com, techcrunch.com, nodejs.org …).
+- Gemini: Neon 4 of 4.
+- In questions 1, 2, 4 and 5, 2 of 16 answers had an unconfirmed claim (both CEO answers: "Altman still oversees
+  finance, research and consumer hardware").
+- First words: 4.0 to 6.4 s locally, the same as before.
+- 0 empty answers.
+- **Failed:** 3 of 22 answers opened with self-talk about the hidden label line ("Hmm, wait — the type should
+  reflect the question… Correcting:"). These lines are longer than ADR-0189's 100-character limit, so they were not
+  dropped. None were seen in about 75 searched answers earlier the same day. A likely but unproven cause is that
+  results from official sites make the model debate the label's source ("general" or "docs").
+
+Not released. Before a release: stop this self-talk deterministically (for example, drop a line that speaks of the
+label's fields before the first answer line, whatever its length), then re-check.

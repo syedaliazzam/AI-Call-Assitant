@@ -2,7 +2,8 @@
  * Tests ADR-0188's web search step in apps/web/app/api/answer/route.ts, with sign-in, the Anthropic SDK, the
  * switch and the counts mocked (no real request, no database):
  * - a question about the latest things, with the switch on and under the cap, gets the 'status' event first (before
- *   'meta'), one search with the question alone, and an answer whose prompt tail holds <web_results>;
+ *   'meta'), one lookup with the question alone (ADR-0190: two search requests at once, trusted and open, counted
+ *   once), and an answer whose prompt tail holds <web_results>;
  * - the answer still comes, without results, when the search fails or passes the deadline;
  * - with the switch off, at the cap, or for a question that is not about the latest things, there is no status and
  *   no search, and the prompt is the one without results;
@@ -143,6 +144,25 @@ const SEARCH_REPLY = {
   },
 };
 
+/** ADR-0190: the trusted search's reply when its sites do not answer (the open search's results are used). */
+const TRUSTED_NONE = {
+  ...SEARCH_REPLY,
+  content: [
+    ...SEARCH_REPLY.content.slice(0, 2),
+    { type: 'text', text: 'NO_RESULTS', citations: null },
+  ],
+};
+
+/**
+ * ADR-0190: makes the two searches of a lookup reply: the trusted one (allowed_domains) finds nothing on its sites,
+ * the open one finds the invented digest.
+ */
+function searchReplies(): void {
+  createMock.mockImplementation(async (body: { tools: { allowed_domains?: string[] }[] }) =>
+    body.tools[0]?.allowed_domains ? TRUSTED_NONE : SEARCH_REPLY,
+  );
+}
+
 /**
  * A POST /api/answer request.
  *
@@ -195,14 +215,15 @@ beforeEach(() => {
 
 describe('POST /api/answer: web search for the latest things (ADR-0188)', () => {
   it("sends 'status' before 'meta', searches with the question alone, and answers from the results", async () => {
-    createMock.mockResolvedValue(SEARCH_REPLY);
+    searchReplies();
     const text = await (await POST(post(FRESH_CHAT))).text();
     expect(text.indexOf('event: status\ndata: {"state":"checking"}')).toBe(0);
     expect(text.indexOf('event: status')).toBeLessThan(text.indexOf('event: meta'));
     expect(text).toContain('Model Nine.');
-    // The search: the fast model, the question alone.
-    const sent = JSON.stringify(createMock.mock.calls[0]![0]);
-    expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
+    // The searches (ADR-0190: trusted and open at once): the fast model, the question alone.
+    expect(createMock).toHaveBeenCalledTimes(2);
+    const sent = JSON.stringify(createMock.mock.calls.map(([body]) => body));
+    for (const [body] of createMock.mock.calls) expect(body.model).toBe('claude-haiku-5-5');
     expect(sent).toContain('SECRETQ');
     for (const secret of [
       'SECRET-COMPANY',
@@ -223,9 +244,19 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
   });
 
   it('logs the step as flags, counts and timings, never its text', async () => {
-    createMock.mockResolvedValue(SEARCH_REPLY);
+    searchReplies();
     await (await POST(post(FRESH_CHAT))).text();
-    expect(doneLog().fresh).toMatchObject({ fired: true, ran: true, outcome: 'ok', searches: 1 });
+    // ADR-0190: both searches ran (billed), the open one's results were used; one counts against the cap.
+    expect(doneLog().fresh).toMatchObject({
+      fired: true,
+      ran: true,
+      outcome: 'ok',
+      searches: 2,
+      used: 'B',
+      a: { outcome: 'none' },
+      b: { outcome: 'ok' },
+    });
+    expect(searches.count).toHaveBeenCalledWith('u1', 1);
     expect(typeof (doneLog().fresh as { ms: unknown }).ms).toBe('number');
     const logged = JSON.stringify([
       vi.mocked(console.info).mock.calls,
@@ -238,7 +269,7 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
   });
 
   it('flags a reply with no answer text in the log, and only such a reply', async () => {
-    createMock.mockResolvedValue(SEARCH_REPLY);
+    searchReplies();
     await (await POST(post(FRESH_CHAT))).text();
     expect(doneLog().emptyAnswer).toBeUndefined();
 
@@ -249,14 +280,15 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
     createMock.mockClear();
     await (await POST(post(FRESH_CHAT))).text();
     expect(doneLog().emptyAnswer).toBe(true);
-    // ADR-0189: the searched reply was asked again once (both tries empty here), with no second search.
+    // ADR-0189: the searched reply was asked again once (both tries empty here), with no second lookup (one
+    // lookup is two search requests since ADR-0190).
     expect(streamMock).toHaveBeenCalledTimes(2);
-    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledTimes(2);
     expect(doneLog().fresh).toMatchObject({ outcome: 'ok', emptyRetry: true });
   });
 
   it('answers from the second try when the first searched reply had no text (ADR-0189)', async () => {
-    createMock.mockResolvedValue(SEARCH_REPLY);
+    searchReplies();
     streamMock
       .mockReturnValueOnce(fakeMessageStream({ pieces: ['[[factual|call|general]]\n'] }))
       .mockReturnValueOnce(
@@ -266,7 +298,7 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
     expect(text).toContain('Model Nine.');
     // One meta event: the empty first try sent nothing.
     expect(text.split('event: meta').length - 1).toBe(1);
-    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledTimes(2);
     expect(doneLog().emptyAnswer).toBeUndefined();
     expect(doneLog().fresh).toMatchObject({ outcome: 'ok', emptyRetry: true });
   });
@@ -344,7 +376,7 @@ describe('POST /api/answer: web search for the latest things (ADR-0188)', () => 
   });
 
   it("looks up the other side's last line on a key press, and never a screenshot", async () => {
-    createMock.mockResolvedValue(SEARCH_REPLY);
+    searchReplies();
     const text = await (
       await POST(
         post({
