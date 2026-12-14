@@ -1,9 +1,8 @@
 # ADR-0189: Live answers drop self-talk before the first line, and ask again once after an empty searched reply
 
-- **Status:** Proposed (not released: the 14 Dec 2026 check found one leak the first version missed; the extended
-  rule is unit-tested but not yet re-checked against real replies)
+- **Status:** Accepted (released 14 Dec 2026, after a re-check of the extended rule against real replies)
 - **Date:** 2026-12-14
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.2 (to be bumped when released)
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §7.2 (version 4.103.0)
 - **Supersedes / superseded by:** none (extends ADR-0103, ADR-0143 and ADR-0188)
 - **Releases:** web only. The Windows and Mac apps load the deployed site.
 
@@ -73,5 +72,7 @@ evaluation run.
 - `tests/unit/api/answer.fresh.route.test.ts`: one meta event and one search when the second try answers.
 - Real replies, 14 Dec 2026: before the change 2 of 24 and 0 of 35 searched replies leaked, and 2 of 35 were empty.
   With the first version of the rule (locally, same database and key), 1 of 35 leaked, with 0 empty and 5 searches at
-  the deadline (local network; 0 of 59 on production). The extended rule has not yet been re-checked against real
-  replies.
+  the deadline (local network; 0 of 59 on production). With the extended rule (locally, 14 Dec 2026): 0 of 35
+  searched replies leaked, 0 were empty (no second try was needed), and 3 searches reached the deadline. Leading text
+  was dropped in 3 replies; each still opened with a whole first line that answered the question, so no real first
+  line was lost. The 9 replies without a search (3 questions, 3 times each) were unchanged.
