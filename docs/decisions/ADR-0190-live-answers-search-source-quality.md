@@ -80,3 +80,17 @@ Node.js):
   results from official sites make the model debate the label's source ("general" or "docs").
 
 Decision 6 was added for this (the guard change). Its re-check is below.
+
+Re-check, 14 Dec 2026 (same set run twice, 44 looked-up answers, `next start`, production database and key):
+
+- Leaks: 1 of 44. One CEO answer opened with "Hmm, I'm not sure of that one." followed by "Let me restate: … Correct
+  header:". The first line can be an answer, so it was shown, and lines after a shown line are never checked.
+- Lines dropped: 3, all self-talk, with no false drops. Two were label talk caught only by decision 6, one of them
+  about 300 characters long.
+- Search used: A in 37 of 44, B in 3, neither in 4. All 4 deadline hits (9%) came in the first pass, against 1 of
+  22 before. Search time is set by the provider; the guard does not touch the search.
+- First words: 3.9 to 5.9 s in the second pass. The first pass ran to 12.6 s: the deadline hits, plus one wait of
+  about 9 s before the stream opened. The guard added wait only when it dropped a line, 0.3 to 1.0 s.
+- **Failed** on facts at the deadline. An answer with no search results falls back to the model's own knowledge:
+  "GPT-5" and "GPT-4o" as OpenAI's latest, and "the Gemini 2.5 series" as Google's latest. One searched Gemini answer
+  also named Gemini 4 Live (2 December) as the latest instead of Neon. Not released.
