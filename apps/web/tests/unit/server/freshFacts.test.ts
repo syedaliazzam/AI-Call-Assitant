@@ -1,6 +1,7 @@
 /**
- * Tests ADR-0188's web search step: searchDigest() and readSearchDigest() in apps/web/src/server/claude.ts, and
- * freshQuestion(), lookUpFreshFacts() and withFreshFacts() in apps/web/src/server/freshFacts.ts. The Anthropic SDK
+ * Tests ADR-0188's web search step: searchDigest() and readSearchDigest() in apps/web/src/server/claude.ts,
+ * freshQuestion(), lookUpFreshFacts(), chooseSearch() and withFreshFacts() in apps/web/src/server/freshFacts.ts, and the
+ * site lists in apps/web/src/server/searchDomains.ts. The Anthropic SDK
  * is mocked (no real request), and so are the switch and the counts (no database).
  * - The request carries the fixed system text and the question sentence alone: never the CV, documents,
  *   transcript, session details, instructions or anyone's name or company; one basic web search at most, 400 tokens.
@@ -12,6 +13,11 @@
  * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results;
  *   ADR-0189: a searched reply with no text is asked again once with the same results (nothing of the empty try
  *   is sent), and the first try is stopped when the browser leaves.
+ * - ADR-0190: two searches run at once, A on the trusted sites (allowed_domains) and B on the open web
+ *   (blocked_domains); chooseSearch() uses A when it has results, waiting for it at most the grace time after B and
+ *   never past the deadline; one question counts once; both lists are plain host names the API accepts; a blocked
+ *   site never reaches the Note, a trusted search names only trusted sites, and a refused second search keeps the
+ *   first one's results.
  * All session, call and web text is invented.
  */
 import type Anthropic from '@anthropic-ai/sdk';
@@ -42,7 +48,10 @@ vi.stubEnv('KITE_MODEL_SMART', 'claude-sonnet-5-5');
 
 const { readSearchDigest, searchDigest, thinkingFor, NO_RESULTS_REPLY } =
   await import('@/server/claude');
+const { isAllowedSite, isBlockedSite, SEARCH_ALLOWED_DOMAINS, SEARCH_BLOCKED_DOMAINS } =
+  await import('@/server/searchDomains');
 const {
+  chooseSearch,
   FRESH_DAILY_SEARCHES,
   FRESH_DEADLINE_MS,
   FRESH_QUESTION_MAX_CHARS,
@@ -268,7 +277,14 @@ describe('searchDigest', () => {
       max_tokens: 400,
       system: searchSystem(AS_OF),
       messages: [{ role: 'user', content: "What's the latest model Example Labs released?" }],
-      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+      tools: [
+        {
+          type: 'web_search_20250305',
+          name: 'web_search',
+          max_uses: 1,
+          blocked_domains: [...SEARCH_BLOCKED_DOMAINS],
+        },
+      ],
       thinking: thinkingFor('fast'),
     });
     // Not retried: the deadline is short.
@@ -324,6 +340,180 @@ const PRIVATE_REQUEST: AnswerRequest = {
   ],
 };
 
+describe('source quality (ADR-0190)', () => {
+  it('leaves blocked sites out of the Note, whether cited or only found', () => {
+    const cited = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock(['https://blog.mean.ceo/x', 'https://www.example.com/a']),
+        textBlock('- Model Nine is the newest (example.com, 2 Dec 2026)', [
+          'https://blog.mean.ceo/x',
+          'https://www.example.com/a',
+        ]),
+      ]),
+      AS_OF,
+    );
+    expect(cited.digest?.sources).toEqual(['example.com']);
+    const found = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock([
+          'https://news.theneuron.ai/y',
+          'https://www.buildfastwithai.com/z',
+          'https://news.example.org/b',
+        ]),
+        textBlock('- Model Nine is the newest (news.example.org, 3 Dec 2026)'),
+      ]),
+      AS_OF,
+    );
+    expect(found.digest?.sources).toEqual(['news.example.org']);
+  });
+
+  it('blocks each listed site and its subdomains, and nothing else', () => {
+    for (const host of ['mean.ceo', 'blog.mean.ceo', 'BuildFastWithAI.com', 'news.theneuron.ai']) {
+      expect(isBlockedSite(host)).toBe(true);
+    }
+    for (const host of [
+      'notmean.ceo',
+      'mean.ceo.example.com',
+      'openai.com',
+      'anthropic.com',
+      'blog.google',
+      'reuters.com',
+      'en.wikipedia.org',
+    ]) {
+      expect(isBlockedSite(host)).toBe(false);
+    }
+  });
+
+  it('lists plain host names the API accepts, at most 64, no duplicates, no primary source', () => {
+    expect(SEARCH_BLOCKED_DOMAINS.length).toBeGreaterThan(0);
+    expect(SEARCH_BLOCKED_DOMAINS.length).toBeLessThanOrEqual(64);
+    expect(new Set(SEARCH_BLOCKED_DOMAINS).size).toBe(SEARCH_BLOCKED_DOMAINS.length);
+    for (const domain of SEARCH_BLOCKED_DOMAINS) {
+      // No scheme, port, path, wildcard, "www." or capital letter; at least two labels.
+      expect(domain).toMatch(/^(?!www\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/);
+    }
+    for (const primary of ['openai.com', 'anthropic.com', 'google.com', 'wikipedia.org']) {
+      expect(SEARCH_BLOCKED_DOMAINS).not.toContain(primary);
+    }
+  });
+
+  it('keeps a trusted list the API accepts: plain host names, at most 64, none blocked', () => {
+    expect(SEARCH_ALLOWED_DOMAINS.length).toBeGreaterThan(0);
+    expect(SEARCH_ALLOWED_DOMAINS.length).toBeLessThanOrEqual(64);
+    expect(new Set(SEARCH_ALLOWED_DOMAINS).size).toBe(SEARCH_ALLOWED_DOMAINS.length);
+    for (const domain of SEARCH_ALLOWED_DOMAINS) {
+      expect(domain).toMatch(/^(?!www\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/);
+      expect(isBlockedSite(domain)).toBe(false);
+    }
+    for (const primary of ['openai.com', 'anthropic.com', 'blog.google', 'wikipedia.org']) {
+      expect(SEARCH_ALLOWED_DOMAINS).toContain(primary);
+    }
+    // The API rejected these on 14 Dec 2026 ("not accessible to our user agent"): one would fail every request.
+    for (const refused of [
+      'reuters.com',
+      'apnews.com',
+      'nytimes.com',
+      'wsj.com',
+      'ft.com',
+      'bbc.com',
+      'theverge.com',
+      'wired.com',
+      'theguardian.com',
+      'usatoday.com',
+    ]) {
+      expect(SEARCH_ALLOWED_DOMAINS).not.toContain(refused);
+    }
+    expect(isAllowedSite('en.wikipedia.org')).toBe(true);
+    expect(isAllowedSite('blog.mean.ceo')).toBe(false);
+  });
+
+  it('sends the trusted list alone for a trusted search, the block-list alone for an open one', async () => {
+    createMock.mockResolvedValue(GOOD);
+    await searchDigest({ ...input(), sources: 'trusted' });
+    await searchDigest(input());
+    const [trusted, open] = createMock.mock.calls.map(([body]) => body.tools[0]);
+    expect(trusted).toEqual({
+      type: 'web_search_20250305',
+      name: 'web_search',
+      max_uses: 1,
+      allowed_domains: [...SEARCH_ALLOWED_DOMAINS],
+    });
+    expect(open).toEqual({
+      type: 'web_search_20250305',
+      name: 'web_search',
+      max_uses: 1,
+      blocked_domains: [...SEARCH_BLOCKED_DOMAINS],
+    });
+  });
+
+  it('names only trusted sites in a trusted search Note', () => {
+    const read = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock(['https://blog.google/a', 'https://unknown.example/b']),
+        textBlock('- Model Nine is the newest (blog.google, 18 Nov 2026)', [
+          'https://blog.google/a',
+          'https://unknown.example/b',
+        ]),
+      ]),
+      AS_OF,
+      'trusted',
+    );
+    expect(read.digest?.sources).toEqual(['blog.google']);
+  });
+
+  it('keeps the results when the model asked for a second search that max_uses refused', () => {
+    const read = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock(['https://www.example.com/a']),
+        { ...SEARCH_USE, id: 'srvtoolu_2' },
+        {
+          type: 'web_search_tool_result',
+          tool_use_id: 'srvtoolu_2',
+          content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' },
+        },
+        textBlock('- Model Nine is the newest (example.com, 2 Dec 2026)', [
+          'https://www.example.com/a',
+        ]),
+      ]),
+      AS_OF,
+    );
+    expect(read.outcome).toBe('ok');
+    expect(read.digest?.digest).toBe('- Model Nine is the newest (example.com, 2 Dec 2026)');
+    expect(read.digest?.sources).toEqual(['example.com']);
+    // Any other error still fails the search.
+    const failed = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        {
+          type: 'web_search_tool_result',
+          tool_use_id: 'srvtoolu_1',
+          content: { type: 'web_search_tool_result_error', error_code: 'unavailable' },
+        },
+        textBlock('- Something'),
+      ]),
+      AS_OF,
+    );
+    expect(failed.outcome).toBe('error');
+  });
+
+  it('tells the search step which sources to trust, and holds only the date', () => {
+    const system = searchSystem(AS_OF);
+    expect(system).toContain("the subject's own site");
+    expect(system).toContain('major news outlets and wire services');
+    expect(system).toContain('Skip newsletters, AI news roundups, SEO and listicle blogs');
+    expect(system).toContain("follow the subject's own site");
+    // Still one search and the same reply shape.
+    expect(system).toContain('Run one web search.');
+    expect(system).toContain('"- fact (site, page date)"');
+    expect(system).toBe(searchSystem(AS_OF));
+    expect(system).toContain(`Today's date: ${AS_OF}.`);
+  });
+});
+
 describe('the search request holds only the question (privacy)', () => {
   it('never sends the CV, documents, transcript, session details or names', async () => {
     createMock.mockResolvedValue(GOOD);
@@ -345,7 +535,9 @@ describe('the search request holds only the question (privacy)', () => {
       },
     );
     await lookup.result;
-    const sent = JSON.stringify(createMock.mock.calls[0]![0]);
+    // ADR-0190: both requests (trusted and open) carry the sentence alone.
+    expect(createMock).toHaveBeenCalledTimes(2);
+    const sent = JSON.stringify(createMock.mock.calls.map(([body]) => body));
     for (const secret of [
       'Ottoline',
       'Quentin',
@@ -438,6 +630,82 @@ function deps(overrides: Partial<FreshDeps> = {}): FreshDeps {
   };
 }
 
+/**
+ * ADR-0190: a fake search that ends after a set time, with or without results, per site filter. It stops when its
+ * signal aborts ('timeout' for the deadline, 'error' when stopped because the other search was used), as the real
+ * searchDigest() does.
+ *
+ * @param plan For 'trusted' and 'open': [ms until it ends, whether it finds results].
+ * @returns The fake.
+ */
+function plannedSearch(plan: Record<'trusted' | 'open', [number, boolean]>): FreshDeps['search'] {
+  return vi.fn<FreshDeps['search']>(
+    (sent, stats) =>
+      new Promise((resolve) => {
+        const sources = sent.sources ?? 'open';
+        const [ms, found] = plan[sources];
+        let ended = false;
+        const timer = setTimeout(() => {
+          ended = true;
+          stats!.outcome = found ? 'ok' : 'none';
+          stats!.searches = 1;
+          resolve(
+            found ? { digest: '- A fact', sources: [`${sources}.example`], asOf: AS_OF } : null,
+          );
+        }, ms);
+        sent.signal.addEventListener('abort', () => {
+          // Like the real request: stopping a search that has ended changes nothing.
+          if (ended) return;
+          clearTimeout(timer);
+          const reason: unknown = sent.signal.reason;
+          stats!.outcome =
+            reason instanceof DOMException && reason.name === 'TimeoutError' ? 'timeout' : 'error';
+          resolve(null);
+        });
+      }),
+  );
+}
+
+/** A search's result, as chooseSearch() reads it. */
+interface SearchResult {
+  /** The digest, or null when the search found nothing. */
+  digest: import('@/server/claude').SearchDigest | null;
+}
+
+describe('chooseSearch (ADR-0190)', () => {
+  /**
+   * A result that ends after `ms`.
+   *
+   * @param ms    When it ends.
+   * @param found Whether it has results.
+   * @returns The promise.
+   */
+  const after = (ms: number, found: boolean) =>
+    new Promise<SearchResult>((resolve) =>
+      setTimeout(
+        () => resolve({ digest: found ? { digest: 'x', sources: [], asOf: AS_OF } : null }),
+        ms,
+      ),
+    );
+
+  it('picks A at once when it ends first with results', async () => {
+    const started = performance.now();
+    expect(await chooseSearch(after(5, true), after(300, true), 50)).toBe('A');
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('gives A the grace time after B, then picks B', async () => {
+    expect(await chooseSearch(after(30, true), after(5, true), 100)).toBe('A');
+    expect(await chooseSearch(after(300, true), after(5, true), 20)).toBe('B');
+  });
+
+  it('picks the one with results, or none', async () => {
+    expect(await chooseSearch(after(5, false), after(20, true), 10)).toBe('B');
+    expect(await chooseSearch(after(40, true), after(5, false), 10)).toBe('A');
+    expect(await chooseSearch(after(5, false), after(10, false), 10)).toBe('none');
+  });
+});
+
 /** lookUpFreshFacts()'s input. */
 const LOOKUP = {
   question: "What's the newest Example Labs model?",
@@ -484,14 +752,21 @@ describe('lookUpFreshFacts', () => {
     expect(await lookup.allowed).toBe(true);
     const { facts, log } = await lookup.result;
     expect(facts?.sources).toEqual(['example.com']);
-    expect(log).toMatchObject({ fired: true, ran: true, outcome: 'ok', searches: 1 });
-    const [sent] = vi.mocked(fake.search).mock.calls[0]!;
-    expect(sent).toMatchObject({
-      model: 'claude-haiku-5-5',
-      question: LOOKUP.question,
-      asOf: AS_OF,
-      system: searchSystem(AS_OF),
-    });
+    // ADR-0190: two searches (trusted and open), the same sentence and system text; one against the cap.
+    expect(log).toMatchObject({ fired: true, ran: true, outcome: 'ok', searches: 2, used: 'A' });
+    expect(vi.mocked(fake.search).mock.calls.map(([sent]) => sent.sources)).toEqual([
+      'trusted',
+      'open',
+    ]);
+    for (const [sent] of vi.mocked(fake.search).mock.calls) {
+      expect(sent).toMatchObject({
+        model: 'claude-haiku-5-5',
+        question: LOOKUP.question,
+        asOf: AS_OF,
+        system: searchSystem(AS_OF),
+      });
+    }
+    expect(fake.countSearches).toHaveBeenCalledTimes(1);
     expect(fake.countSearches).toHaveBeenCalledWith('user-1', 1);
   });
 
@@ -509,7 +784,9 @@ describe('lookUpFreshFacts', () => {
     });
     const { facts, log } = await lookUpFreshFacts({ ...LOOKUP, deadlineMs: 20 }, fake).result;
     expect(facts).toBeNull();
-    expect(log).toMatchObject({ ran: true, outcome: 'timeout', searches: 0 });
+    expect(log).toMatchObject({ ran: true, outcome: 'timeout', searches: 0, used: 'none' });
+    expect(log.a?.outcome).toBe('timeout');
+    expect(log.b?.outcome).toBe('timeout');
     expect(log.ms).toBeGreaterThanOrEqual(15);
     expect(fake.countSearches).toHaveBeenCalledWith('user-1', 1);
   });
@@ -525,6 +802,58 @@ describe('lookUpFreshFacts', () => {
     const { log } = await lookUpFreshFacts(LOOKUP, fake).result;
     expect(log.outcome).toBe('error');
     expect(fake.countSearches).not.toHaveBeenCalled();
+  });
+
+  it('uses the trusted search when it has results, even after the open one (ADR-0190)', async () => {
+    const fake = deps({ search: plannedSearch({ trusted: [40, true], open: [5, true] }) });
+    const { facts, log } = await lookUpFreshFacts({ ...LOOKUP, preferTrustedMs: 200 }, fake).result;
+    expect(log.used).toBe('A');
+    expect(facts?.sources).toEqual(['trusted.example']);
+    expect(log.a?.outcome).toBe('ok');
+    expect(log.b?.outcome).toBe('ok');
+  });
+
+  it('uses the open search when the trusted one is not back within the grace time (ADR-0190)', async () => {
+    const fake = deps({ search: plannedSearch({ trusted: [400, true], open: [5, true] }) });
+    const { facts, log } = await lookUpFreshFacts({ ...LOOKUP, preferTrustedMs: 30 }, fake).result;
+    expect(log.used).toBe('B');
+    expect(facts?.sources).toEqual(['open.example']);
+    // B's 5 ms plus the 30 ms grace, not A's 400 ms; A is stopped.
+    expect(log.ms).toBeLessThan(200);
+    expect(log.a?.outcome).toBe('error');
+    expect(fake.countSearches).toHaveBeenCalledWith('user-1', 1);
+  });
+
+  it('waits for the other search when one finds nothing, and uses neither when both find nothing (ADR-0190)', async () => {
+    const openOnly = await lookUpFreshFacts(
+      { ...LOOKUP, preferTrustedMs: 10 },
+      deps({ search: plannedSearch({ trusted: [5, false], open: [40, true] }) }),
+    ).result;
+    expect(openOnly.log.used).toBe('B');
+    expect(openOnly.facts?.sources).toEqual(['open.example']);
+    // B found nothing: A is waited for past the grace time.
+    const trustedLate = await lookUpFreshFacts(
+      { ...LOOKUP, preferTrustedMs: 10 },
+      deps({ search: plannedSearch({ trusted: [60, true], open: [5, false] }) }),
+    ).result;
+    expect(trustedLate.log.used).toBe('A');
+    const neither = await lookUpFreshFacts(
+      LOOKUP,
+      deps({ search: plannedSearch({ trusted: [5, false], open: [10, false] }) }),
+    ).result;
+    expect(neither.facts).toBeNull();
+    expect(neither.log).toMatchObject({ used: 'none', outcome: 'none' });
+  });
+
+  it('never waits for the trusted search past the deadline (ADR-0190)', async () => {
+    const fake = deps({ search: plannedSearch({ trusted: [5_000, true], open: [5, true] }) });
+    const { log } = await lookUpFreshFacts(
+      { ...LOOKUP, deadlineMs: 60, preferTrustedMs: 5_000 },
+      fake,
+    ).result;
+    expect(log.used).toBe('B');
+    expect(log.ms).toBeLessThan(1_000);
+    expect(log.a?.outcome).toBe('timeout');
   });
 
   it('waits at most the measured deadline, capped at 5 s', () => {

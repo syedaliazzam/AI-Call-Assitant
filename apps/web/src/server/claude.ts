@@ -9,11 +9,12 @@
  *          plain text since ADR-0116); and countInputTokens(), the free token count a measurement
  *          uses (ADR-0067); jsonBatch(), many JSON requests as one Message Batch at half price (the
  *          evaluations' graders only, 30 Nov 2026); searchDigest(), ADR-0188's web search step for a
- *          time-sensitive live question (Anthropic's web search tool, the question sentence alone).
+ *          time-sensitive live question (Anthropic's web search tool, the question sentence alone; a trusted or
+ *          an open site filter, ADR-0190).
  * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts
  *          (Day 5); scripts/verify-warm.ts, scripts/verify-answer-cache.ts,
  *          scripts/eval-answers.ts (developer-only)
- * Depends on: @anthropic-ai/sdk, src/server/env.ts (ANTHROPIC_API_KEY)
+ * Depends on: @anthropic-ai/sdk, src/server/env.ts (ANTHROPIC_API_KEY), src/server/searchDomains.ts (ADR-0190)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6.3 (prompt caching), §7.2 (server rules)
  *
  * Prompt caching, in short:
@@ -35,6 +36,12 @@ import {
 } from '@kite/shared';
 import { getClaudeEnv } from './env';
 import { readJsonPrefix } from './jsonPrefix';
+import {
+  isAllowedSite,
+  isBlockedSite,
+  SEARCH_ALLOWED_DOMAINS,
+  SEARCH_BLOCKED_DOMAINS,
+} from './searchDomains';
 
 /** Server time limit for one Claude reply (architecture §7.2: "Set a 60 s timeout"). */
 export const CLAUDE_TIMEOUT_MS = 60_000;
@@ -484,6 +491,29 @@ export const MAX_DIGEST_SOURCES = 3;
 /** ADR-0188: most characters of a source's host name; a longer one is left out (it bounds the prompt's size). */
 export const MAX_SITE_CHARS = 64;
 
+/**
+ * ADR-0190: which sites a search reads. 'trusted' (request A): only SEARCH_ALLOWED_DOMAINS, the companies' own sites,
+ * major news outlets and Wikipedia. 'open' (request B, and every search before ADR-0190): the whole web but
+ * SEARCH_BLOCKED_DOMAINS.
+ */
+export type SearchSources = 'trusted' | 'open';
+
+/**
+ * ADR-0190: the search tool's site filter for a search: the allow-list for 'trusted', the block-list for 'open' (the
+ * API takes one or the other, never both).
+ *
+ * @param sources Which sites the search reads.
+ * @returns The tool's domain field.
+ * Called from: searchDigest()
+ */
+function siteFilter(
+  sources: SearchSources,
+): { allowed_domains: string[] } | { blocked_domains: string[] } {
+  return sources === 'trusted'
+    ? { allowed_domains: [...SEARCH_ALLOWED_DOMAINS] }
+    : { blocked_domains: [...SEARCH_BLOCKED_DOMAINS] };
+}
+
 /** ADR-0188: what the search step replies when the results do not answer the question (no digest then). */
 export const NO_RESULTS_REPLY = 'NO_RESULTS';
 
@@ -499,6 +529,8 @@ export interface SearchDigestInput {
   asOf: string;
   /** Aborts the request: the route's signal and the search's deadline together. */
   signal: AbortSignal;
+  /** ADR-0190: which sites the search reads (default 'open'). */
+  sources?: SearchSources;
 }
 
 /** ADR-0188: what searchDigest() found. Never logged (counts only). */
@@ -560,19 +592,40 @@ function clampDigest(text: string, max: number): string {
 }
 
 /**
+ * ADR-0190: whether a search result block is the tool's "max_uses_exceeded" error: the model asked for a second
+ * search, which max_uses 1 refuses. The first search's results still stand.
+ *
+ * @param content A web_search_tool_result block's content.
+ * @returns True for that error.
+ * Called from: readSearchDigest()
+ */
+function isSecondSearchRefused(content: unknown): boolean {
+  return (
+    typeof content === 'object' &&
+    content !== null &&
+    !Array.isArray(content) &&
+    (content as { error_code?: unknown }).error_code === 'max_uses_exceeded'
+  );
+}
+
+/**
  * ADR-0188: reads the web search step's reply: the text written after the last search result (with its citations),
  * as at most DIGEST_MAX_CHARS characters, and the sites it cites (or, without citations, the sites of the results).
+ * ADR-0190: never a blocked site, and for a 'trusted' search only allowed sites.
  * No digest when no search ran, a search failed (its result is an error object, with HTTP 200), the reply was
- * refused or paused, or the results did not answer the question (NO_RESULTS_REPLY).
+ * refused or paused, or the results did not answer the question (NO_RESULTS_REPLY). ADR-0190: a refused second
+ * search ("max_uses_exceeded") is not a failure when the first one returned results.
  *
  * @param message The API's reply.
  * @param asOf    Today's date in words.
+ * @param sources Which sites the search read (default 'open').
  * @returns The digest (or null), how it ended and the searches the API ran.
  * Called from: searchDigest(); tests
  */
 export function readSearchDigest(
   message: Anthropic.Message,
   asOf: string,
+  sources: SearchSources = 'open',
 ): { digest: SearchDigest | null; outcome: SearchOutcome; searches: number } {
   const ran = message.content.filter(
     (block) => block.type === 'server_tool_use' && block.name === 'web_search',
@@ -581,14 +634,16 @@ export function readSearchDigest(
   if (message.stop_reason === 'refusal' || message.stop_reason === 'pause_turn') {
     return { digest: null, outcome: 'error', searches };
   }
-  const results = message.content.flatMap((block, index) =>
+  const all = message.content.flatMap((block, index) =>
     block.type === 'web_search_tool_result' ? [{ block, index }] : [],
   );
+  const results = all.filter(({ block }) => !isSecondSearchRefused(block.content));
   if (results.some(({ block }) => !Array.isArray(block.content))) {
     return { digest: null, outcome: 'error', searches };
   }
   if (ran === 0 || results.length === 0) return { digest: null, outcome: 'none', searches };
-  const after = message.content.slice(results.at(-1)!.index + 1);
+  // The digest is the text after the last result block, a refused second search's included.
+  const after = message.content.slice(all.at(-1)!.index + 1);
   const text = after
     .map((block) => (block.type === 'text' ? block.text : ''))
     .join('')
@@ -609,8 +664,11 @@ export function readSearchDigest(
   const found = results.flatMap(({ block }) =>
     Array.isArray(block.content) ? block.content.map((result) => result.url) : [],
   );
+  // ADR-0190: a blocked site never reaches the Note, and a trusted search names only allowed sites, even if the
+  // search provider let another page through.
   const sites = [...new Set((cited.length > 0 ? cited : found).map(siteOf))].filter(
-    (site): site is string => site !== null,
+    (site): site is string =>
+      site !== null && !isBlockedSite(site) && (sources === 'open' || isAllowedSite(site)),
   );
   return {
     digest: {
@@ -626,6 +684,7 @@ export function readSearchDigest(
 /**
  * ADR-0188: looks a live question up on the web: one non-streaming request with Anthropic's web search tool (the
  * basic version, no dynamic filtering, at most one search), the fixed system text and the question sentence alone.
+ * ADR-0190: `input.sources` picks the site filter: the trusted allow-list, or the open web without the block-list.
  * Never throws: every failure (an API error, a failed search, a refusal, a paused turn, an abort or the deadline)
  * gives null, and `stats` says which. Not retried: the deadline is short, and the answer goes on without it.
  *
@@ -645,12 +704,20 @@ export async function searchDigest(
         max_tokens: SEARCH_DIGEST_MAX_TOKENS,
         system: input.system,
         messages: [{ role: 'user', content: input.question }],
-        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+        tools: [
+          {
+            type: 'web_search_20250305',
+            name: 'web_search',
+            max_uses: 1,
+            // ADR-0190: the provider applies the filter itself (no extra search, no extra wait).
+            ...siteFilter(input.sources ?? 'open'),
+          },
+        ],
         thinking: thinkingFor('fast'),
       },
       { signal: input.signal, maxRetries: 0 },
     );
-    const read = readSearchDigest(message, input.asOf);
+    const read = readSearchDigest(message, input.asOf, input.sources ?? 'open');
     stats.outcome = read.outcome;
     stats.searches = read.searches;
     stats.usage = toAnswerUsage(message.usage);

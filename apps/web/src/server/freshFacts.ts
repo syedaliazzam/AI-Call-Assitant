@@ -3,7 +3,8 @@
  * Purpose: ADR-0188: the web search step of a live answer. For a typed question or the other side's last line that
  *          asks about something that changes over time (needsFreshInfo() in @kite/shared), unless an admin turned the
  *          "Web search for live answers" switch off (it is on by default), and while the user is under the daily cap,
- *          it asks Claude to look the question up (searchDigest() in claude.ts) with the question sentence alone, waits at most
+ *          it asks Claude to look the question up (searchDigest() in claude.ts) with the question sentence alone (twice
+ *          at once since ADR-0190: on trusted sites and on the open web, preferring the trusted results), waits at most
  *          FRESH_DEADLINE_MS, and hands the answer's prompt a short dated digest (webResultsLines() in prompt.ts).
  *          Without results (off, capped, nothing found, an error or the deadline) the answer goes on as before.
  * Used by: app/api/answer/route.ts; tests
@@ -11,7 +12,8 @@
  *             (searchDigest), src/server/prompt.ts (dayInWords), src/server/modelAccess.ts (getWebSearchEnabled),
  *             src/server/usage.ts (searchesToday, countSearches)
  * Architecture: docs/decisions/ADR-0188-live-answers-today-and-web-search.md;
- *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md (the second try)
+ *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md (the second try);
+ *               docs/decisions/ADR-0190-live-answers-search-source-quality.md (which sources the search trusts)
  *
  * Privacy: the search request carries the fixed system text below and ONE sentence (at most
  * FRESH_QUESTION_MAX_CHARS characters): never the CV, documents, transcript, session details, user instructions,
@@ -21,7 +23,12 @@
 import 'server-only';
 import { needsFreshInfo, type AnswerRequest } from '@kite/shared';
 import type { ReplyStatus } from './answer-meta';
-import { searchDigest, type SearchDigest, type SearchDigestStats } from './claude';
+import {
+  searchDigest,
+  type SearchDigest,
+  type SearchDigestStats,
+  type SearchSources,
+} from './claude';
 import { getWebSearchEnabled } from './modelAccess';
 import { dayInWords } from './prompt';
 import { countSearches, searchesToday } from './usage';
@@ -34,7 +41,16 @@ import { countSearches, searchesToday } from './usage';
  */
 export const FRESH_DEADLINE_MS = 3_500;
 
-/** ADR-0188: web searches a user may run a day (UTC). Not part of the daily answer limit. */
+/**
+ * ADR-0190: how much longer, ms, the trusted search (A) is waited for once the open search (B) has results. Short, so
+ * a trusted answer is preferred without a noticeable wait; never past FRESH_DEADLINE_MS.
+ */
+export const FRESH_PREFER_TRUSTED_MS = 500;
+
+/**
+ * ADR-0188: web searches a user may run a day (UTC). Not part of the daily answer limit. ADR-0190: one looked-up
+ * question counts as one, though it runs two searches at once.
+ */
 export const FRESH_DAILY_SEARCHES = 30;
 
 /** ADR-0188: most characters of the question sentence sent to the search step. */
@@ -42,7 +58,11 @@ export const FRESH_QUESTION_MAX_CHARS = 300;
 
 /**
  * ADR-0188: the fixed system text of the search step. It holds nothing from the session: only how to search and
- * how to reply, and today's date (so a query about "the latest" can name the year).
+ * how to reply, and today's date (so a query about "the latest" can name the year). ADR-0190: it says which sources
+ * to trust (the subject's own site, then major news outlets and wire services, then Wikipedia), to skip aggregators,
+ * newsletters and SEO blogs, and to follow the subject's own site when sources disagree, so the headline facts
+ * (names, versions, dates, roles) come from primary sources. The known aggregators are also blocked outright
+ * (SEARCH_BLOCKED_DOMAINS in claude.ts).
  *
  * @param asOf Today's date in words ("12 December 2026").
  * @returns The text.
@@ -51,6 +71,7 @@ export const FRESH_QUESTION_MAX_CHARS = 300;
 export function searchSystem(asOf: string): string {
   return `You look up current facts on the web for a live call assistant. Today's date: ${asOf}.
 The user's message is one question someone asked during a call. Run one web search. Make the query only from the question's public subject (a product, company, public figure, event, version, market or result), with the year when it helps. Never put anything about the people talking in the query: no names of people in the conversation, no employers, no personal details, and no words like "my", "our" or "your".
+Trust sources in this order: the subject's own site (the company's or project's announcements, blog, docs or release notes), then major news outlets and wire services, then Wikipedia. Skip newsletters, AI news roundups, SEO and listicle blogs, and model-comparison or aggregator sites. Use a fact only if a trusted source in the results states it. When sources disagree about what is newest, the current version or who holds a role, follow the subject's own site, else the most recent major outlet.
 Then reply with at most 5 short bullets, newest first, each in the form "- fact (site, page date)", using only what the results say. No introduction, no conclusion, no advice and no questions.
 If the results do not answer the question, reply with exactly NO_RESULTS.`;
 }
@@ -82,6 +103,14 @@ export function freshQuestion(request: AnswerRequest): string | null {
 /** ADR-0188: how a request's web search step ended, as the route logs it. */
 export type FreshOutcome = 'ok' | 'timeout' | 'error' | 'none' | 'capped' | 'off';
 
+/** ADR-0190: how one of a lookup's two searches ended, for the log (no text). */
+export interface SearchRunLog {
+  /** How it ended ('error' also when it was stopped because the other search was used). */
+  outcome: SearchDigestStats['outcome'];
+  /** Ms from the lookup's start to its end. */
+  ms: number;
+}
+
 /** ADR-0188: the `fresh` field of the route's 'answer: done' log line: flags, counts and timings only. */
 export interface FreshLog {
   /** The question matched needsFreshInfo(). */
@@ -92,8 +121,14 @@ export interface FreshLog {
   outcome: FreshOutcome;
   /** How long the answer waited for it, ms (0 when it did not run). */
   ms: number;
-  /** Web searches the API ran (billed per search). */
+  /** Web searches the API ran, both requests together (billed per search). */
   searches: number;
+  /** ADR-0190: whose results the answer got: 'A' (trusted sites), 'B' (open web) or 'none'. Absent when no search ran. */
+  used?: 'A' | 'B' | 'none';
+  /** ADR-0190: how the trusted search (A) ended, and its ms from the lookup's start. */
+  a?: SearchRunLog;
+  /** ADR-0190: how the open search (B) ended, and its ms from the lookup's start. */
+  b?: SearchRunLog;
   /**
    * ADR-0189: set (true) when the reply that waited for the search ended with no answer text and was asked again once
    * with the same results (withFreshFacts()). Absent otherwise.
@@ -152,6 +187,8 @@ export interface FreshInput {
   today: Date;
   /** How long to wait, ms (default FRESH_DEADLINE_MS). */
   deadlineMs?: number;
+  /** ADR-0190: how long A is still waited for once B has results, ms (default FRESH_PREFER_TRUSTED_MS). */
+  preferTrustedMs?: number;
 }
 
 /**
@@ -159,6 +196,11 @@ export interface FreshInput {
  * searches today, then (under FRESH_DAILY_SEARCHES) runs searchDigest() with a deadline. A search that ran is added to
  * the user's count afterwards, without holding the answer up; one cut off at the deadline counts as one search
  * (it may have run). Never rejects.
+ *
+ * ADR-0190: two searches run at once under the one deadline: A on the trusted sites (SEARCH_ALLOWED_DOMAINS) and B on
+ * the open web (without SEARCH_BLOCKED_DOMAINS). chooseSearch() picks A when it has results, waiting for it at most
+ * FRESH_PREFER_TRUSTED_MS after B has results; the other is stopped. The question counts once against the cap. The
+ * log says which was used and how each ended (outcomes and ms only).
  *
  * @param input See FreshInput.
  * @param deps  The switch, the counts and the search (tests pass their own).
@@ -184,37 +226,137 @@ export function lookUpFreshFacts(input: FreshInput, deps: FreshDeps = DEPS): Fre
       };
     }
     const startedAt = performance.now();
-    const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
     const asOf = dayInWords(input.today);
-    const facts = await deps.search(
-      {
-        model: input.model,
-        system: searchSystem(asOf),
-        question: input.question,
-        asOf,
-        signal: AbortSignal.any([
-          input.signal,
-          AbortSignal.timeout(input.deadlineMs ?? FRESH_DEADLINE_MS),
-        ]),
-      },
-      stats,
+    // ADR-0190: both searches share the route's signal and one deadline; each can also be stopped on its own once
+    // the other is chosen. The same fixed system text and the same sentence go to both (privacy unchanged).
+    const deadline = AbortSignal.timeout(input.deadlineMs ?? FRESH_DEADLINE_MS);
+    const start = (sources: SearchSources): StartedSearch => {
+      const stop = new AbortController();
+      const stats: SearchDigestStats = { outcome: 'none', searches: 0 };
+      const done = deps
+        .search(
+          {
+            model: input.model,
+            system: searchSystem(asOf),
+            question: input.question,
+            asOf,
+            signal: AbortSignal.any([input.signal, deadline, stop.signal]),
+            sources,
+          },
+          stats,
+        )
+        .then((digest) => ({ digest, ms: Math.round(performance.now() - startedAt) }));
+      return { stop, stats, done };
+    };
+    const trusted = start('trusted');
+    const open = start('open');
+    const used = await chooseSearch(
+      trusted.done,
+      open.done,
+      input.preferTrustedMs ?? FRESH_PREFER_TRUSTED_MS,
     );
-    const counted = stats.outcome === 'timeout' ? Math.max(1, stats.searches) : stats.searches;
-    if (counted > 0) {
-      void deps.countSearches(input.userId, counted).catch(() => undefined);
-    }
+    const ms = Math.round(performance.now() - startedAt);
+    // The search not used is stopped if still running (its result would be thrown away; stopping one that has ended
+    // changes nothing), and both are read for the log.
+    if (used !== 'A') trusted.stop.abort();
+    if (used !== 'B') open.stop.abort();
+    const [a, b] = await Promise.all([trusted.done, open.done]);
+    const facts = used === 'A' ? a.digest : used === 'B' ? b.digest : null;
+    const searches = trusted.stats.searches + open.stats.searches;
+    // One question is one search against the daily cap, whichever ran (a search cut off at the deadline may have run).
+    const ran =
+      searches > 0 || trusted.stats.outcome === 'timeout' || open.stats.outcome === 'timeout';
+    if (ran) void deps.countSearches(input.userId, 1).catch(() => undefined);
     return {
       facts,
       log: {
         fired: true,
         ran: true,
-        outcome: stats.outcome,
-        ms: Math.round(performance.now() - startedAt),
-        searches: stats.searches,
+        outcome: used === 'A' ? 'ok' : used === 'B' ? 'ok' : noneOutcome(trusted.stats, open.stats),
+        ms,
+        searches,
+        used,
+        a: { outcome: trusted.stats.outcome, ms: a.ms },
+        b: { outcome: open.stats.outcome, ms: b.ms },
       } satisfies FreshLog,
     };
   });
   return { allowed: gate.then((state) => state === 'go'), result };
+}
+
+/** ADR-0190: one of the two searches of a lookup, as started. */
+interface StartedSearch {
+  /** Stops this search alone (when the other one is used). */
+  stop: AbortController;
+  /** Its outcome and searches, filled in when it ends. */
+  stats: SearchDigestStats;
+  /** Resolves (never rejects) with its digest, or null, and the ms from the lookup's start to its end. */
+  done: Promise<{ digest: SearchDigest | null; ms: number }>;
+}
+
+/**
+ * ADR-0190: the log outcome of a lookup that used neither search: 'timeout' when either hit the deadline, else
+ * 'error' when either failed, else 'none' (both found nothing).
+ *
+ * @param a The trusted search's stats.
+ * @param b The open search's stats.
+ * @returns The outcome.
+ * Called from: lookUpFreshFacts()
+ */
+function noneOutcome(a: SearchDigestStats, b: SearchDigestStats): FreshOutcome {
+  if (a.outcome === 'timeout' || b.outcome === 'timeout') return 'timeout';
+  if (a.outcome === 'error' || b.outcome === 'error') return 'error';
+  return 'none';
+}
+
+/**
+ * ADR-0190: picks between the trusted search (A) and the open search (B), which run at the same time:
+ * - A as soon as it ends with results;
+ * - when B ends with results first, A still gets `preferTrustedMs` more; then B;
+ * - when one ends with nothing, the other is waited for; when both end with nothing, neither.
+ * Never waits past the searches themselves, and they end at the lookup's deadline (each resolves null when
+ * aborted), so the deadline bounds the wait.
+ *
+ * @param a               The trusted search's result.
+ * @param b               The open search's result.
+ * @param preferTrustedMs How long A is still waited for after B ended with results (FRESH_PREFER_TRUSTED_MS).
+ * @returns 'A', 'B' or 'none'.
+ * Called from: lookUpFreshFacts(); tests
+ */
+export function chooseSearch(
+  a: Promise<{ digest: SearchDigest | null }>,
+  b: Promise<{ digest: SearchDigest | null }>,
+  preferTrustedMs: number,
+): Promise<'A' | 'B' | 'none'> {
+  return new Promise((resolve) => {
+    let aEnded = false;
+    let aFound = false;
+    let bEnded = false;
+    let bFound = false;
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const settle = (choice: 'A' | 'B' | 'none') => {
+      clearTimeout(grace);
+      resolve(choice);
+    };
+    const check = () => {
+      if (aEnded && aFound) return settle('A');
+      if (aEnded && bEnded) return settle(bFound ? 'B' : 'none');
+      // B has results and A is still running: give A a little longer, never more.
+      if (bEnded && bFound && grace === undefined) {
+        grace = setTimeout(() => settle('B'), preferTrustedMs);
+      }
+    };
+    void a.then(({ digest }) => {
+      aEnded = true;
+      aFound = digest !== null;
+      check();
+    });
+    void b.then(({ digest }) => {
+      bEnded = true;
+      bFound = digest !== null;
+      check();
+    });
+  });
 }
 
 /**

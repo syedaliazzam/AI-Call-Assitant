@@ -6,17 +6,21 @@
  *          also removes the hidden last line ("[[question|…]]", ADR-0037) the same way. ADR-0089: a reply
  *          that breaks the app contract (no hidden first line, stray tags) is still shown cleanly. ADR-0189: short
  *          lines of self-talk about writing the reply ("Here's what I'd say.", "Wait, that was wrong; here is the
- *          correct reply:") before the answer's first line are dropped too (isSelfTalk()).
+ *          correct reply:") before the answer's first line are dropped too (isSelfTalk()). ADR-0190: so is a
+ *          leading line of reasoning about the hidden label's fields ("Hmm, wait — the type should be concept and
+ *          for should be kite… Correcting:"), whatever its length (isLabelTalk()).
  * Used by: app/api/answer/route.ts; scripts/eval-answers.ts, scripts/measure-first-word.ts
  * Depends on: @kite/shared (splitMetaLine, AnswerMeta)
  * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md,
  *               docs/decisions/ADR-0089-global-prompts-with-locked-contract.md,
- *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md
+ *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md,
+ *               docs/decisions/ADR-0190-live-answers-search-source-quality.md
  *
  * Nothing is held back once the line has passed: every later piece goes out as it arrives.
  */
 import 'server-only';
 import {
+  ANSWER_TYPES,
   answerTypeOf,
   createQuestionLineFilter,
   isTemplateQuestion,
@@ -158,6 +162,8 @@ const REASONING_OPENERS: readonly string[] = [
   'here is my corrected',
   'scratch that',
   'correction',
+  // ADR-0190: a line announcing a correction of the hidden label is held to its end too, so isSelfTalk() can drop it.
+  'correcting',
   'oops',
   'i need to format',
   "i'll write it",
@@ -190,6 +196,8 @@ const SELF_TALK_MAX_CHARS = 100;
  */
 export function isSelfTalk(line: string): boolean {
   const text = line.replace(/[‘’]/g, "'").trim();
+  // ADR-0190: talk about the hidden label's fields is dropped whatever its length.
+  if (isLabelTalk(text, true)) return true;
   if (text.length > SELF_TALK_MAX_CHARS) return false;
   if (reasoningOpener(text) === 'yes' && SELF_TALK.test(text)) return true;
   return INTERJECTION.test(text) && SELF_REFERENCE.test(text);
@@ -208,6 +216,56 @@ const INTERJECTION = /^(?:hmm+|wait|oops)\s*[,.!…—–-]/i;
  */
 const SELF_REFERENCE =
   /\b(?:i'll|i will|let me|i need to|i should) (?:check|look|write|fix|redo|correct|rephrase|format|answer|try|start over)\b|\b(?:web|search) (?:results?|search)\b|\bhere it is\b|\bthat was wrong\b|\bthe (?:format|contract|reply)\b/i;
+
+/**
+ * ADR-0190: how a line of reasoning about the hidden label opens ("Hmm, wait —", "Correcting:", "Let me…", "I need
+ * to…", "Actually,"). Words, not prefixes, so "Waiting lists…" and "Somewhere…" are not openers.
+ */
+const LABEL_TALK_OPENER =
+  /^\W*(?:hmm+|wait|actually|okay|ok|so|correcting|correction|oops|let me|i need to|i should)\b/i;
+
+/** ADR-0190: the hidden label's values (@kite/shared ANSWER_TYPES, AnswerTarget, AnswerSource). */
+const LABEL_VALUES = `(?:${[...ANSWER_TYPES, 'call', 'kite', 'docs', 'general', 'example'].join('|')})`;
+
+/**
+ * ADR-0190: what a model says about the hidden label's fields while it decides them (measured on web-searched answers,
+ * 14 Dec 2026: "the type should reflect the question", "source is general/web", "for should be kite", "type should
+ * be concept, for kite, source general…", "so source docs?", "this is a typed question", "I'll use docs"). Each
+ * counts once, by field. A field named with no label grammar ("the type of plan", "open source docs say…") is not
+ * one.
+ */
+const LABEL_FIELDS: readonly RegExp[] = [
+  // The type: "the type should…", "type = concept", "type is concept".
+  new RegExp(
+    `\\btype\\s*(?:should|must|would|needs? to|has to|=|:)|\\btype (?:is|be) ${LABEL_VALUES}\\b`,
+    'i',
+  ),
+  // Who it is for: "for should be kite", "for = call", "for kite," (a list of values, not "for call centres").
+  /\bfor\s*(?:should|must|would|=|:)\s*(?:be\s+)?(?:call|kite)\b|\bfor (?:is |be )?(?:call|kite)\s*(?:[,;.?!)/]|$)/i,
+  // The source: "source is general/web", "source docs?", "source general…", "source should be docs".
+  /\bsource\s*(?:should|must|would|=|:|is)\s*(?:be\s+)?(?:docs|call|general|example)\b|\bsource (?:docs|call|general|example)\s*(?:[,;.?!)/…]|$)/i,
+  // The label itself, or the mode the question came in.
+  /\b(?:the|my) (?:label|header|meta line|hidden line|first line)\b|\b(?:a|this is a) typed (?:\w+ )?question\b|\b(?:i'll|i will|let me|i should) use (?:docs|general|example)\b/i,
+];
+
+/** ADR-0190: a line that ends by announcing a correction ("… Correcting:"). */
+const ENDS_CORRECTING = /\bcorrecting\W*$/i;
+
+/**
+ * ADR-0190: whether a leading line is reasoning about the hidden label: it opens like reasoning (LABEL_TALK_OPENER)
+ * and names two of the label's fields with label grammar (LABEL_FIELDS), or names one and ends with "Correcting:".
+ * Whatever its length: the measured lines were 150 to over 500 characters, past ADR-0189's limit.
+ *
+ * @param text     The line (curly apostrophes already made straight), or the start of one.
+ * @param complete True when the line has ended; the "Correcting:" ending is only read then.
+ * @returns True when the line is talk about the label.
+ * Called from: isSelfTalk(); withAnswerMeta() (tolerant), to hold such a line past MAX_LEADING_CHARS
+ */
+function isLabelTalk(text: string, complete: boolean): boolean {
+  if (!LABEL_TALK_OPENER.test(text)) return false;
+  const fields = LABEL_FIELDS.filter((field) => field.test(text)).length;
+  return fields >= 2 || (complete && fields === 1 && ENDS_CORRECTING.test(text));
+}
 
 /**
  * ADR-0143: whether text after the label opens like reasoning about the format.
@@ -421,6 +479,15 @@ export async function* withAnswerMeta<R>(
             held = lineBreak === -1 ? '' : held.slice(lineBreak + 1);
             if (stats) stats.droppedLeadingText = true;
             continue;
+          }
+          // ADR-0190: a line already seen to be talk about the hidden label is held to its end, past
+          // MAX_LEADING_CHARS (it can run over 500 characters), so the check above can drop it.
+          if (
+            !complete &&
+            held.length <= MAX_DROPPED_CHARS &&
+            isLabelTalk(firstLine.replace(/[‘’]/g, "'"), false)
+          ) {
+            return { items, looking: true };
           }
           if (sawMeta) {
             // After the label, words go out at once unless the line opens like reasoning; such a line is held
