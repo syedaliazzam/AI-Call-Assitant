@@ -11,7 +11,8 @@
  *             (searchDigest), src/server/prompt.ts (dayInWords), src/server/modelAccess.ts (getWebSearchEnabled),
  *             src/server/usage.ts (searchesToday, countSearches)
  * Architecture: docs/decisions/ADR-0188-live-answers-today-and-web-search.md;
- *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md (the second try)
+ *               docs/decisions/ADR-0189-live-answers-self-talk-and-empty-replies.md (the second try);
+ *               docs/decisions/ADR-0190-live-answers-search-source-quality.md (which sources the search trusts)
  *
  * Privacy: the search request carries the fixed system text below and ONE sentence (at most
  * FRESH_QUESTION_MAX_CHARS characters): never the CV, documents, transcript, session details, user instructions,
@@ -42,7 +43,11 @@ export const FRESH_QUESTION_MAX_CHARS = 300;
 
 /**
  * ADR-0188: the fixed system text of the search step. It holds nothing from the session: only how to search and
- * how to reply, and today's date (so a query about "the latest" can name the year).
+ * how to reply, and today's date (so a query about "the latest" can name the year). ADR-0190: it says which sources
+ * to trust (the subject's own site, then major news outlets and wire services, then Wikipedia), to skip aggregators,
+ * newsletters and SEO blogs, and to follow the subject's own site when sources disagree, so the headline facts
+ * (names, versions, dates, roles) come from primary sources. The known aggregators are also blocked outright
+ * (SEARCH_BLOCKED_DOMAINS in claude.ts).
  *
  * @param asOf Today's date in words ("12 December 2026").
  * @returns The text.
@@ -51,6 +56,7 @@ export const FRESH_QUESTION_MAX_CHARS = 300;
 export function searchSystem(asOf: string): string {
   return `You look up current facts on the web for a live call assistant. Today's date: ${asOf}.
 The user's message is one question someone asked during a call. Run one web search. Make the query only from the question's public subject (a product, company, public figure, event, version, market or result), with the year when it helps. Never put anything about the people talking in the query: no names of people in the conversation, no employers, no personal details, and no words like "my", "our" or "your".
+Trust sources in this order: the subject's own site (the company's or project's announcements, blog, docs or release notes), then major news outlets and wire services, then Wikipedia. Skip newsletters, AI news roundups, SEO and listicle blogs, and model-comparison or aggregator sites. Use a fact only if a trusted source in the results states it. When sources disagree about what is newest, the current version or who holds a role, follow the subject's own site, else the most recent major outlet.
 Then reply with at most 5 short bullets, newest first, each in the form "- fact (site, page date)", using only what the results say. No introduction, no conclusion, no advice and no questions.
 If the results do not answer the question, reply with exactly NO_RESULTS.`;
 }

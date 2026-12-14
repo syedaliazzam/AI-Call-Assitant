@@ -9,7 +9,8 @@
  *          plain text since ADR-0116); and countInputTokens(), the free token count a measurement
  *          uses (ADR-0067); jsonBatch(), many JSON requests as one Message Batch at half price (the
  *          evaluations' graders only, 30 Nov 2026); searchDigest(), ADR-0188's web search step for a
- *          time-sensitive live question (Anthropic's web search tool, the question sentence alone).
+ *          time-sensitive live question (Anthropic's web search tool, the question sentence alone; known
+ *          aggregator sites blocked, ADR-0190).
  * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts
  *          (Day 5); scripts/verify-warm.ts, scripts/verify-answer-cache.ts,
  *          scripts/eval-answers.ts (developer-only)
@@ -484,6 +485,40 @@ export const MAX_DIGEST_SOURCES = 3;
 /** ADR-0188: most characters of a source's host name; a longer one is left out (it bounds the prompt's size). */
 export const MAX_SITE_CHARS = 64;
 
+/**
+ * ADR-0190: sites the web search step never reads (the tool's `blocked_domains`; each also covers its subdomains).
+ * They are AI-news aggregators, roundup newsletters, SEO blogs and model-comparison sites that live answers cited
+ * on 14 Dec 2026, and that carried wrong or unconfirmed headline facts (an old model as Google's newest, details no
+ * primary source had). An allow-list is not used: it would leave general questions with too few sites. Plain host
+ * names only (the API rejects a scheme, a port or a wildcard); at most 64.
+ */
+export const SEARCH_BLOCKED_DOMAINS: readonly string[] = [
+  'mean.ceo',
+  'buildfastwithai.com',
+  'theneuron.ai',
+  'aienews.org',
+  'respan.ai',
+  'aitoolsreview.co.uk',
+  'llmgateway.io',
+  'derrick-app.com',
+  'layer3labs.io',
+  'penchan.co',
+  'versionlog.com',
+  'thestacksentinel.com',
+];
+
+/**
+ * ADR-0190: whether a host name is one of SEARCH_BLOCKED_DOMAINS or under one of them.
+ *
+ * @param host A host name without "www." (siteOf()).
+ * @returns True when the site is blocked.
+ * Called from: readSearchDigest()
+ */
+export function isBlockedSite(host: string): boolean {
+  const name = host.toLowerCase();
+  return SEARCH_BLOCKED_DOMAINS.some((domain) => name === domain || name.endsWith(`.${domain}`));
+}
+
 /** ADR-0188: what the search step replies when the results do not answer the question (no digest then). */
 export const NO_RESULTS_REPLY = 'NO_RESULTS';
 
@@ -561,7 +596,8 @@ function clampDigest(text: string, max: number): string {
 
 /**
  * ADR-0188: reads the web search step's reply: the text written after the last search result (with its citations),
- * as at most DIGEST_MAX_CHARS characters, and the sites it cites (or, without citations, the sites of the results).
+ * as at most DIGEST_MAX_CHARS characters, and the sites it cites (or, without citations, the sites of the results),
+ * never a blocked site (ADR-0190).
  * No digest when no search ran, a search failed (its result is an error object, with HTTP 200), the reply was
  * refused or paused, or the results did not answer the question (NO_RESULTS_REPLY).
  *
@@ -609,8 +645,9 @@ export function readSearchDigest(
   const found = results.flatMap(({ block }) =>
     Array.isArray(block.content) ? block.content.map((result) => result.url) : [],
   );
+  // ADR-0190: a blocked site never reaches the Note, even if the search provider let a page of it through.
   const sites = [...new Set((cited.length > 0 ? cited : found).map(siteOf))].filter(
-    (site): site is string => site !== null,
+    (site): site is string => site !== null && !isBlockedSite(site),
   );
   return {
     digest: {
@@ -625,7 +662,8 @@ export function readSearchDigest(
 
 /**
  * ADR-0188: looks a live question up on the web: one non-streaming request with Anthropic's web search tool (the
- * basic version, no dynamic filtering, at most one search), the fixed system text and the question sentence alone.
+ * basic version, no dynamic filtering, at most one search, SEARCH_BLOCKED_DOMAINS left out: ADR-0190), the fixed
+ * system text and the question sentence alone.
  * Never throws: every failure (an API error, a failed search, a refusal, a paused turn, an abort or the deadline)
  * gives null, and `stats` says which. Not retried: the deadline is short, and the answer goes on without it.
  *
@@ -645,7 +683,15 @@ export async function searchDigest(
         max_tokens: SEARCH_DIGEST_MAX_TOKENS,
         system: input.system,
         messages: [{ role: 'user', content: input.question }],
-        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+        tools: [
+          {
+            type: 'web_search_20250305',
+            name: 'web_search',
+            max_uses: 1,
+            // ADR-0190: the provider leaves these sites out of the results (no extra search, no extra wait).
+            blocked_domains: [...SEARCH_BLOCKED_DOMAINS],
+          },
+        ],
         thinking: thinkingFor('fast'),
       },
       { signal: input.signal, maxRetries: 0 },

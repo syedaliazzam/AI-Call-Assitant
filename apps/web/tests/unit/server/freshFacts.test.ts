@@ -12,6 +12,8 @@
  * - withFreshFacts() sends 'checking' first only when the search runs, then the reply built from the results;
  *   ADR-0189: a searched reply with no text is asked again once with the same results (nothing of the empty try
  *   is sent), and the first try is stopped when the browser leaves.
+ * - ADR-0190: the request blocks the known aggregator sites (plain host names, subdomains included), a blocked
+ *   site never reaches the Note, and the system text says which sources to trust and to skip aggregators.
  * All session, call and web text is invented.
  */
 import type Anthropic from '@anthropic-ai/sdk';
@@ -40,8 +42,14 @@ vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
 vi.stubEnv('KITE_MODEL_FAST', 'claude-haiku-5-5');
 vi.stubEnv('KITE_MODEL_SMART', 'claude-sonnet-5-5');
 
-const { readSearchDigest, searchDigest, thinkingFor, NO_RESULTS_REPLY } =
-  await import('@/server/claude');
+const {
+  isBlockedSite,
+  readSearchDigest,
+  searchDigest,
+  thinkingFor,
+  NO_RESULTS_REPLY,
+  SEARCH_BLOCKED_DOMAINS,
+} = await import('@/server/claude');
 const {
   FRESH_DAILY_SEARCHES,
   FRESH_DEADLINE_MS,
@@ -268,7 +276,14 @@ describe('searchDigest', () => {
       max_tokens: 400,
       system: searchSystem(AS_OF),
       messages: [{ role: 'user', content: "What's the latest model Example Labs released?" }],
-      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+      tools: [
+        {
+          type: 'web_search_20250305',
+          name: 'web_search',
+          max_uses: 1,
+          blocked_domains: [...SEARCH_BLOCKED_DOMAINS],
+        },
+      ],
       thinking: thinkingFor('fast'),
     });
     // Not retried: the deadline is short.
@@ -323,6 +338,79 @@ const PRIVATE_REQUEST: AnswerRequest = {
     { speaker: 'them', text: "What's the newest Example Labs model?", at: 9 },
   ],
 };
+
+describe('source quality (ADR-0190)', () => {
+  it('leaves blocked sites out of the Note, whether cited or only found', () => {
+    const cited = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock(['https://blog.mean.ceo/x', 'https://www.example.com/a']),
+        textBlock('- Model Nine is the newest (example.com, 2 Dec 2026)', [
+          'https://blog.mean.ceo/x',
+          'https://www.example.com/a',
+        ]),
+      ]),
+      AS_OF,
+    );
+    expect(cited.digest?.sources).toEqual(['example.com']);
+    const found = readSearchDigest(
+      reply([
+        SEARCH_USE,
+        resultBlock([
+          'https://news.theneuron.ai/y',
+          'https://www.buildfastwithai.com/z',
+          'https://news.example.org/b',
+        ]),
+        textBlock('- Model Nine is the newest (news.example.org, 3 Dec 2026)'),
+      ]),
+      AS_OF,
+    );
+    expect(found.digest?.sources).toEqual(['news.example.org']);
+  });
+
+  it('blocks each listed site and its subdomains, and nothing else', () => {
+    for (const host of ['mean.ceo', 'blog.mean.ceo', 'BuildFastWithAI.com', 'news.theneuron.ai']) {
+      expect(isBlockedSite(host)).toBe(true);
+    }
+    for (const host of [
+      'notmean.ceo',
+      'mean.ceo.example.com',
+      'openai.com',
+      'anthropic.com',
+      'blog.google',
+      'reuters.com',
+      'en.wikipedia.org',
+    ]) {
+      expect(isBlockedSite(host)).toBe(false);
+    }
+  });
+
+  it('lists plain host names the API accepts, at most 64, no duplicates, no primary source', () => {
+    expect(SEARCH_BLOCKED_DOMAINS.length).toBeGreaterThan(0);
+    expect(SEARCH_BLOCKED_DOMAINS.length).toBeLessThanOrEqual(64);
+    expect(new Set(SEARCH_BLOCKED_DOMAINS).size).toBe(SEARCH_BLOCKED_DOMAINS.length);
+    for (const domain of SEARCH_BLOCKED_DOMAINS) {
+      // No scheme, port, path, wildcard, "www." or capital letter; at least two labels.
+      expect(domain).toMatch(/^(?!www\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/);
+    }
+    for (const primary of ['openai.com', 'anthropic.com', 'google.com', 'wikipedia.org']) {
+      expect(SEARCH_BLOCKED_DOMAINS).not.toContain(primary);
+    }
+  });
+
+  it('tells the search step which sources to trust, and holds only the date', () => {
+    const system = searchSystem(AS_OF);
+    expect(system).toContain("the subject's own site");
+    expect(system).toContain('major news outlets and wire services');
+    expect(system).toContain('Skip newsletters, AI news roundups, SEO and listicle blogs');
+    expect(system).toContain("follow the subject's own site");
+    // Still one search and the same reply shape.
+    expect(system).toContain('Run one web search.');
+    expect(system).toContain('"- fact (site, page date)"');
+    expect(system).toBe(searchSystem(AS_OF));
+    expect(system).toContain(`Today's date: ${AS_OF}.`);
+  });
+});
 
 describe('the search request holds only the question (privacy)', () => {
   it('never sends the CV, documents, transcript, session details or names', async () => {
