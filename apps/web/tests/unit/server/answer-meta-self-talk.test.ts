@@ -159,3 +159,98 @@ describe('isSelfTalk (ADR-0189)', () => {
     }
   });
 });
+
+/** ADR-0190: the three leaks measured with the trusted-site search on 14 Dec 2026, as the model wrote them. */
+const LABEL_LEAKS = [
+  "Hmm, wait — the type should reflect the question. This is a general knowledge question about OpenAI's latest model, so source is general/web. Correcting:",
+  'Hmm, wait — this is a typed factual question, so the type should be concept and for should be kite (the user is asking for themselves). Correcting:',
+  "Hmm, wait: this is a typed question from the user, not a call, and it's general knowledge with web results. So type should be concept, for kite, source general... but web results support it, so source docs? Source is where facts mainly come from: the web results are a source of the facts, closest to docs. I'll use docs.",
+];
+
+describe('talk about the hidden label before the answer (ADR-0190)', () => {
+  it('says yes to the three measured leaks, whatever their length', () => {
+    for (const line of LABEL_LEAKS) {
+      expect(line.length).toBeGreaterThan(100);
+      expect(isSelfTalk(line)).toBe(true);
+    }
+    // Shorter forms of the same talk.
+    expect(
+      isSelfTalk('Hmm, wait — the type should reflect the question… so source docs? … Correcting:'),
+    ).toBe(true);
+    expect(isSelfTalk('Wait, the type should be concept. Correcting:')).toBe(true);
+    expect(isSelfTalk('Actually, type = concept, source = general.')).toBe(true);
+    expect(isSelfTalk('Let me fix the label: for should be kite, source docs.')).toBe(true);
+    expect(isSelfTalk('I need to correct the header: type is concept, for call.')).toBe(true);
+  });
+
+  it('says no to answers that name a type or a source', () => {
+    for (const line of [
+      'The source is the company blog, as of 14 December 2026.',
+      'Actually, the source of the delay was the supplier, and the type of contract matters too.',
+      'Okay, the source is general industry data, so treat it as a rough guide.',
+      'Wait, what type should we pick? For most teams, the standard plan.',
+      'Hmm, the open source docs say version 26 is the long-term release, and the type should be set to module.',
+      'Actually, for call centres the best type is the Pro plan.',
+      'So the type of model you want depends on the budget; the general rule is to start small.',
+      'Correcting the earlier figure: revenue was 12 million, not 21.',
+      'Wait times fell by a fifth this quarter, and the source is the annual report.',
+      'Here is the correct answer: Paris.',
+      'Type 2 diabetes is the most common form; the source is the WHO.',
+    ]) {
+      expect(isSelfTalk(line)).toBe(false);
+    }
+  });
+
+  it('drops each measured leak after the label, with a second label after it, and shows the answer', async () => {
+    const answer =
+      'Example Labs released Model Nine on 11 December 2026.\n- It reads audio directly.';
+    for (const leak of LABEL_LEAKS) {
+      // In small pieces, as the model streams.
+      const pieces = (
+        `[[concept|kite|general]]\n${leak}\n\n[[concept|kite|general]]\n` + answer
+      ).match(/[\s\S]{1,7}/g)!;
+      const { text, stats } = await run(pieces);
+      expect(text).toBe(answer);
+      expect(stats.droppedLeadingText).toBe(true);
+    }
+  });
+
+  it('drops a leak with no label before it', async () => {
+    const answer = 'Jane Doe is the chief executive of Example Labs, as of 14 December 2026.';
+    const { text } = await run([`${LABEL_LEAKS[1]!}\n\n\n`, answer]);
+    expect(text).toBe(answer);
+  });
+
+  it('holds a leak past 500 characters to its end, and drops it', async () => {
+    const long = `${LABEL_LEAKS[2]!} ${'The web results are the main source of the facts here. '.repeat(10)}`;
+    expect(long.length).toBeGreaterThan(500);
+    const answer = 'Model Nine is the newest, as of 14 December 2026.';
+    const pieces = `[[concept|kite|general]]\n${long}\n\n${answer}`.match(/[\s\S]{1,9}/g)!;
+    const { text } = await run(pieces);
+    expect(text).toBe(answer);
+  });
+
+  it('keeps an answer that names a type or a source, and sends its first words at once', async () => {
+    const answers = [
+      'The source is the company blog, as of 14 December 2026.',
+      'Actually, the source of the delay was the supplier, and the type of contract matters too.',
+      'Okay, the source is general industry data, so treat it as a rough guide.',
+    ];
+    for (const answer of answers) {
+      const { text } = await run(['[[concept|call|general]]\n', `${answer}\n- One more point.`]);
+      expect(text).toBe(`${answer}\n- One more point.`);
+    }
+    const stats: ContractStats = { missingMeta: false, missingQuestion: false, strippedTags: 0 };
+    const reply = withAnswerMeta<null>(
+      source(['[[concept|call|general]]\nThe source ', 'is the blog.']),
+      stats,
+      { tolerant: true },
+    );
+    expect((await reply.next()).value).toEqual({
+      meta: { type: 'concept', target: 'call', source: 'general' },
+    });
+    // The first words come out before the second piece is read: the line is not held.
+    expect((await reply.next()).value).toBe('The source ');
+    await reply.return(null);
+  });
+});

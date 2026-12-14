@@ -37,7 +37,16 @@ in the results, and a block-list (at most 64 sites) cannot cover the long tail.
 4. **Notes:** a blocked site is never named; a trusted search names only allowed sites.
 5. **A refused second search** (`max_uses_exceeded`, when the model asks for a second search) no longer fails the
    step if the first search returned results (`readSearchDigest()` in `server/claude.ts`).
-6. **Not changed:** the answer contract and prompt files, `FRESH_DEADLINE_MS`, the daily cap, `needsFreshInfo()`.
+6. **Label self-talk is dropped whatever its length** (`isSelfTalk()` / `isLabelTalk()` in `server/answer-meta.ts`,
+   live answers only, as for ADR-0189). A leading line is dropped when it opens like reasoning ("Hmm", "Wait",
+   "Actually", "Okay", "So", "Correcting", "Let me", "I need to", "I should") and names two of the hidden label's
+   fields with label grammar ("the type should…", "for should be kite", "source is general", "source docs?", "this
+   is a typed question", "I'll use docs"), or names one and ends with "Correcting:". ADR-0189's 100-character limit
+   does not apply to it, and such a line is held to its end past `MAX_LEADING_CHARS` (at most 1,200 characters).
+   A field named without label grammar ("the source of the delay", "open source docs say", "the type of plan")
+   does not count, so an answer that names a type or a source is kept. Ordinary first lines still go out at once
+   ("Correcting" joins the openers held to their line's end). Code, screenshot and other modes are unchanged.
+7. **Not changed:** the answer contract and prompt files, `FRESH_DEADLINE_MS`, the daily cap, `needsFreshInfo()`.
 
 The API rejects an `allowed_domains` list that names a site Anthropic's crawler may not read. On 14 Dec 2026 it
 rejected 21: reuters.com, apnews.com, nytimes.com, wsj.com, ft.com, bbc.com, bbc.co.uk, theguardian.com,
@@ -70,5 +79,4 @@ Node.js):
   dropped. None were seen in about 75 searched answers earlier the same day. A likely but unproven cause is that
   results from official sites make the model debate the label's source ("general" or "docs").
 
-Not released. Before a release: stop this self-talk deterministically (for example, drop a line that speaks of the
-label's fields before the first answer line, whatever its length), then re-check.
+Decision 6 was added for this (the guard change). Its re-check is below.
