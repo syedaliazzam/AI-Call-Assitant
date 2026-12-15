@@ -8,9 +8,10 @@
  *          ("[[question|…]]"), which the server takes out of the text the same way.
  * Used by: apps/web/src/server/answer-meta.ts, src/server/prompt.ts, src/server/validate.ts,
  *          src/core/answer, src/core/storage/types.ts, src/features (labels), scripts/eval-answers.ts
- * Depends on: nothing (types, constants and pure helpers)
+ * Depends on: ./moment.ts (the LiveMoment type only, ADR-0193); otherwise nothing (types, constants and pure helpers)
  * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md
  */
+import type { LiveMoment } from './moment';
 
 /**
  * What kind of question an answer is for; picks the answer's shape (server/prompt.ts).
@@ -145,7 +146,7 @@ export function sourceLabel(source: AnswerSource, sessionType?: string): string 
   return documents ? 'From your documents' : 'From your CV';
 }
 
-/** What the hidden first line says. */
+/** What the hidden first line says (ADR-0193: in protocol v2, what the server and the trailing line say). */
 export interface AnswerMeta {
   /** The question type. */
   type: AnswerType;
@@ -153,6 +154,12 @@ export interface AnswerMeta {
   target: AnswerTarget;
   /** Where its facts mainly come from. */
   source: AnswerSource;
+  /**
+   * ADR-0193: protocol v2 only: the moment the reply answers (decided before the answer by code or the server's
+   * classifier). The card then says "Responding to:" for a moment that is not a question, and never shows a raw
+   * transcript fragment. Absent on every other reply (and every card saved before v2).
+   */
+  moment?: LiveMoment;
 }
 
 /** What to do when the session's documents have no real example to answer from. */
@@ -317,13 +324,22 @@ export const QUESTION_LINE_PREFIX = '[[question|';
 /** Longest hidden question line: anything longer is treated as broken and dropped, not shown. */
 export const MAX_QUESTION_LINE_CHARS = 240;
 
-/** The prefix with any white space Claude put inside it, for a complete line. */
-const QUESTION_LINE_START = /^\[\[\s*question\s*\|/i;
+/**
+ * ADR-0193: the start of a machine line ("[[question|", and in protocol v2 "[[meta|"), with any white space Claude put
+ * inside it, for a complete line; the name is the first group.
+ *
+ * @param names The machine lines' names, lower case.
+ * @returns The pattern.
+ * Called from: createMachineLineFilter()
+ */
+function machineLineStart(names: readonly string[]): RegExp {
+  return new RegExp(`^\\[\\[\\s*(${names.join('|')})\\s*\\|`, 'i');
+}
 
 /** What one look at text that starts with "[" finds. */
-type QuestionLineCheck =
+type MachineLineCheck =
   | {
-      /** Not a hidden question line: the "[" is answer text. */
+      /** Not a machine line: the "[" is answer text. */
       kind: 'no';
     }
   | {
@@ -331,51 +347,62 @@ type QuestionLineCheck =
       kind: 'maybe';
     }
   | {
-      /** A complete hidden line. */
+      /** A complete machine line. */
       kind: 'found';
-      /** The cleaned question ('' when Claude left it empty). */
+      /** ADR-0193: which line it is (its name, lower case). */
+      name: string;
+      /** Its cleaned value ('' when Claude left it empty). */
       question: string;
       /** The text after the line, without the line break that ends it. */
       rest: string;
     }
   | {
-      /** A hidden line that broke (a line break before "]]"): dropped, never shown. */
+      /** A machine line that broke (a line break before "]]"): dropped, never shown. */
       kind: 'broken';
       /** The text after the line break. */
       rest: string;
     }
   | {
-      /** A hidden line longer than the limit with no end yet: drop it up to its line break. */
+      /** A machine line longer than the limit with no end yet: drop it up to its line break. */
       kind: 'overflow';
     };
 
 /**
- * Looks at text that starts with "[" and says whether it is (or may become) the hidden question
- * line.
+ * Looks at text that starts with "[" and says whether it is (or may become) one of the machine lines (the hidden
+ * question line; ADR-0193: also protocol v2's meta line).
  *
- * @param text Text starting with "[".
+ * @param text  Text starting with "[".
  * @param ended True when no more text will come (the reply finished).
- * @returns See QuestionLineCheck.
- * Called from: createQuestionLineFilter()
+ * @param names The machine lines' names, lower case.
+ * @param start machineLineStart(names).
+ * @returns See MachineLineCheck.
+ * Called from: createMachineLineFilter()
  */
-function checkQuestionLine(text: string, ended: boolean): QuestionLineCheck {
-  const start = QUESTION_LINE_START.exec(text);
-  if (!start) {
+function checkMachineLine(
+  text: string,
+  ended: boolean,
+  names: readonly string[],
+  start: RegExp,
+): MachineLineCheck {
+  const found = start.exec(text);
+  if (!found) {
     // Too short to tell yet? Compare without white space, so "[[ quest" still counts.
     const compact = text.replace(/\s+/g, '').toLowerCase();
     const couldBe =
       !text.includes('\n') &&
-      compact.length < QUESTION_LINE_PREFIX.length &&
-      QUESTION_LINE_PREFIX.startsWith(compact);
+      names.some((name) => {
+        const prefix = `[[${name}|`;
+        return compact.length < prefix.length && prefix.startsWith(compact);
+      });
     return couldBe && !ended ? { kind: 'maybe' } : { kind: 'no' };
   }
-  const close = text.indexOf(']]', start[0].length);
+  const close = text.indexOf(']]', found[0].length);
   const lineBreak = text.indexOf('\n');
   if (close !== -1 && (lineBreak === -1 || close < lineBreak)) {
-    const question = text.slice(start[0].length, close).replace(/\s+/g, ' ').trim();
+    const question = text.slice(found[0].length, close).replace(/\s+/g, ' ').trim();
     // The line's own line break goes with it.
     const rest = text.slice(close + 2).replace(/^[ \t]*\n/, '');
-    return { kind: 'found', question, rest };
+    return { kind: 'found', name: found[1]!.toLowerCase(), question, rest };
   }
   if (lineBreak !== -1) return { kind: 'broken', rest: text.slice(lineBreak + 1) };
   if (ended || text.length > MAX_QUESTION_LINE_CHARS) return { kind: 'overflow' };
@@ -408,28 +435,65 @@ export interface QuestionLineFilter {
   end(): QuestionLineOutput;
 }
 
+/** ADR-0193: one complete machine line a filter took out. */
+export interface MachineLine {
+  /** Its name, lower case ('question' or 'meta'). */
+  name: string;
+  /** Its value after "[[name|", white space collapsed. Never logged. */
+  value: string;
+}
+
+/** ADR-0193: what a machine-line filter hands back for each piece. */
+export interface MachineLineOutput {
+  /** Answer text that can be shown now ('' when everything is held or dropped). */
+  text: string;
+  /** The machine lines that completed in this piece, in order. */
+  lines: MachineLine[];
+}
+
+/** ADR-0193: a streaming filter that takes machine lines out of an answer's text. */
+export interface MachineLineFilter {
+  /**
+   * Feeds the next piece of answer text.
+   *
+   * @param piece The piece.
+   * @returns The text that can be shown now, and the lines that completed.
+   */
+  push(piece: string): MachineLineOutput;
+  /**
+   * The reply finished: releases held text that turned out to be answer text. A machine line that never closed is
+   * dropped (fail-safe: "[[" never reaches the card).
+   *
+   * @returns The rest of the text, and the lines that completed only now.
+   */
+  end(): MachineLineOutput;
+}
+
 /**
- * Creates the filter that removes the hidden question line from a streaming answer. Text without
- * "[" passes straight through; only from a "[" that could start the line is text held, and only
- * until it is clear (a different character, a line break, the length limit or the end). So the
- * answer is never held back, and a malformed line is dropped rather than shown.
+ * ADR-0193: creates a filter that removes the named machine lines from a streaming answer, wherever they are. Text
+ * without "[" passes straight through; only from a "[" that could start a line is text held, and only until it is
+ * clear (a different character, a line break, the length limit or the end). So the answer is never held back, and
+ * a malformed line is dropped rather than shown. The generalisation of the hidden question line's filter (which is
+ * this filter with the one name 'question').
  *
+ * @param names The lines' names, lower case, for example ['meta', 'question'].
  * @returns The filter.
- * Called from: apps/web/src/server/answer-meta.ts (withAnswerMeta); scripts; tests
+ * Called from: createQuestionLineFilter(); apps/web/src/server/liveProtocol.ts (withLiveProtocol); tests
  */
-export function createQuestionLineFilter(): QuestionLineFilter {
+export function createMachineLineFilter(names: readonly string[]): MachineLineFilter {
+  const start = machineLineStart(names);
   let held = '';
-  // Dropping the rest of an over-long hidden line, up to its line break.
+  // Dropping the rest of an over-long machine line, up to its line break.
   let skipping = false;
 
-  const run = (input: string, ended: boolean): QuestionLineOutput => {
+  const run = (input: string, ended: boolean): MachineLineOutput => {
     let text = input;
     let out = '';
-    let question: string | undefined;
+    const lines: MachineLine[] = [];
     while (text !== '') {
       if (skipping) {
         const lineBreak = text.indexOf('\n');
-        if (lineBreak === -1) return { text: out, ...(question !== undefined ? { question } : {}) };
+        if (lineBreak === -1) return { text: out, lines };
         text = text.slice(lineBreak + 1);
         skipping = false;
         continue;
@@ -441,7 +505,7 @@ export function createQuestionLineFilter(): QuestionLineFilter {
       }
       out += text.slice(0, bracket);
       text = text.slice(bracket);
-      const check = checkQuestionLine(text, ended);
+      const check = checkMachineLine(text, ended, names, start);
       if (check.kind === 'maybe') {
         held = text;
         break;
@@ -450,7 +514,7 @@ export function createQuestionLineFilter(): QuestionLineFilter {
         out += '[';
         text = text.slice(1);
       } else if (check.kind === 'found') {
-        question = check.question;
+        lines.push({ name: check.name, value: check.question });
         text = check.rest;
       } else if (check.kind === 'broken') {
         text = check.rest;
@@ -459,7 +523,7 @@ export function createQuestionLineFilter(): QuestionLineFilter {
         text = '';
       }
     }
-    return { text: out, ...(question !== undefined ? { question } : {}) };
+    return { text: out, lines };
   };
 
   return {
@@ -475,6 +539,36 @@ export function createQuestionLineFilter(): QuestionLineFilter {
       skipping = false;
       return result;
     },
+  };
+}
+
+/**
+ * The newest question line among a filter's lines, as the question filter hands it back.
+ *
+ * @param output What the machine-line filter returned.
+ * @returns The text, and the question when a line completed.
+ * Called from: createQuestionLineFilter()
+ */
+function asQuestionOutput(output: MachineLineOutput): QuestionLineOutput {
+  const question = output.lines.at(-1)?.value;
+  return { text: output.text, ...(question !== undefined ? { question } : {}) };
+}
+
+/**
+ * Creates the filter that removes the hidden question line from a streaming answer. Text without
+ * "[" passes straight through; only from a "[" that could start the line is text held, and only
+ * until it is clear (a different character, a line break, the length limit or the end). So the
+ * answer is never held back, and a malformed line is dropped rather than shown. ADR-0193: the machine-line filter
+ * with the one name 'question' (the same behaviour as before).
+ *
+ * @returns The filter.
+ * Called from: apps/web/src/server/answer-meta.ts (withAnswerMeta); scripts; tests
+ */
+export function createQuestionLineFilter(): QuestionLineFilter {
+  const filter = createMachineLineFilter(['question']);
+  return {
+    push: (piece) => asQuestionOutput(filter.push(piece)),
+    end: () => asQuestionOutput(filter.end()),
   };
 }
 

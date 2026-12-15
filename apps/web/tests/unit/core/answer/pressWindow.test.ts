@@ -235,3 +235,37 @@ describe('pressUpdateDue: only when they went on (ADR-0147)', () => {
     expect(pressUpdateDue(watch, justAfter, at(16)).kind).toBe('stop');
   });
 });
+
+describe('the voice-split window (ADR-0193)', () => {
+  it('keeps two voices on the other side apart in byVoice, and joined in stretches as before', () => {
+    const lines = [
+      line('t1', 'them', 'Dev, do you want to start?', 1, 3, { voice: 1 }),
+      line('t2', 'them', 'Sure. I will look into the blockers today.', 3.5, 7, { voice: 3 }),
+    ];
+    const window = pressWindow(lines, null, at(8));
+    expect(window.stretches).toHaveLength(1);
+    expect(window.stretches[0]).not.toHaveProperty('voice');
+    expect(window.stretches[0]).not.toHaveProperty('lineId');
+    expect(window.byVoice?.map((stretch) => stretch.voice)).toEqual([1, 3]);
+    expect(window.byVoice?.map((stretch) => stretch.lineId)).toEqual(['t1', 't2']);
+  });
+
+  it('sends press.recentByVoice with each voice’s label, and press.recent unchanged', () => {
+    const lines = [
+      line('t1', 'them', 'Dev, do you want to start?', 1, 3, { voice: 1 }),
+      line('t2', 'them', 'Sure. I will look into the blockers today.', 3.5, 7, { voice: 3 }),
+    ];
+    const window = pressWindow(lines, null, at(8));
+    const names: Record<string, string> = { t1: 'Voice 1', t2: 'Voice 3' };
+    const press = toPressContext(window, undefined, T, (lineId) => names[lineId]);
+    expect(press.recent).toHaveLength(1);
+    expect(press.recent![0]).not.toHaveProperty('who');
+    expect(press.recentByVoice?.map((item) => item.who)).toEqual(['Voice 1', 'Voice 3']);
+    expect(press.recentByVoice?.map((item) => item.at)).toEqual([1, 3]);
+  });
+
+  it('sends no voice window without the call’s start (as press.recent)', () => {
+    const window = pressWindow([line('t1', 'them', 'Hello there.', 1, 2)], null, at(3));
+    expect(toPressContext(window).recentByVoice).toBeUndefined();
+  });
+});

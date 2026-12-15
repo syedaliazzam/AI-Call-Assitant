@@ -123,6 +123,18 @@ const FORMAT_TALK =
   /\b(?:hidden (?:type |first |question |last |meta )?line|required format|the format (?:says|requires)|app (?:contract|reminder)|the contract (?:requires|says)\b[^\n]*\b(?:hidden|format|garbled|none|reminder|tag)\b|let me (?:produce|write|redo|fix|start over)\b|mapping:|(?:type|for|source)\s*=|type \w+, for (?:call|kite)|(?:a|this) question for the call|answered for the call|for is (?:call|kite)|correct the classification|final output:)|\[\[\s*type\s*\||^\s*(?:\*\*)?question\s*(?:\*\*)?\s*:|<\/?since_last_answer>|\bsince (?:my|your|the) last answer\b|^\s*answer for the call\b|\b(?:the other person|they)(?:'re|’re| are| is)? (?:really |mainly |actually )?asking\b|\bseveral (?:things|questions)\b[^\n]*\b(?:cover|answer|address)/i;
 
 /**
+ * ADR-0194: whether a complete leading line is talk about the reply's format or self-talk (FORMAT_TALK, isSelfTalk()),
+ * for protocol v2's leading-line guard (server/liveProtocol.ts). The same tests withAnswerMeta() applies.
+ *
+ * @param line One complete line of the reply's start.
+ * @returns True when the line is to be dropped.
+ * Called from: server/liveProtocol.ts; tests
+ */
+export function isLeadingTalk(line: string): boolean {
+  return isSelfTalk(line) || FORMAT_TALK.test(line);
+}
+
+/**
  * ADR-0143: how a line of reasoning about the format opens (measured: "— mapping: …", "line: type sales…",
  * "Actually, this is a question for the call…", "Hmm, wait…", "Per the app reminder…", "The question is about
  * … Per the app reminder"). An answer line seldom opens this way, so only such a line is held to its end.
@@ -272,9 +284,9 @@ function isLabelTalk(text: string, complete: boolean): boolean {
  *
  * @param text The text so far (white space at the start removed).
  * @returns 'yes', 'maybe' (too short to tell yet) or 'no'.
- * Called from: withAnswerMeta() (tolerant)
+ * Called from: withAnswerMeta() (tolerant); ADR-0194: server/liveProtocol.ts (protocol v2's leading-line guard)
  */
-function reasoningOpener(text: string): 'yes' | 'maybe' | 'no' {
+export function reasoningOpener(text: string): 'yes' | 'maybe' | 'no' {
   // ADR-0189: curly apostrophes made straight ("Here’s what I’d say"), so one opener covers both.
   const start = text.toLowerCase().replace(/[‘’]/g, "'");
   if (REASONING_OPENERS.some((opener) => start.startsWith(opener))) return 'yes';

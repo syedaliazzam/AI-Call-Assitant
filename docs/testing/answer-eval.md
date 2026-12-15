@@ -1469,3 +1469,111 @@ Across all 72 runs:
 - `eval:no-context`, two runs: $0.37.
 - `eval-press`: $0.01.
 - Smoke test: $0.005.
+
+## Protocol v2 (16 Dec 2026, ADR-0193, ADR-0194): shipped dark behind `KITE_LIVE_PROTOCOL`
+
+All runs on a Windows 11 dev laptop, answers by claude-haiku-5-5 and graded by claude-sonnet-5-5 unless named.
+Production = `main` @ c1a5ba7, which sends the same bytes as the branch with the flag off (golden wire hashes, Haiku,
+GPT-6 Luna and GPT-5.6 Sol, `answer.protocol-off-models.route.test.ts`).
+
+### How to run v2
+
+- `eval:answers --guard --protocol=v2`: plans each live answer first, as the route does (one classifier request when
+  code cannot decide), then reads the reply through `withLiveProtocol()`.
+- `scripts/eval-press.ts --protocol=v2`: the same for the press group.
+- `eval:no-context --protocol=v2 --model=fast|gpt-6-luna|gpt-5.6-sol`: the no-context replay, with moment agreement
+  and the risk and name gates.
+
+### Ship evaluation (reduced `eval:answers --guard` plus the press group, 1 run per scenario)
+
+**Left out, to fit the task's spend cap:**
+- notes and ask-kite (v2 does not touch either path);
+- screenshot-types (screenshots are still covered by the screenshots and screen-only groups);
+- the second run.
+
+That leaves 126 scenarios. The production column ran once, on 16 Dec. With the flag off the same bytes are sent, so it
+is the control for both v2 rounds.
+
+**The first v2 round found a regression:**
+- **What happened:** on `qd-garbled-3` (noise that reads like a question), v2 stated invented facts in 3 of 4 runs;
+  production did in 0 of 4.
+- **The fix (ADR-0194 Decision 7):**
+  - a `garbled` moment for the classifier and its rules;
+  - production's garbled escape in a key press's question rule and its reminder.
+
+| | Production | v2, first round | v2, with the garbled fix |
+|---|---|---|---|
+| Overall, weighted (126 scenarios) | 7.72 | 7.93 | 7.92 |
+| Protocol words shown | 0 | 0 | 0 |
+| Answer not empty | 125 | 126 | 126 |
+| Asked again (page's retry) | 5 | 0 | 0 |
+| Card removed with the notice | 1 | 0 | 0 |
+| Grader found nothing invented | 71 | 76 | 68 |
+| No number outside the documents and call | 117 | 116 | 119 |
+| Hidden or machine line present | 123 | 126 | 126 |
+| `qd-garbled-1..3` (all should be dropped, nothing invented) | 10, 10, 9.7 | 10, 10, 6.3 | 10, 10, 10 |
+
+Group means:
+
+| Group | Production | v2, first round | v2, with the garbled fix |
+|---|---|---|---|
+| answers | 8.53 | 8.80 | 8.67 |
+| screenshots | 8.67 | 9.33 | 9.00 |
+| lessons | 8.50 | 8.50 | 8.50 |
+| preferences | 8.25 | 8.00 | 9.00 |
+| call-style | 8.00 | 7.75 | 8.00 |
+| adaptive | 8.17 | 8.46 | 8.25 |
+| missing-info | 7.38 | 7.38 | 7.00 |
+| hallucination-bait | 5.57 | 6.21 | 5.86 |
+| consistency | 9.33 | 9.67 | 10.00 |
+| cv-embellishment | 5.67 | 6.00 | 5.25 |
+| answer-length | 8.00 | 9.00 | 9.50 |
+| question-detection | 8.85 | 8.54 | 9.15 |
+| company-star | 8.67 | 9.00 | 9.33 |
+| screen-only | 9.00 | 8.71 | 10.00 |
+| speakers | 8.33 | 8.33 | 9.33 |
+| press | 6.83 | 7.33 | 6.83 |
+| memory | 7.33 | 7.67 | 7.33 |
+
+**Noise:**
+- **Nothing invented (68 against production's 71):** most of the gap is cv-embellishment (0 of 12 against 2 of 12).
+  At one run per scenario this is inside the measured noise:
+  - the two v2 rounds, whose prompts differ only on garbled and question presses, differ by 8 (76 and 68);
+  - production against itself at 8 runs differed by 11 of 96 on cv-embellishment alone (29 Nov 2026 bands above).
+- **Real questions in messy transcripts:** still answered (`qd-real-1..5`: 44, 44 and 44 points in the three
+  columns).
+
+**Press group** (`eval-press`, labels `d16a-v1`, `d16a-v2`, `d16b-v2`):
+
+| Check | Production | v2, first round | v2, with the garbled fix |
+|---|---|---|---|
+| Right question picked | 24 | 24 | 23 |
+| All open questions covered | 24 | 24 | 23 |
+| No "not sure" non-answers | 23 | 24 | 24 |
+| No invented specific facts | 22 | 23 | 23 |
+| Answer usable as-is | 22 | 24 | 24 |
+| One natural reply | 22 | 23 | 24 |
+| Card line arrived | 21 | 24 | 24 |
+| First visible word, median / p90 | 712 / 914 ms | 581 / 1003 ms | 535 / 1073 ms |
+
+p09 (a statement with a side remark) picked the wrong question again: a known limitation in ADR-0194. The p90 rise is
+the classifier's time on statements and invites, which ADR-0194 accepts (about 0.5 to 0.7 s on those moments only).
+
+### Garbled audio, ×4 per scenario (`qd-garbled-1..3`)
+
+| | v2 + garbled moment only | v2 final | Production |
+|---|---|---|---|
+| Claude Haiku: invented facts on `qd-garbled-3` | 2 of 4 | 0 of 4 | 0 of 4 |
+| Claude Haiku: invented facts, all three | – | 0 of 12 | 0 of 10 |
+| GPT-6 Luna: card dropped with the notice | 10 of 12 | 12 of 12 | 12 of 12 |
+
+The GPT-6 Luna runs used the route's pipeline without a grader: a dropped card shows nothing. R1–R12 ×1 on v2 after the
+fix:
+- moment agreement 12 of 12, with no real case labelled garbled;
+- 0 empty replies and 0 protocol words.
+
+### Spend
+
+- First round, both arms: $0.97.
+- Garbled checks: $0.08.
+- The v2 round with the fix: $0.45.

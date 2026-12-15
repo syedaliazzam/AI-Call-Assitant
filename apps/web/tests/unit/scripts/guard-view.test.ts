@@ -6,7 +6,13 @@
  * for the app's protocol named in shown text.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { cardText, guardCheck, hasProtocolWords, pipeReply } from '../../../scripts/lib/guard-view';
+import {
+  cardText,
+  guardCheck,
+  hasProtocolWords,
+  pipeReply,
+  pipeReplyV2,
+} from '../../../scripts/lib/guard-view';
 
 /** A compliant reply. */
 const GOOD =
@@ -106,5 +112,25 @@ describe('hasProtocolWords', () => {
     );
     expect(check).toMatchObject({ outcome: 'card', protocolWords: true });
     expect(await guardCheck(GOOD, async () => GOOD)).toMatchObject({ protocolWords: false });
+  });
+});
+
+describe('pipeReplyV2 and guardCheck with protocol v2 (ADR-0194)', () => {
+  const plan = { target: 'call' as const, moment: 'statement' as const };
+
+  it('shows the text without the machine line and keeps the final label', async () => {
+    const piped = await pipeReplyV2('Agreed. One risk is cost.\n[[meta|other|general|Plan]]', plan);
+    expect(piped.text.trim()).toBe('Agreed. One risk is cost.');
+    expect(piped.meta).toMatchObject({ type: 'other', moment: 'statement' });
+    expect(piped.missingMeta).toBe(false);
+  });
+
+  it('asks again for a reply with no words, through the v2 pipe', async () => {
+    const again = vi.fn(async () => 'Sounds good.\n[[meta|other|general|Plan]]');
+    const check = await guardCheck('[[meta|other|general|Plan]]', again, (raw) =>
+      pipeReplyV2(raw, plan),
+    );
+    expect(again).toHaveBeenCalledOnce();
+    expect(check.outcome).toBe('card');
   });
 });

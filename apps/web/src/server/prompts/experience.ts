@@ -12,7 +12,7 @@
  * Architecture: docs/decisions/ADR-0108-cv-match-signal.md; docs/testing/answer-eval.md
  */
 import 'server-only';
-import type { AnswerRequest, SessionContext } from '@kite/shared';
+import type { AnswerRequest, AnswerTarget, LiveMoment, SessionContext } from '@kite/shared';
 import { BM25_B, BM25_K1, terms } from '@/core/documents/chunks';
 import type { SearchDigest } from '../claude';
 
@@ -33,6 +33,20 @@ export interface PromptOptions {
    * or null when the question was not looked up, or the search gave nothing in time.
    */
   webResults?: SearchDigest | null;
+  /**
+   * ADR-0193, ADR-0194: the live answer protocol v2 (only for the accounts in KITE_LIVE_PROTOCOL): the reader and,
+   * for a key press, the moment, both decided before the answer (server/liveProtocol.ts planLiveReply()). Absent:
+   * today's prompt, byte for byte.
+   */
+  protocol?: ProtocolPlan;
+}
+
+/** ADR-0194: what protocol v2 decided before the answer. */
+export interface ProtocolPlan {
+  /** Who the answer is for (the user's switch, code or the classifier). */
+  target: AnswerTarget;
+  /** A key press's moment (absent for typed questions and screenshots). */
+  moment?: LiveMoment;
 }
 
 /**

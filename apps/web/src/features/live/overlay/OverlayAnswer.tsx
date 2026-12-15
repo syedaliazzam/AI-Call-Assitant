@@ -30,7 +30,7 @@
  */
 'use client';
 
-import { hotkeyLabel, type AnswerType, type OverlayResizeStep } from '@kite/shared';
+import { hotkeyLabel, questionLabel, type AnswerType, type OverlayResizeStep } from '@kite/shared';
 import { shownAccelerator, shownKeyLabel, useHeldHotkeys } from '@/ui/shownKeys';
 import { useEffect, useRef, useState } from 'react';
 import { answerText, cardQuestion, CHECKING_TEXT } from '@/core/answer/format';
@@ -261,9 +261,16 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
                   className="mr-1.5 select-none text-[13px] font-medium text-ui-muted"
                 >
                   {/* ADR-0123: the user's own words (typed, a voice question, or their own spoken question). */}
-                  {answer.yours ? 'Your question:' : 'Question:'}
+                  {answer.yours ? 'Your question:' : questionLabel(answer.meta?.moment)}
                 </span>
-                {cardQuestion(answer.question, answer.cleanQuestion)}
+                {/* ADR-0193: a protocol v2 reply's moment decides the label and, for a statement, the words. */}
+                {cardQuestion(
+                  answer.question,
+                  answer.cleanQuestion,
+                  undefined,
+                  undefined,
+                  answer.meta?.moment,
+                )}
               </p>
               {/* Batch C (P1-4): the press answered before their last words arrived. */}
               {answer.incomplete && (

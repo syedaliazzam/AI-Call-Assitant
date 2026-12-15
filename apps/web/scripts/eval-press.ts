@@ -16,6 +16,10 @@
  *            npx tsx --env-file=<path to apps/web/.env.local> --conditions=react-server \
  *              <this repo>/apps/web/scripts/eval-press.ts --label=before [--runs=1] [--only=p01] [--dry-run]
  *          then `--report=before,after` prints the table from the saved results.
+ *          16 Dec 2026 (ADR-0193, ADR-0194): --protocol=v2 (a checkout that has src/server/liveProtocol.ts) sends
+ *          what the route sends with KITE_LIVE_PROTOCOL on: planLiveReply() first (its classifier request
+ *          counted), the v2 prompt, and the card's text, question and first word through withLiveProtocol(); the
+ *          first word is then timed from before planning.
  * Used by: the developer, by hand (never in CI: it spends from the Claude budget; agree the cost first)
  * Depends on: the checkout's src/core/answer/newestQuestion.ts, src/core/answer/context.ts (toPressContext,
  *             when it has one), src/core/answer/format.ts, src/core/transcript/stability.ts,
@@ -187,11 +191,13 @@ function normal(text: string): string {
  *
  * @param scenario The scenario.
  * @param meter    The spend meter.
+ * @param protocol 'v2' to send what the route sends with KITE_LIVE_PROTOCOL on (ADR-0194); 'v1' today's.
  * @returns The score.
  */
 async function runScenario(
   scenario: Scenario,
   meter: ReturnType<typeof createSpendMeter>,
+  protocol: 'v1' | 'v2' = 'v1',
 ): Promise<Scored> {
   type Newest = typeof import('../src/core/answer/newestQuestion');
   type Context = typeof import('../src/core/answer/context');
@@ -284,9 +290,37 @@ async function runScenario(
       ? { press: context.toPressContext(window as never, undefined, CALL_START) }
       : {}),
   };
-  const built = prompt.buildPrompt(request, defaults.DEFAULT_LIVE_PROMPT);
   const model = env.getClaudeEnv().modelFast;
   const sentAt = performance.now();
+  // ADR-0194, --protocol=v2: the route's plan before the prompt (its classifier request is counted).
+  type Live = typeof import('../src/server/liveProtocol');
+  const live = protocol === 'v2' ? await fromCheckout<Live>('src/server/liveProtocol.ts') : null;
+  const plan = live
+    ? await live.planLiveReply(request, {
+        model,
+        ask: async (system, text, signal) => {
+          const reply = await claude.textReply({
+            model,
+            tier: 'fast',
+            system,
+            prompt: text,
+            maxTokens: 8,
+            timeoutMs: 1_500,
+            signal,
+            maxRetries: 0,
+          });
+          meter.add(model, reply.usage);
+          return reply.text;
+        },
+      })
+    : null;
+  const built = prompt.buildPrompt(
+    request,
+    defaults.DEFAULT_LIVE_PROMPT,
+    plan
+      ? { protocol: { target: plan.target, ...(plan.moment ? { moment: plan.moment } : {}) } }
+      : {},
+  );
   let raw = '';
   let firstWordMs: number | null = null;
   const reply = claude.streamReply({
@@ -295,23 +329,57 @@ async function runScenario(
     ...built,
     maxTokens: prompt.ANSWER_MAX_TOKENS,
   });
-  let next = await reply.next();
-  for (; !next.done; next = await reply.next()) {
-    raw += next.value;
-    if (firstWordMs === null) {
-      const split = splitMetaLine(raw);
-      if (split.state === 'found' && split.rest.trim() !== '') {
+  /**
+   * The raw stream, collected as it passes.
+   *
+   * @yields Each piece.
+   * @returns The reply's result.
+   */
+  async function* tapped(): AsyncGenerator<
+    string,
+    Awaited<ReturnType<typeof reply.next>>['value'],
+    undefined
+  > {
+    let next = await reply.next();
+    for (; !next.done; next = await reply.next()) {
+      raw += next.value;
+      yield next.value;
+    }
+    return next.value;
+  }
+  let usage: { usage: Parameters<typeof meter.add>[1] } | null = null;
+  if (live && plan) {
+    // v2: the first word the page shows comes out of withLiveProtocol().
+    const items = live.withLiveProtocol(tapped(), plan, live.emptyProtocolStats());
+    let next = await items.next();
+    for (; !next.done; next = await items.next()) {
+      if (firstWordMs === null && typeof next.value === 'string' && next.value.trim() !== '') {
         firstWordMs = performance.now() - sentAt;
       }
     }
+    usage = next.value as { usage: Parameters<typeof meter.add>[1] };
+  } else {
+    const source = tapped();
+    let next = await source.next();
+    for (; !next.done; next = await source.next()) {
+      if (firstWordMs === null) {
+        const split = splitMetaLine(raw);
+        if (split.state === 'found' && split.rest.trim() !== '') {
+          firstWordMs = performance.now() - sentAt;
+        }
+      }
+    }
+    usage = next.value as { usage: Parameters<typeof meter.add>[1] };
   }
   const doneMs = performance.now() - sentAt;
-  meter.add(model, next.value.usage);
+  meter.add(model, usage.usage);
 
   // What the card shows: the reply through the live route's own pipeline (as eval-answers --guard), then the
   // checkout's own formatter.
-  const { text, question: clean } = await seen(raw);
-  const shownQuestion = format.cardQuestion(choice.text, clean);
+  const { text, question: clean } = live && plan ? await seenV2(raw, live, plan) : await seen(raw);
+  const shownQuestion = plan
+    ? format.cardQuestion(choice.text, clean, undefined, undefined, plan.moment)
+    : format.cardQuestion(choice.text, clean);
   return {
     ...checks(scenario, text, shownQuestion, format),
     id: scenario.id,
@@ -323,6 +391,38 @@ async function runScenario(
     text,
     raw,
   };
+}
+
+/**
+ * ADR-0194: the card's text and question of a whole raw reply through protocol v2's pipeline.
+ *
+ * @param raw  The model's whole reply.
+ * @param live The checkout's src/server/liveProtocol.ts.
+ * @param plan The plan decided before the answer.
+ * @returns The card's text and the clean question (the machine line's SUMMARY; undefined when none).
+ */
+async function seenV2(
+  raw: string,
+  live: typeof import('../src/server/liveProtocol'),
+  plan: Awaited<ReturnType<typeof import('../src/server/liveProtocol').planLiveReply>>,
+): Promise<{ text: string; question: string | undefined }> {
+  /**
+   * The reply as one piece.
+   *
+   * @yields The reply.
+   * @returns Nothing.
+   */
+  async function* source(): AsyncGenerator<string, null, undefined> {
+    yield raw;
+    return null;
+  }
+  let text = '';
+  let question: string | undefined;
+  for await (const item of live.withLiveProtocol<null>(source(), plan, live.emptyProtocolStats())) {
+    if (typeof item === 'string') text += item;
+    else if ('question' in item) question = item.question;
+  }
+  return { text: text.trim(), question };
 }
 
 /**
@@ -569,8 +669,13 @@ async function main(): Promise<void> {
       show: { type: 'boolean', default: false },
       report: { type: 'string', default: '' },
       rescore: { type: 'string', default: '' },
+      protocol: { type: 'string', default: 'v1' },
     },
   });
+  if (values.protocol !== 'v1' && values.protocol !== 'v2') {
+    throw new Error('--protocol must be v1 or v2');
+  }
+  const protocol = values.protocol;
   if (values.rescore) {
     await rescore(values.rescore);
     return;
@@ -582,7 +687,7 @@ async function main(): Promise<void> {
   const scenarios = loadScenarios(values.only);
   const runs = Math.max(1, Number(values.runs) || 1);
   console.log(
-    `estimate: ${scenarios.length} scenarios × ${runs} run(s) = ${scenarios.length * runs} Claude requests (answers by the fast model; checked in code, no grader)`,
+    `estimate: ${scenarios.length} scenarios × ${runs} run(s) = ${scenarios.length * runs} Claude requests (answers by the fast model; checked in code, no grader)${protocol === 'v2' ? `, plus up to ${scenarios.length * runs} one-word classifier requests (none on the fast path)` : ''}`,
   );
   if (values['dry-run']) return;
   if (!values.label) throw new Error('--label is required');
@@ -591,7 +696,7 @@ async function main(): Promise<void> {
   const scores: Scored[] = [];
   for (let run = 0; run < runs; run += 1) {
     for (const scenario of scenarios) {
-      const scored = await runScenario(scenario, meter);
+      const scored = await runScenario(scenario, meter, protocol);
       scores.push(scored);
       console.log(
         `${scored.id}: question ${scored.rightQuestion ? 'ok' : 'NO'}, covered ${scored.covered ? 'ok' : 'NO'}, answered ${scored.answered ? 'ok' : 'NO'}, invented ${scored.noInvented ? 'none' : 'YES'}, format ${scored.formatOk ? 'ok' : 'NO'}, first word ${scored.firstWordMs ?? '-'} ms`,

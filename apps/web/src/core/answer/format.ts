@@ -20,6 +20,7 @@
  * "• ", "1. "). Those marks are removed so the panel shows clean text.
  */
 
+import { isQuestionMoment, MOMENT_LABELS, type LiveMoment } from '@kite/shared';
 import { chipWords, sentenceCase, type DisplayTerm } from '../transcript/display';
 
 /**
@@ -419,6 +420,8 @@ export function answerText(text: string, format?: AnswerFormat): string {
  * @param clean    Claude's cleaned question, if it has arrived.
  * @param terms    The session's spellings to restore in the raw words (displayTerms()).
  * @param fallback What to show when there is no question at all.
+ * @param moment   ADR-0193: a protocol v2 reply's moment. For one that is not a question, the card never shows raw
+ *                 transcript words: the reply's summary once it arrives, the moment's name until then.
  * @returns The words to show.
  * Called from: AnswerPanel.tsx, CompactView.tsx, ConversationSection.tsx, core/review/conversation.ts;
  *              tests
@@ -428,8 +431,10 @@ export function cardQuestion(
   clean: string | undefined,
   terms: readonly DisplayTerm[] = [],
   fallback = 'The latest from Them',
+  moment?: LiveMoment,
 ): string {
   if (clean?.trim()) return clean.trim();
+  if (moment && !isQuestionMoment(moment)) return MOMENT_LABELS[moment];
   if (!raw.trim()) return fallback;
   const cased = chipWords(sentenceCase(raw.trim(), terms)).join(' ');
   const end = cased.lastIndexOf('?');

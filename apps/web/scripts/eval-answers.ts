@@ -53,6 +53,9 @@
  *                       Gemini model (its id from KITE_MODEL_GEMINI_*, its key
  *                       GEMINI_API_KEY; ADR-0163: no GPT model), with the same prompt and latency settings as the
  *                       answer route; the grader stays Sonnet. Ask AI scenarios stay on Claude.
+ *            --protocol=v2  16 Dec 2026 (ADR-0193, ADR-0194): live answers as the route sends them with
+ *                       KITE_LIVE_PROTOCOL on: planLiveReply() first (one classifier request when code cannot
+ *                       decide), the v2 prompt, and the shown text and label from withLiveProtocol()
  *          Every paid run also saves per-scenario scores and grader reasons to a git-ignored
  *          file (scripts/lib/eval-results.ts), so a drop can be diagnosed without another run.
  *          Re-run only the groups a change touches; the full suite only as CLAUDE.md
@@ -99,10 +102,12 @@ import {
 } from '@kite/shared';
 import { buildClaimCorpus, checkClaims, needsClaimCheck } from '@/core/answer/claimCheck';
 import { findSimilarAnswer } from '@/core/answer/similar';
-import { jsonReply, ReplyRefusedError, streamReply } from '@/server/claude';
+import { jsonReply, ReplyRefusedError, streamReply, textReply } from '@/server/claude';
 import { getClaudeEnv, getGeminiEnv } from '@/server/env';
 import { streamGeminiReply } from '@/server/gemini';
 import { buildKiteChatPrompt, KITE_CHAT_MAX_TOKENS } from '@/server/kite-chat';
+import { planLiveReply, type LivePlan } from '@/server/liveProtocol';
+import { CLASSIFY_MAX_TOKENS, CLASSIFY_TIMEOUT_MS } from '@/server/moment';
 import {
   ANSWER_MAX_TOKENS,
   buildPrompt,
@@ -131,7 +136,7 @@ import { runAnswerCode, type CodeResult } from './lib/code-sandbox';
 import { requireKey } from './lib/require-key';
 import { createSpendMeter, type SpendMeter } from './lib/spend';
 import { estimateLine, parseEvalArgs, selectScenarios } from './lib/eval-options';
-import { guardCheck } from './lib/guard-view';
+import { guardCheck, pipeReplyV2 } from './lib/guard-view';
 import {
   saveEvalResults,
   summariseRetryGrading,
@@ -449,6 +454,12 @@ interface Experiment {
    * page's silent retry (one more request only for a reply the page would ask again).
    */
   guard?: boolean;
+  /**
+   * 16 Dec 2026 (ADR-0193, ADR-0194), --protocol=v2: live answers are sent as the route sends them with
+   * KITE_LIVE_PROTOCOL on (planLiveReply() first, its classifier request counted; the v2 prompt; the shown text and
+   * label from withLiveProtocol()).
+   */
+  protocol?: 'v2';
 }
 
 /** No experiment: the prompt and model the app uses. */
@@ -592,9 +603,46 @@ async function answerScenario(
         target: scenario.target ?? 'kite',
       }
     : request;
+  // ADR-0194, --protocol=v2: the route plans a live answer (answer, chat, screenshot) before its prompt.
+  if (experiment.protocol === 'v2' && promptHashSink) {
+    throw new Error('--prompt-hashes takes no --protocol=v2');
+  }
+  const plan: LivePlan | null =
+    experiment.protocol === 'v2' &&
+    !page &&
+    sent.session !== undefined &&
+    (sent.mode === 'answer' || sent.mode === 'chat' || sent.mode === 'screenshot') &&
+    sent.styleVersion !== 'previous'
+      ? await planLiveReply(sent, {
+          model: models.fast,
+          ask: async (system, text, signal) => {
+            const reply = await textReply({
+              model: models.fast,
+              tier: 'fast',
+              system,
+              prompt: text,
+              maxTokens: CLASSIFY_MAX_TOKENS,
+              timeoutMs: CLASSIFY_TIMEOUT_MS,
+              signal,
+              maxRetries: 0,
+            });
+            meter.add(models.fast, reply.usage);
+            return reply.text;
+          },
+        })
+      : null;
   const prompt = page
     ? buildKiteChatPrompt(sent, globalPrompt)
-    : buildPrompt(sent, globalPrompt, experiment.options);
+    : buildPrompt(
+        sent,
+        globalPrompt,
+        plan
+          ? {
+              ...experiment.options,
+              protocol: { target: plan.target, ...(plan.moment ? { moment: plan.moment } : {}) },
+            }
+          : experiment.options,
+      );
   // Option B: an own-experience question in an interview, mock or blank session (whatever its missing-information
   // setting) goes to the smart model.
   const smartModel =
@@ -648,10 +696,14 @@ async function answerScenario(
   let retryRaw: string | null = null;
   const guard =
     experiment.guard && !page
-      ? await guardCheck(first.raw, async () => {
-          retryRaw = (await request_()).raw;
-          return retryRaw;
-        })
+      ? await guardCheck(
+          first.raw,
+          async () => {
+            retryRaw = (await request_()).raw;
+            return retryRaw;
+          },
+          ...(plan ? [(raw: string) => pipeReplyV2(raw, plan)] : []),
+        )
       : undefined;
   // 20 Nov 2026 (developer): when the page asked again, the user sees the retry, so the retry is what is
   // graded and checked; the discarded first reply is kept only to report what grading it would have given.
@@ -679,15 +731,35 @@ async function answerScenario(
           : null,
     };
   };
+  /**
+   * ADR-0194: the card text and label of one raw reply through protocol v2's pipeline (the final label).
+   *
+   * @param raw  The raw reply.
+   * @param used The plan.
+   * @returns Its shown text and its label (null when the reply had no machine line).
+   */
+  const shownV2 = async (
+    raw: string,
+    used: LivePlan,
+  ): Promise<{ text: string; meta: AnswerMeta | null }> => {
+    const piped = await pipeReplyV2(raw, used);
+    return { text: piped.text.trim(), meta: piped.missingMeta ? null : piped.meta };
+  };
   return {
     // When the guard removed the card (the retry failed too), the user sees the notice and no answer: an
     // empty answer is graded, never the templated text the page threw away.
-    ...(guard?.outcome === 'notice' ? { text: '', meta: null } : shown(shownRaw)),
+    ...(guard?.outcome === 'notice'
+      ? { text: '', meta: null }
+      : plan
+        ? await shownV2(shownRaw, plan)
+        : shown(shownRaw)),
     placeholder: containsTemplateLine(shownRaw),
     usage: first.usage,
     experiment: { cvMatchLine, smartModel },
     ...(guard ? { guard } : {}),
-    ...(retryRaw !== null ? { discardedFirst: shown(first.raw) } : {}),
+    ...(retryRaw !== null
+      ? { discardedFirst: plan ? await shownV2(first.raw, plan) : shown(first.raw) }
+      : {}),
   };
 }
 
@@ -1073,6 +1145,8 @@ async function main(): Promise<void> {
     smartForExperience: process.argv.slice(2).includes('--experience-model=sonnet'),
     // ADR-0112: --guard, also check what the user sees after the server's stop and the page's retry.
     guard: process.argv.slice(2).includes('--guard'),
+    // ADR-0194: --protocol=v2, as the route with KITE_LIVE_PROTOCOL on.
+    ...(process.argv.slice(2).includes('--protocol=v2') ? { protocol: 'v2' as const } : {}),
   };
   // ADR-0093: cleaned as the app cleans it, so the prompt is the one a named call sends.
   const theirName = cleanPersonName(options.theirName) || null;

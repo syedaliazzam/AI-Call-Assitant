@@ -5,13 +5,16 @@
  *          template stop, then withContractFallback) and the page's retry rule (finishedReplyAction());
  *          when the page would ask again, the caller's second request goes through the same way.
  *          15 Dec 2026: also whether the shown text names the app's protocol (hasProtocolWords()).
- * Used by: scripts/eval-answers.ts (--guard), scripts/eval-no-context.ts
- * Depends on: src/server/answer-meta.ts, src/core/answer/finishedReply.ts, @kite/shared
+ *          16 Dec 2026 (ADR-0194): protocol v2's pipeline (withLiveProtocol) through pipeReplyV2().
+ * Used by: scripts/eval-answers.ts (--guard), scripts/eval-no-context.ts, scripts/eval-press.ts
+ * Depends on: src/server/answer-meta.ts, src/server/liveProtocol.ts, src/core/answer/finishedReply.ts,
+ *             @kite/shared
  * Architecture: docs/decisions/ADR-0112-silent-retry-for-broken-replies.md
  */
 import { containsTemplateLine, type AnswerMeta } from '@kite/shared';
 import { finishedReplyAction } from '@/core/answer/finishedReply';
 import { withAnswerMeta, withContractFallback, type ContractStats } from '@/server/answer-meta';
+import { emptyProtocolStats, withLiveProtocol, type LivePlan } from '@/server/liveProtocol';
 import type { GuardCheck } from './eval-results';
 
 /**
@@ -104,19 +107,55 @@ export async function pipeReply(raw: string): Promise<PipedReply> {
 }
 
 /**
+ * ADR-0194: runs a whole raw reply through protocol v2's pipeline (withLiveProtocol), as the route does with the
+ * flag on. The page keeps the last meta it gets (the final one replaces the provisional one).
+ *
+ * @param raw  The model's whole reply.
+ * @param plan What was decided before the answer.
+ * @returns What the page receives (never templated: v2 has no template stop; missingMeta when no machine line).
+ * Called from: guardCheck() callers with protocol v2; tests
+ */
+export async function pipeReplyV2(
+  raw: string,
+  plan: Pick<LivePlan, 'target' | 'moment'>,
+): Promise<PipedReply> {
+  /**
+   * The reply as one piece.
+   *
+   * @yields The reply.
+   * @returns Nothing.
+   */
+  async function* source(): AsyncGenerator<string, null, undefined> {
+    yield raw;
+    return null;
+  }
+  const stats = emptyProtocolStats();
+  let text = '';
+  let meta: AnswerMeta | null = null;
+  for await (const item of withLiveProtocol<null>(source(), plan, stats)) {
+    if (typeof item === 'string') text += item;
+    else if ('meta' in item) meta = item.meta;
+  }
+  return { text, meta, templated: false, missingMeta: !stats.metaLine };
+}
+
+/**
  * What the user sees for a reply: an answer card, the notice, or nothing by design (garbled or none).
  * The second request is made only when the page would ask again.
  *
  * @param firstRaw The first reply.
  * @param askAgain Makes the second request and returns its raw reply.
+ * @param pipe     The route's pipeline (default pipeReply(), protocol v1; pipeReplyV2() with its plan for v2).
  * @returns The check.
- * Called from: answerScenario() in scripts/eval-answers.ts (--guard); tests
+ * Called from: answerScenario() in scripts/eval-answers.ts (--guard); scripts/eval-no-context.ts,
+ *              scripts/eval-press.ts; tests
  */
 export async function guardCheck(
   firstRaw: string,
   askAgain: () => Promise<string>,
+  pipe: (raw: string) => Promise<PipedReply> = pipeReply,
 ): Promise<GuardCheck> {
-  const first = await pipeReply(firstRaw);
+  const first = await pipe(firstRaw);
   const firstEmpty = first.text.trim() === '';
   /**
    * The check for a reply the page keeps or drops.
@@ -155,5 +194,5 @@ export async function guardCheck(
   if (first.meta?.type === 'garbled' || first.meta?.type === 'none' || firstAction === 'show') {
     return outcome(first, false);
   }
-  return outcome(await pipeReply(await askAgain()), true);
+  return outcome(await pipe(await askAgain()), true);
 }

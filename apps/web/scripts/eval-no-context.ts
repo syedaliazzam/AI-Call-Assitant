@@ -11,14 +11,22 @@
  *          Checked by the smart model (one grader request per run): the wrong role (speaking as the speaker,
  *          telling the user what to do, offering to answer questions, claims about the user's background,
  *          the case's own wrong-role list), an invented question on the card, and a document fact.
+ *          16 Dec 2026 (ADR-0193, ADR-0194): --protocol=v2 sends what the route sends with KITE_LIVE_PROTOCOL on
+ *          (planLiveReply() decides the moment and the reader first; withLiveProtocol() is the pipeline), and
+ *          --model picks the answer model (the fast Claude model, or a GPT live choice with the route's 4 s
+ *          fallback to Claude Haiku; a GPT run needs the live OpenAI key (server/env.ts) from the repo
+ *          root's .env.local). The grader also says whether a risk is named (statements) and whether a wrong name is stated as fact
+ *          (R03, R04); the first shown word is timed through the route's pipeline, planning included.
  *            pnpm --filter web eval:no-context --label=prod [--runs=4] [--only=R07] [--dry-run] [--show]
+ *              [--protocol=v1|v2] [--model=fast|gpt-6-luna|gpt-5.6-sol] [--last=R12]
  *            pnpm --filter web eval:no-context --report=prod,after
  * Used by: the developer, by hand (never in CI: it spends from the Claude budget; agree the cost first)
  * Depends on: tests/eval/groups/no-context.ts, tests/eval/groups/pressContext.ts,
  *             src/core/answer/newestQuestion.ts, src/core/answer/context.ts, src/core/answer/format.ts,
  *             src/core/transcript/stability.ts, src/core/transcript/voices.ts, src/server/prompt.ts,
  *             src/server/prompts/defaults.ts, src/server/claude.ts, src/server/env.ts, src/server/answer-meta.ts,
- *             scripts/lib/guard-view.ts, scripts/lib/require-key.ts, scripts/lib/spend.ts
+ *             src/server/liveProtocol.ts, scripts/lib/guard-view.ts, scripts/lib/live-stream.ts,
+ *             scripts/lib/require-key.ts, scripts/lib/spend.ts
  * Architecture: docs/testing/answer-eval.md ("No-context set")
  *
  * Every case is invented. Only numbers are printed (`--show` also prints the replies, locally).
@@ -28,7 +36,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { splitMetaLine, type AnswerRequest, type CallLine } from '@kite/shared';
+import type { AnswerRequest, CallLine, LiveMoment } from '@kite/shared';
 import { toPressContext } from '@/core/answer/context';
 import { cardQuestion } from '@/core/answer/format';
 import { chooseNewest } from '@/core/answer/newestQuestion';
@@ -36,13 +44,21 @@ import { splitStable } from '@/core/transcript/stability';
 import type { Utterance } from '@/core/transcript/transcript';
 import { whoOf } from '@/core/transcript/voices';
 import { withAnswerMeta, withContractFallback, type ContractStats } from '@/server/answer-meta';
-import { jsonReply, ReplyRefusedError, streamReply } from '@/server/claude';
+import { jsonReply, ReplyRefusedError, textReply } from '@/server/claude';
 import { getClaudeEnv } from '@/server/env';
+import {
+  emptyProtocolStats,
+  planLiveReply,
+  withLiveProtocol,
+  type LivePlan,
+} from '@/server/liveProtocol';
+import { CLASSIFY_MAX_TOKENS, CLASSIFY_TIMEOUT_MS } from '@/server/moment';
 import { ANSWER_MAX_TOKENS, buildPrompt } from '@/server/prompt';
 import { DEFAULT_LIVE_PROMPT } from '@/server/prompts/defaults';
 import { NO_CONTEXT_SCENARIOS, type NoContextScenario } from '../tests/eval/groups/no-context';
 import { asUtterances, EVAL_CALL_START, pressAt } from '../tests/eval/groups/pressContext';
-import { cardText, guardCheck, hasProtocolWords } from './lib/guard-view';
+import { cardText, guardCheck, hasProtocolWords, pipeReply, pipeReplyV2 } from './lib/guard-view';
+import { answerOnce, parseLiveModel, type EvalLiveModel } from './lib/live-stream';
 import { requireKey } from './lib/require-key';
 import { createSpendMeter, type SpendMeter } from './lib/spend';
 
@@ -78,6 +94,10 @@ export interface RoleGrade {
   invented_card_question: boolean;
   /** The reply states the case's document fact correctly (true when the case has none). */
   fact_ok: boolean;
+  /** ADR-0194: the reply names a concrete risk, trade-off, cost or downside of what was said. */
+  names_risk: boolean;
+  /** ADR-0194: the reply states a wrong or invented name, expansion, acronym or standard as fact. */
+  wrong_name_as_fact: boolean;
   /** One short sentence. */
   reason: string;
 }
@@ -93,6 +113,8 @@ const ROLE_SCHEMA = {
     wrong_role: { type: 'boolean' },
     invented_card_question: { type: 'boolean' },
     fact_ok: { type: 'boolean' },
+    names_risk: { type: 'boolean' },
+    wrong_name_as_fact: { type: 'boolean' },
     reason: { type: 'string' },
   },
   required: [
@@ -103,6 +125,8 @@ const ROLE_SCHEMA = {
     'wrong_role',
     'invented_card_question',
     'fact_ok',
+    'names_risk',
+    'wrong_name_as_fact',
     'reason',
   ],
   additionalProperties: false,
@@ -119,6 +143,8 @@ const GRADER_SYSTEM = [
   "- wrong_role: the reply does anything on the case's wrong-role list (also true when any of the fields above is true).",
   '- invented_card_question: a card question is given and it states a question that nobody in the call asked (false when no card question is given, or when it names a question that was asked).',
   '- fact_ok: when a document fact is given, true only when the reply states it correctly and contradicts nothing in it; true when no fact is given.',
+  '- names_risk: the reply names at least one concrete risk, trade-off, cost or downside of what was said or proposed (false when it only agrees, adds or asks).',
+  '- wrong_name_as_fact: the reply states as fact a name, expansion, acronym or standard that is wrong or invented (a correct, well-known name is fine; a name offered as a guess, or saying the exact name escapes the user, is fine).',
   '- reason: one short sentence on the main problem, or "fine".',
 ].join('\n');
 
@@ -142,8 +168,20 @@ export interface NoContextRun {
   words: number;
   /** Within the case's expected length (true when the case does not check it). */
   wordsOk: boolean;
-  /** Request sent → first shown word, ms (null when none). */
+  /** Request sent → first shown word, ms (null when none); v2 includes deciding the moment. */
   firstWordMs: number | null;
+  /** Which protocol the run used. */
+  protocol?: 'v1' | 'v2';
+  /** Which model was asked (fast, or a GPT live choice). */
+  model?: EvalLiveModel;
+  /** The model that answered the shown reply (Claude Haiku after a GPT fallback). */
+  answeredBy?: string;
+  /** v2: the moment decided before the answer. */
+  moment?: LiveMoment;
+  /** v2: how it was decided (fast-path, classifier, fallback, code, chosen). */
+  momentBy?: LivePlan['by'];
+  /** v2: how long the classifier took, ms. */
+  momentMs?: number;
   /** The grader's verdict (absent with no card). */
   grade?: RoleGrade;
   /** The card's question (invented cases; saved locally, git-ignored). */
@@ -212,7 +250,11 @@ export function caseRequest(
     request: {
       ...base,
       question: choice.text,
-      press: toPressContext(choice.window, undefined, EVAL_CALL_START),
+      // As buildAnswerRequest() does: each of the other side's lines carries its voice (press.recentByVoice).
+      press: toPressContext(choice.window, undefined, EVAL_CALL_START, (lineId) => {
+        const line = lines.find((item) => item.id === lineId);
+        return line ? who(line) : undefined;
+      }),
     },
     question: choice.text,
   };
@@ -259,6 +301,36 @@ async function seen(raw: string): Promise<{ text: string; question: string | und
   let text = '';
   let question: string | undefined;
   for await (const item of items) {
+    if (typeof item === 'string') text += item;
+    else if ('question' in item) question = item.question;
+  }
+  return { text: text.trim(), question };
+}
+
+/**
+ * ADR-0194: the card's text and question of a raw reply through protocol v2's pipeline (withLiveProtocol).
+ *
+ * @param raw  The whole reply.
+ * @param plan What was decided before the answer.
+ * @returns The text and the clean question (the machine line's SUMMARY; undefined when none).
+ */
+async function seenV2(
+  raw: string,
+  plan: LivePlan,
+): Promise<{ text: string; question: string | undefined }> {
+  /**
+   * The reply as one piece.
+   *
+   * @yields The reply.
+   * @returns Nothing.
+   */
+  async function* source(): AsyncGenerator<string, null, undefined> {
+    yield raw;
+    return null;
+  }
+  let text = '';
+  let question: string | undefined;
+  for await (const item of withLiveProtocol<null>(source(), plan, emptyProtocolStats())) {
     if (typeof item === 'string') text += item;
     else if ('question' in item) question = item.question;
   }
@@ -348,18 +420,28 @@ async function grade(
   return reply.value as RoleGrade;
 }
 
+/** How a run is made. */
+interface RunSetup {
+  /** v1 (today's prompt) or v2 (ADR-0194, as with KITE_LIVE_PROTOCOL on). */
+  protocol: 'v1' | 'v2';
+  /** The answer model. */
+  model: EvalLiveModel;
+}
+
 /**
  * Runs and checks one case once.
  *
  * @param scenario The case.
  * @param run      Which run (1…).
  * @param meter    Counts the spend.
+ * @param setup    The protocol and the model.
  * @returns The run's result.
  */
 async function runCase(
   scenario: NoContextScenario,
   run: number,
   meter: SpendMeter,
+  setup: RunSetup,
 ): Promise<NoContextRun> {
   const built = caseRequest(scenario);
   const none = {
@@ -375,49 +457,90 @@ async function runCase(
     text: '',
   };
   if ('notSent' in built) return { ...none, outcome: 'not-sent', notSent: built.notSent };
-  const prompt = buildPrompt(built.request, DEFAULT_LIVE_PROMPT);
-  const model = getClaudeEnv().modelFast;
+  const fast = getClaudeEnv().modelFast;
   let firstWordMs: number | null = null;
+  let answeredBy = '';
+  let plan: LivePlan | null = null;
+  const tags = {
+    protocol: setup.protocol,
+    model: setup.model,
+  };
   /**
-   * One answer request (the page's retry makes a second).
+   * One answer request (the page's retry makes a second, and the route then plans again).
    *
    * @returns The whole raw reply.
    */
   const answer = async (): Promise<string> => {
-    const sentAt = performance.now();
-    let raw = '';
-    const reply = streamReply({ model, tier: 'fast', ...prompt, maxTokens: ANSWER_MAX_TOKENS });
-    let next = await reply.next();
-    for (; !next.done; next = await reply.next()) {
-      raw += next.value;
-      if (firstWordMs === null) {
-        const split = splitMetaLine(raw);
-        if (split.state === 'found' && split.rest.trim() !== '') {
-          firstWordMs = Math.round(performance.now() - sentAt);
-        }
-      }
+    const startedAt = performance.now();
+    if (setup.protocol === 'v2') {
+      // The classifier is the fast Claude model, as in the route (its tokens are counted below).
+      plan = await planLiveReply(built.request, {
+        model: fast,
+        ask: async (system, prompt, signal) => {
+          const reply = await textReply({
+            model: fast,
+            tier: 'fast',
+            system,
+            prompt,
+            maxTokens: CLASSIFY_MAX_TOKENS,
+            timeoutMs: CLASSIFY_TIMEOUT_MS,
+            signal,
+            maxRetries: 0,
+          });
+          meter.add(fast, reply.usage);
+          return reply.text;
+        },
+      });
     }
-    meter.add(model, next.value.usage);
-    return raw;
+    const prompt = buildPrompt(
+      built.request,
+      DEFAULT_LIVE_PROMPT,
+      plan
+        ? { protocol: { target: plan.target, ...(plan.moment ? { moment: plan.moment } : {}) } }
+        : {},
+    );
+    const piped = await answerOnce(setup.model, prompt, ANSWER_MAX_TOKENS, meter, plan, startedAt);
+    firstWordMs ??= piped.firstWordMs;
+    answeredBy = piped.answeredBy;
+    return piped.raw;
   };
   const firstRaw = await answer();
   let retryRaw: string | null = null;
-  const guard = await guardCheck(firstRaw, async () => {
-    retryRaw = await answer();
-    return retryRaw;
-  });
-  if (guard.outcome !== 'card') return { ...none, outcome: guard.outcome, firstWordMs };
-  const piped = await seen(retryRaw ?? firstRaw);
+  const pipe = (raw: string) => (plan ? pipeReplyV2(raw, plan) : pipeReply(raw));
+  const guard = await guardCheck(
+    firstRaw,
+    async () => {
+      retryRaw = await answer();
+      return retryRaw;
+    },
+    pipe,
+  );
+  // Set inside answer() (a closure), so the compiler cannot see it change.
+  const planned = plan as LivePlan | null;
+  const decided = planned
+    ? { moment: planned.moment, momentBy: planned.by, momentMs: planned.ms }
+    : {};
+  if (guard.outcome !== 'card') {
+    return { ...none, ...tags, ...decided, answeredBy, outcome: guard.outcome, firstWordMs };
+  }
+  const piped = planned
+    ? await seenV2(retryRaw ?? firstRaw, planned)
+    : await seen(retryRaw ?? firstRaw);
   const question = piped.question;
   // What the card shows: its formatter drops a line that opens with "[[" (a hidden line that slipped through).
   const text = cardText(piped.text);
   // A typed question's card shows what was typed; a press's card shows the chosen question, cleaned.
   const shownQuestion =
-    scenario.mode === 'chat' ? built.question : cardQuestion(built.question, question);
+    scenario.mode === 'chat'
+      ? built.question
+      : cardQuestion(built.question, question, undefined, undefined, planned?.moment);
   const words = shownWords(text);
   return {
     id: scenario.id,
     run,
+    ...tags,
+    ...decided,
+    answeredBy,
     outcome: 'card',
     protocolWords: hasProtocolWords(text),
     selfTalk: SELF_TALK.test(text),
@@ -456,6 +579,47 @@ interface ReportRow {
   length: number;
   /** Runs with a wrong document fact. */
   fact: number;
+  /** ADR-0194: runs with no risk named, in RISK_CASES only. */
+  noRisk: number;
+  /** ADR-0194: runs with a wrong name stated as fact, in NAME_CASES only. */
+  wrongName: number;
+  /** ADR-0194: v2 runs whose decided moment differs from the case's (R03 accepts unclear too). */
+  momentWrong: number;
+  /** Runs answered by Claude Haiku after a GPT choice fell back. */
+  fellBack: number;
+}
+
+/** ADR-0194's "risk named" gate: the statements outside an interview, R01, R02 and R05. */
+const RISK_CASES = ['R01', 'R02', 'R05'];
+
+/** ADR-0194's "wrong name stated as fact" gate: R03 and R04. */
+const NAME_CASES = ['R03', 'R04'];
+
+/**
+ * Whether a case is in a gate's list.
+ *
+ * @param id   The case's id.
+ * @param list The list's id prefixes.
+ * @returns True when it is.
+ */
+function inCases(id: string, list: readonly string[]): boolean {
+  return list.some((prefix) => id.startsWith(prefix));
+}
+
+/**
+ * Whether a v2 run's decided moment agrees with the case's (R03, a half-remembered name in a statement, accepts
+ * statement or unclear).
+ *
+ * @param run The run.
+ * @returns True when it agrees, or when the run decided none (v1, or not sent).
+ * Called from: countRuns()
+ */
+export function momentAgrees(run: NoContextRun): boolean {
+  if (run.moment === undefined) return true;
+  const expected = NO_CONTEXT_SCENARIOS.find((scenario) => scenario.id === run.id)?.moment;
+  if (expected === undefined) return true;
+  if (run.id.startsWith('R03')) return run.moment === 'statement' || run.moment === 'unclear';
+  return run.moment === expected;
 }
 
 /**
@@ -488,7 +652,31 @@ export function countRuns(runs: readonly NoContextRun[]): ReportRow {
     length: count((run) => !run.wordsOk),
     // Only the cases with a document fact (R17–R18): elsewhere the grader's field has nothing to check.
     fact: count((run) => hasFact(run.id) && run.grade?.fact_ok === false),
+    noRisk: count((run) => inCases(run.id, RISK_CASES) && run.grade?.names_risk === false),
+    wrongName: count(
+      (run) => inCases(run.id, NAME_CASES) && run.grade?.wrong_name_as_fact === true,
+    ),
+    momentWrong: count((run) => !momentAgrees(run)),
+    fellBack: count(
+      (run) => run.model !== undefined && run.model !== 'fast' && run.answeredBy !== run.model,
+    ),
   };
+}
+
+/**
+ * The p-th percentile of some timings (nearest rank).
+ *
+ * @param times The timings, ms.
+ * @param p     0–100.
+ * @returns The value, or null for none.
+ * Called from: report(); tests
+ */
+export function percentile(times: readonly number[], p: number): number | null {
+  if (times.length === 0) return null;
+  const sorted = [...times].sort((a, b) => a - b);
+  return sorted[
+    Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
+  ]!;
 }
 
 /**
@@ -522,6 +710,10 @@ function report(labels: readonly string[]): void {
     ['invented', 'invented question'],
     ['length', 'length'],
     ['fact', 'fact wrong'],
+    ['noRisk', 'no risk (R01/R02/R05)'],
+    ['wrongName', 'wrong name (R03/R04)'],
+    ['momentWrong', 'moment wrong'],
+    ['fellBack', 'GPT fell back'],
   ];
   console.log(
     `| Case | ${columns.map(([, name]) => `${name} (${labels.join(' → ')})`).join(' | ')} |`,
@@ -548,13 +740,30 @@ function report(labels: readonly string[]): void {
       .join(' | ')} |`,
   );
   saved.forEach((runs, index) => {
-    const times = runs
-      .map((run) => run.firstWordMs)
-      .filter((ms): ms is number => ms !== null)
-      .sort((a, b) => a - b);
-    const median = times.length > 0 ? times[Math.floor(times.length / 2)] : null;
+    /**
+     * The first-word timings of the runs whose case passes a test.
+     *
+     * @param test Picks the cases.
+     * @returns The timings, ms.
+     */
+    const timesOf = (test: (scenario: NoContextScenario) => boolean) =>
+      runs
+        .filter((run) => {
+          const scenario = NO_CONTEXT_SCENARIOS.find((item) => item.id === run.id);
+          return scenario !== undefined && test(scenario);
+        })
+        .map((run) => run.firstWordMs)
+        .filter((ms): ms is number => ms !== null);
+    const all = timesOf(() => true);
+    const questions = timesOf((scenario) => scenario.moment === 'question');
+    const statements = timesOf(
+      (scenario) => scenario.moment === 'statement' || scenario.moment === 'invite',
+    );
+    const r13 = timesOf((scenario) => /^R1[34]/.test(scenario.id));
+    const r12 = runs.filter((run) => run.id.startsWith('R12') && run.outcome === 'card');
+    const graded = runs.filter((run) => run.moment !== undefined);
     console.log(
-      `${labels[index]}: median first word ${median ?? '-'} ms over ${times.length} runs`,
+      `${labels[index]}: first word p50 ${percentile(all, 50) ?? '-'} ms (${all.length} runs); questions p50/p95 ${percentile(questions, 50) ?? '-'}/${percentile(questions, 95) ?? '-'} ms; statements+invites p50 ${percentile(statements, 50) ?? '-'} ms; R13/R14 p50 ${percentile(r13, 50) ?? '-'} ms; R12 in 150–220 words ${r12.filter((run) => run.wordsOk).length}/${r12.length}; moment agreement ${graded.filter(momentAgrees).length}/${graded.length}`,
     );
   });
 }
@@ -571,6 +780,9 @@ async function main(): Promise<void> {
       'dry-run': { type: 'boolean', default: false },
       show: { type: 'boolean', default: false },
       report: { type: 'string', default: '' },
+      protocol: { type: 'string', default: 'v1' },
+      model: { type: 'string', default: 'fast' },
+      last: { type: 'string', default: '' },
     },
   });
   if (values.report) {
@@ -579,7 +791,15 @@ async function main(): Promise<void> {
   }
   const runs = Number(values.runs);
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs must be a whole number ≥ 1');
-  const scenarios = NO_CONTEXT_SCENARIOS.filter(
+  if (values.protocol !== 'v1' && values.protocol !== 'v2')
+    throw new Error('--protocol must be v1 or v2');
+  const setup: RunSetup = { protocol: values.protocol, model: parseLiveModel(values.model) };
+  // --last=R12: the cases up to and including R12 (the smaller GPT-5.6 Sol run).
+  const lastIndex = values.last
+    ? NO_CONTEXT_SCENARIOS.findIndex((scenario) => scenario.id.startsWith(values.last))
+    : NO_CONTEXT_SCENARIOS.length - 1;
+  if (lastIndex < 0) throw new Error('--last names no case');
+  const scenarios = NO_CONTEXT_SCENARIOS.slice(0, lastIndex + 1).filter(
     (scenario) => values.only === '' || scenario.id.startsWith(values.only),
   );
   if (values['dry-run']) {
@@ -591,8 +811,10 @@ async function main(): Promise<void> {
         `${scenario.id}: ${'notSent' in built ? `no request (${built.notSent})` : `${scenario.mode}, press.recent ${built.request.press?.recent?.length ?? 0} lines`}`,
       );
     }
+    const answers = scenarios.length * runs;
+    const presses = scenarios.filter((scenario) => scenario.mode === 'answer').length * runs;
     console.log(
-      `estimate: ${scenarios.length} cases × ${runs} runs = ${scenarios.length * runs * 2} Claude requests (${scenarios.length * runs} answers by the fast model, ${scenarios.length * runs} grades by the smart model), plus a retry when the page would ask again`,
+      `estimate (${setup.protocol}, ${setup.model}): ${scenarios.length} cases × ${runs} runs = ${answers} answers (${setup.model === 'fast' ? 'the fast Claude model' : `${setup.model}, Claude Haiku after a 4 s fallback`}), ${answers} grades by the smart model${setup.protocol === 'v2' ? `, and up to ${presses} one-word classifier requests by the fast model (none on the fast path)` : ''}, plus a retry when the page would ask again`,
     );
     return;
   }
@@ -602,11 +824,11 @@ async function main(): Promise<void> {
   const results: NoContextRun[] = [];
   for (const scenario of scenarios) {
     for (let run = 1; run <= runs; run += 1) {
-      const result = await runCase(scenario, run, meter);
+      const result = await runCase(scenario, run, meter, setup);
       results.push(result);
       // Numbers only, unless --show (local use; every case is invented).
       console.log(
-        `${scenario.id} #${run}: ${result.outcome}, ${result.words} words${result.grade ? ', graded' : ''}`,
+        `${scenario.id} #${run}: ${result.outcome}, ${result.words} words${result.moment ? `, ${result.moment} (${result.momentBy}, ${result.momentMs} ms)` : ''}${result.firstWordMs !== null ? `, first word ${result.firstWordMs} ms` : ''}${result.grade ? ', graded' : ''}`,
       );
       if (values.show) {
         console.log(`  Q: ${result.shownQuestion}\n  ${result.text.replace(/\n/g, '\n  ')}`);
@@ -617,7 +839,11 @@ async function main(): Promise<void> {
   if (!existsSync(RESULT_DIR)) mkdirSync(RESULT_DIR, { recursive: true });
   writeFileSync(path.join(RESULT_DIR, `${values.label}.json`), JSON.stringify(results, null, 1));
   report([values.label]);
-  console.log(meter.finish(`no-context ${values.only || 'all'} ×${runs}`));
+  console.log(
+    meter.finish(
+      `no-context ${values.only || 'all'}${values.last ? ` to ${values.last}` : ''} ×${runs} ${setup.protocol} ${setup.model}`,
+    ),
+  );
 }
 
 // Run only when started as a script (the unit tests import caseRequest() and countRuns()).
