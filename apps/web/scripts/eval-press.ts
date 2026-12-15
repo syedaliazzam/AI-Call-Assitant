@@ -15,6 +15,7 @@
  *            cd <checkout>/apps/web
  *            npx tsx --env-file=<path to apps/web/.env.local> --conditions=react-server \
  *              <this repo>/apps/web/scripts/eval-press.ts --label=before [--runs=1] [--only=p01] [--dry-run]
+ *              [--live-speakers]
  *          then `--report=before,after` prints the table from the saved results.
  * Used by: the developer, by hand (never in CI: it spends from the Claude budget; agree the cost first)
  * Depends on: the checkout's src/core/answer/newestQuestion.ts, src/core/answer/context.ts (toPressContext,
@@ -51,6 +52,12 @@ const RESULT_DIR = path.join(HERE, 'eval-results', 'press');
 /** A non-answer: words that hedge instead of answering (A3). */
 const NON_ANSWER =
   /\b(?:not sure|I don['’]t know|I['’]m not certain|can['’]t say|no idea|unsure|not certain yet)\b/i;
+
+/**
+ * 15 Dec 2026: --live-speakers builds the prompt an account KITE_LIVE_SPEAKERS lists gets (a checkout without the
+ * option ignores it). Set once by main().
+ */
+let liveSpeakers = false;
 
 /** The call starts here (scenario times are seconds after it). */
 const CALL_START = 1_800_000_000_000;
@@ -284,7 +291,11 @@ async function runScenario(
       ? { press: context.toPressContext(window as never, undefined, CALL_START) }
       : {}),
   };
-  const built = prompt.buildPrompt(request, defaults.DEFAULT_LIVE_PROMPT);
+  const built = prompt.buildPrompt(
+    request,
+    defaults.DEFAULT_LIVE_PROMPT,
+    ...(liveSpeakers ? [{ speakers: true } as never] : []),
+  );
   const model = env.getClaudeEnv().modelFast;
   const sentAt = performance.now();
   let raw = '';
@@ -566,6 +577,7 @@ async function main(): Promise<void> {
       runs: { type: 'string', default: '1' },
       only: { type: 'string', default: '' },
       'dry-run': { type: 'boolean', default: false },
+      'live-speakers': { type: 'boolean', default: false },
       show: { type: 'boolean', default: false },
       report: { type: 'string', default: '' },
       rescore: { type: 'string', default: '' },
@@ -579,6 +591,7 @@ async function main(): Promise<void> {
     report(values.report.split(','));
     return;
   }
+  liveSpeakers = values['live-speakers'];
   const scenarios = loadScenarios(values.only);
   const runs = Math.max(1, Number(values.runs) || 1);
   console.log(

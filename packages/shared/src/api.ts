@@ -429,6 +429,14 @@ export interface PressContext {
    * MAX_PRESS_WINDOW_ITEMS lines. Uncached (in the tail). Never logged.
    */
   recent?: CallLine[];
+  /**
+   * 15 Dec 2026 (KITE_LIVE_SPEAKERS): the same window with neighbouring lines joined only when both the speaker
+   * and the voice match, each of the other side's lines labelled with who said it (CallLine.who, ADR-0138). Sent
+   * only when the call has several voices; the server reads it instead of `recent` only for the accounts the
+   * flag lists, so for everyone else the prompt keeps its bytes. At most MAX_PRESS_WINDOW_ITEMS lines.
+   * Uncached (in the tail). Never logged.
+   */
+  recentByVoice?: CallLine[];
 }
 
 /**

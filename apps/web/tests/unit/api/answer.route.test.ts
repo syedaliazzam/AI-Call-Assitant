@@ -867,3 +867,61 @@ describe('POST /api/answer, contract fallback (ADR-0089)', () => {
     expect(logs).toContain('"missingQuestion":false');
   });
 });
+
+describe('POST /api/answer, KITE_LIVE_SPEAKERS (15 Dec 2026)', () => {
+  /**
+   * The rules block a warm-up and an answer of the signed-in account send, with the flag set to a value.
+   *
+   * @param value KITE_LIVE_SPEAKERS for the test ('' for unset).
+   * @returns The warm-up's and the answer's first system block, and the answer's tail.
+   */
+  async function rulesWith(value: string): Promise<{ warm: string; answer: string; tail: string }> {
+    vi.stubEnv('KITE_LIVE_SPEAKERS', value);
+    try {
+      getSessionMock.mockResolvedValue(SIGNED_IN);
+      createMock.mockResolvedValue({
+        stop_reason: 'max_tokens',
+        usage: { input_tokens: 5, output_tokens: 0 },
+      });
+      await (await POST(post(JSON.stringify({ mode: 'warm', session: SESSION })))).text();
+      streamMock.mockReturnValue(fakeMessageStream({ pieces: ['Hi'] }));
+      const press = {
+        speaking: false,
+        recent: [{ speaker: 'them', text: 'SECRET-JOINED', at: 10 }],
+        recentByVoice: [{ speaker: 'them', text: 'SECRET-BY-VOICE', at: 10, who: 'Speaker 2' }],
+      };
+      await (await POST(post(JSON.stringify({ ...ANSWER_REQUEST, press })))).text();
+      const [warm] = createMock.mock.calls.at(-1)!;
+      const [answer] = streamMock.mock.calls.at(-1)!;
+      const content = answer.messages[0].content as { text?: string }[];
+      return {
+        warm: warm.system[0].text,
+        answer: answer.system[0].text,
+        tail: content.at(-1)?.text ?? '',
+      };
+    } finally {
+      vi.stubEnv('KITE_LIVE_SPEAKERS', '');
+    }
+  }
+
+  it('leaves the prompt as before for an account the list does not name', async () => {
+    const off = await rulesWith('');
+    const other = await rulesWith('someone-else');
+    expect(off.warm).toBe(off.answer);
+    expect(off.answer).not.toContain('Never tell the user what to do');
+    expect(off.tail).toContain('SECRET-JOINED');
+    expect(off.tail).not.toContain('SECRET-BY-VOICE');
+    expect(other).toEqual(off);
+  });
+
+  it('gives a listed account the speaker rules in the warm-up and the answer alike', async () => {
+    const on = await rulesWith('U1');
+    expect(on.warm).toBe(on.answer);
+    expect(on.answer).toContain('Never tell the user what to do');
+    expect(on.tail).toContain('SECRET-BY-VOICE');
+    expect(on.tail).toContain('(Speaker 2)');
+    const logs = JSON.stringify(vi.mocked(console.info).mock.calls);
+    expect(logs).toContain('"liveSpeakers":true');
+    expect(logs).not.toContain('SECRET-BY-VOICE');
+  });
+});

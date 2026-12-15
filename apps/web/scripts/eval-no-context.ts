@@ -12,6 +12,7 @@
  *          telling the user what to do, offering to answer questions, claims about the user's background,
  *          the case's own wrong-role list), an invented question on the card, and a document fact.
  *            pnpm --filter web eval:no-context --label=prod [--runs=4] [--only=R07] [--dry-run] [--show]
+ *              [--live-speakers]  (the prompt of an account KITE_LIVE_SPEAKERS lists)
  *            pnpm --filter web eval:no-context --report=prod,after
  * Used by: the developer, by hand (never in CI: it spends from the Claude budget; agree the cost first)
  * Depends on: tests/eval/groups/no-context.ts, tests/eval/groups/pressContext.ts,
@@ -45,6 +46,9 @@ import { asUtterances, EVAL_CALL_START, pressAt } from '../tests/eval/groups/pre
 import { cardText, guardCheck, hasProtocolWords } from './lib/guard-view';
 import { requireKey } from './lib/require-key';
 import { createSpendMeter, type SpendMeter } from './lib/spend';
+
+/** 15 Dec 2026: --live-speakers, the prompt of an account KITE_LIVE_SPEAKERS lists. Set once by main(). */
+let liveSpeakers = false;
 
 /** This repository's apps/web. */
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -212,7 +216,12 @@ export function caseRequest(
     request: {
       ...base,
       question: choice.text,
-      press: toPressContext(choice.window, undefined, EVAL_CALL_START),
+      // As the page sends it: press.recent, and the window split by voice when the call has several voices
+      // (read by the server only for the accounts KITE_LIVE_SPEAKERS lists).
+      press: toPressContext(choice.window, undefined, EVAL_CALL_START, (stretch) => {
+        const first = lines.find((candidate) => candidate.id === stretch.lineId);
+        return first ? who(first) : undefined;
+      }),
     },
     question: choice.text,
   };
@@ -375,7 +384,7 @@ async function runCase(
     text: '',
   };
   if ('notSent' in built) return { ...none, outcome: 'not-sent', notSent: built.notSent };
-  const prompt = buildPrompt(built.request, DEFAULT_LIVE_PROMPT);
+  const prompt = buildPrompt(built.request, DEFAULT_LIVE_PROMPT, { speakers: liveSpeakers });
   const model = getClaudeEnv().modelFast;
   let firstWordMs: number | null = null;
   /**
@@ -571,8 +580,10 @@ async function main(): Promise<void> {
       'dry-run': { type: 'boolean', default: false },
       show: { type: 'boolean', default: false },
       report: { type: 'string', default: '' },
+      'live-speakers': { type: 'boolean', default: false },
     },
   });
+  liveSpeakers = values['live-speakers'];
   if (values.report) {
     report(values.report.split(','));
     return;
@@ -588,7 +599,7 @@ async function main(): Promise<void> {
     for (const scenario of scenarios) {
       const built = caseRequest(scenario);
       console.log(
-        `${scenario.id}: ${'notSent' in built ? `no request (${built.notSent})` : `${scenario.mode}, press.recent ${built.request.press?.recent?.length ?? 0} lines`}`,
+        `${scenario.id}: ${'notSent' in built ? `no request (${built.notSent})` : `${scenario.mode}, press.recent ${built.request.press?.recent?.length ?? 0} lines, by voice ${built.request.press?.recentByVoice?.length ?? 0}`}`,
       );
     }
     console.log(

@@ -1069,7 +1069,11 @@ async function main(): Promise<void> {
   const saveText = process.argv.slice(2).includes('--save-text');
   // ADR-0108: the CV match signal as the app sends it, unless --no-cv-match; the smart model only on request.
   const experiment: Experiment = {
-    options: { cvMatchSignal: !process.argv.slice(2).includes('--no-cv-match') },
+    options: {
+      cvMatchSignal: !process.argv.slice(2).includes('--no-cv-match'),
+      // 15 Dec 2026: --live-speakers, the prompt of an account KITE_LIVE_SPEAKERS lists (server/liveSpeakers.ts).
+      ...(process.argv.slice(2).includes('--live-speakers') ? { speakers: true } : {}),
+    },
     smartForExperience: process.argv.slice(2).includes('--experience-model=sonnet'),
     // ADR-0112: --guard, also check what the user sees after the server's stop and the page's retry.
     guard: process.argv.slice(2).includes('--guard'),

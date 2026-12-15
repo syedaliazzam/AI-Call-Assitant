@@ -72,6 +72,12 @@ import {
 import { DEFAULT_LIVE_PROMPT } from './prompts/defaults';
 import { noCvMatchLines, type PromptOptions } from './prompts/experience';
 import {
+  speakersContract,
+  speakersGlobalPrompt,
+  SPEAKER_TAIL_RULE,
+  withNeutralExample,
+} from './prompts/speakers';
+import {
   DEFAULT_CODING_LANGUAGE,
   formatPreference,
   lengthPreference,
@@ -134,6 +140,9 @@ function cleanLessons(lessons: readonly string[]): string[] {
  *                     the contract alone).
  * @param version      'previous' uses the v-previous rules kept for the rollback switch (ADR-0032).
  * @param lessons      Rollback only: the approved lessons (current rules put them in the session block).
+ * @param speakers     KITE_LIVE_SPEAKERS (15 Dec 2026): the contract with the speaker rules and the neutral example,
+ *                     and the global prompt with the neutral example (server/prompts/speakers.ts). False (the
+ *                     default) keeps the block byte for byte as before.
  * @returns The block's text.
  * Called from: buildPromptParts(); tests
  */
@@ -141,7 +150,11 @@ export function rulesBlock(
   globalPrompt: string = DEFAULT_LIVE_PROMPT,
   version: AnswerStyleVersion = 'current',
   lessons: readonly string[] = [],
+  speakers = false,
 ): string {
+  if (version !== 'previous' && speakers) {
+    return withGlobalPrompt(speakersContract(LIVE_CONTRACT), speakersGlobalPrompt(globalPrompt));
+  }
   if (version !== 'previous') return withGlobalPrompt(LIVE_CONTRACT, globalPrompt);
   const cleaned = cleanLessons(lessons);
   if (cleaned.length === 0) return `${CORE_RULES_PREVIOUS}\n\n${NO_LESSONS}`;
@@ -640,24 +653,35 @@ export const RECENT_INSTRUCTION =
   'Answer for the call: from the lines above, work out what the other person is really asking now, and write one answer the user can say. Answer the real question, not the small talk around it: to "Can you hear me? Tell me about yourself", a short yes, then the full answer. When they asked several things, cover all of them in one natural answer, in a sensible order. Read a short follow-up ("the top ones", "why?") from the newest topic, never an older one. Lines from You are the user\'s own words: build on them and do not repeat what the user already said.';
 
 /**
+ * KITE_LIVE_SPEAKERS (15 Dec 2026): RECENT_INSTRUCTION with the neutral example instead of the interview one, then
+ * whose lines are whose (SPEAKER_TAIL_RULE).
+ */
+export const RECENT_INSTRUCTION_SPEAKERS = `${withNeutralExample(RECENT_INSTRUCTION)} ${SPEAKER_TAIL_RULE}`;
+
+/**
  * ADR-0157: the window block of a key press's tail ([] when the request has none). A press that answers an
  * earlier card's "Also asked:" questions (ADR-0133) keeps its explicit question instead.
  *
- * @param request The request.
+ * 15 Dec 2026 (KITE_LIVE_SPEAKERS): with speakers, the window split by voice (press.recentByVoice) when the page
+ * sent one, and RECENT_INSTRUCTION_SPEAKERS; without, exactly as before.
+ *
+ * @param request  The request.
+ * @param speakers KITE_LIVE_SPEAKERS for this account.
  * @returns The lines: the heading, the window's lines, then the instruction.
  * Called from: tailText(); tests
  */
-export function recentLines(request: AnswerRequest): string[] {
-  const recent =
-    request.mode === 'answer' && !request.press?.alsoAsked ? (request.press?.recent ?? []) : [];
+export function recentLines(request: AnswerRequest, speakers = false): string[] {
+  const press = request.mode === 'answer' && !request.press?.alsoAsked ? request.press : undefined;
+  const recent = press?.recent ?? [];
   if (recent.length === 0) return [];
+  const lines = speakers && press?.recentByVoice?.length ? press.recentByVoice : recent;
   const them = themSpeaker(request.session);
   return [
     RECENT_HEADING,
     '<since_last_answer>',
-    ...recent.map((line) => lineText(line, them)),
+    ...lines.map((line) => lineText(line, them)),
     '</since_last_answer>',
-    RECENT_INSTRUCTION,
+    speakers ? RECENT_INSTRUCTION_SPEAKERS : RECENT_INSTRUCTION,
   ];
 }
 
@@ -906,7 +930,8 @@ function tailText(
     );
   } else if (recentLines(request).length > 0) {
     // ADR-0157: a key press: the window and the instruction, instead of one extracted question.
-    parts.push(...recentLines(request));
+    // KITE_LIVE_SPEAKERS: split by voice, with the speaker rule.
+    parts.push(...recentLines(request, options.speakers === true));
   } else if (question) {
     parts.push(`Question to answer: ${escapeTags(question)}`);
   } else {
@@ -1029,7 +1054,10 @@ function buildPromptParts(
   return {
     system: [
       // ADR-0089: the app contract, then the admin's global prompt (a rollback: the old rules and lessons).
-      cachedBlock(rulesBlock(globalPrompt, request.styleVersion, lessons)),
+      // KITE_LIVE_SPEAKERS: the speaker rules for the flag's accounts (the warm-up passes the same flag).
+      cachedBlock(
+        rulesBlock(globalPrompt, request.styleVersion, lessons, options.speakers === true),
+      ),
       // The session with the user's preferences (they override the general rules) and, for current
       // rules, the approved lessons; the CV and the documents summary when the page sends one.
       cachedBlock(smartSessionBlock(request.session, previous ? [] : lessons)),

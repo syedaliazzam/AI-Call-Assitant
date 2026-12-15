@@ -33,6 +33,12 @@ export interface PromptOptions {
    * or null when the question was not looked up, or the search gave nothing in time.
    */
   webResults?: SearchDigest | null;
+  /**
+   * KITE_LIVE_SPEAKERS (15 Dec 2026, server/liveSpeakers.ts): the speaker rules and the neutral example in the rules
+   * block, and the window split by voice in a key press's tail. Absent or false: every prompt keeps its bytes. The
+   * route passes the same value to the warm-up and the answer, so a call's cached rules block stays the same.
+   */
+  speakers?: boolean;
 }
 
 /**

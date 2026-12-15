@@ -255,12 +255,29 @@ export interface WindowStretch {
   live: boolean;
 }
 
+/**
+ * 15 Dec 2026 (KITE_LIVE_SPEAKERS): one stretch of a press's window with the voice that said it, joined with
+ * its neighbour only when both the speaker and the voice match.
+ */
+export interface VoiceStretch extends WindowStretch {
+  /** ADR-0138: which of the other side's voices said it (Utterance.voice), when known. */
+  voice?: number;
+  /** The first line it draws on (its voice label is looked up from that line, ADR-0159). */
+  lineId: string;
+}
+
 /** ADR-0133: what was said since the last answer, both sides, as a press sends it. */
 export interface PressWindow {
   /** Where it starts (capture clock): the end of the newest answered speech, at most PRESS_WINDOW_MS back. */
   from: number;
   /** The stretches, oldest first, same-speaker neighbours joined, the newest MAX_PRESS_WINDOW_WORDS words. */
   stretches: WindowStretch[];
+  /**
+   * 15 Dec 2026 (KITE_LIVE_SPEAKERS): the same words with neighbours joined only when both the speaker and the
+   * voice match, under the same limits, so a teammate's update is never merged with the person who asked for
+   * it. Sent as press.recentByVoice only when the call has several voices. Absent in windows built elsewhere.
+   */
+  byVoice?: VoiceStretch[];
   /** The other side's words in it (the newest MAX_NEWEST_WORDS), for the card and the document search. */
   themText: string;
   /** How many words of the other side it holds. */
@@ -294,6 +311,40 @@ function wordsFrom(segment: Segment, from: number): string {
 }
 
 /**
+ * ADR-0133: joins neighbouring stretches that read as one turn, then keeps the newest MAX_PRESS_WINDOW_WORDS
+ * words and MAX_PRESS_WINDOW_ITEMS stretches (the oldest words go first). A joined stretch keeps the first
+ * one's other fields (its line id and voice).
+ *
+ * @param stretches The stretches, oldest first.
+ * @param sameTurn  Whether a stretch continues the one before it.
+ * @returns The joined, trimmed stretches, oldest first (new objects; the input is not changed).
+ * Called from: pressWindow()
+ */
+function joinAndTrim<T extends WindowStretch>(
+  stretches: readonly T[],
+  sameTurn: (previous: T, next: T) => boolean,
+): T[] {
+  const joined: T[] = [];
+  for (const stretch of stretches) {
+    const previous = joined.at(-1);
+    if (previous && sameTurn(previous, stretch)) {
+      previous.text = `${previous.text} ${stretch.text}`;
+      previous.tEnd = Math.max(previous.tEnd, stretch.tEnd);
+      previous.live ||= stretch.live;
+    } else joined.push({ ...stretch });
+  }
+  let budget = MAX_PRESS_WINDOW_WORDS;
+  const kept: T[] = [];
+  for (const stretch of [...joined].reverse()) {
+    if (budget <= 0 || kept.length >= MAX_PRESS_WINDOW_ITEMS) break;
+    const words = stretch.text.split(/\s+/).filter(Boolean);
+    kept.unshift({ ...stretch, text: words.slice(-budget).join(' ') });
+    budget -= words.length;
+  }
+  return kept;
+}
+
+/**
  * ADR-0133: the window a key press sends: everything both sides said since the newest answered speech
  * ended (at most PRESS_WINDOW_MS back), so the model can find every open question in it and see which ones
  * the user already answered out loud. Listening sounds ("mm-hm") and lost-audio marks are left out; words
@@ -311,7 +362,7 @@ export function pressWindow(
   now: number,
 ): PressWindow {
   const from = Math.max(answeredEnd ?? Number.NEGATIVE_INFINITY, now - PRESS_WINDOW_MS);
-  const raw: (WindowStretch & { lineId: string })[] = [];
+  const raw: VoiceStretch[] = [];
   for (const line of spokenLines(lines)) {
     for (const segment of segmentsOf(line)) {
       if (segment.tEnd <= from) continue;
@@ -324,31 +375,20 @@ export function pressWindow(
         tStart: Math.max(segment.tStart, from),
         tEnd: segment.tEnd,
         live: !line.final,
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
       });
     }
   }
   // Time order across both sides (a stable sort keeps a line's own order).
   raw.sort((a, b) => a.tStart - b.tStart);
   const themRaw = raw.filter((stretch) => stretch.speaker === 'them');
-  // Same-speaker neighbours read as one turn.
-  const joined: WindowStretch[] = [];
-  for (const { lineId: _lineId, ...stretch } of raw) {
-    const previous = joined.at(-1);
-    if (previous && previous.speaker === stretch.speaker) {
-      previous.text = `${previous.text} ${stretch.text}`;
-      previous.tEnd = Math.max(previous.tEnd, stretch.tEnd);
-      previous.live ||= stretch.live;
-    } else joined.push({ ...stretch });
-  }
-  // The newest MAX_PRESS_WINDOW_WORDS words and MAX_PRESS_WINDOW_ITEMS stretches (the oldest words go first).
-  let budget = MAX_PRESS_WINDOW_WORDS;
-  const kept: WindowStretch[] = [];
-  for (const stretch of [...joined].reverse()) {
-    if (budget <= 0 || kept.length >= MAX_PRESS_WINDOW_ITEMS) break;
-    const words = stretch.text.split(/\s+/).filter(Boolean);
-    kept.unshift({ ...stretch, text: words.slice(-budget).join(' ') });
-    budget -= words.length;
-  }
+  // Same-speaker neighbours read as one turn (the stretches as before, with no line id or voice).
+  const kept = joinAndTrim(
+    raw.map(({ lineId: _lineId, voice: _voice, ...stretch }) => stretch),
+    (a, b) => a.speaker === b.speaker,
+  );
+  // KITE_LIVE_SPEAKERS: joined only when the voice matches too.
+  const byVoice = joinAndTrim(raw, (a, b) => a.speaker === b.speaker && a.voice === b.voice);
   const themWordList = themRaw
     .map((stretch) => stretch.text)
     .join(' ')
@@ -358,6 +398,7 @@ export function pressWindow(
   return {
     from,
     stretches: kept,
+    byVoice,
     themText: themWordList.slice(-MAX_NEWEST_WORDS).join(' '),
     themWords: themWordList.length,
     themLineIds: [...new Set(themRaw.map((stretch) => stretch.lineId))],

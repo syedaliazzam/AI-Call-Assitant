@@ -249,6 +249,8 @@ export const answerRequestSchema = z
         alsoAsked: z.string().min(1).max(MAX_LINE_CHARS).optional(),
         // ADR-0157: what both sides said since the last answer (the model chooses what to answer).
         recent: z.array(callLineSchema).max(MAX_PRESS_WINDOW_ITEMS).optional(),
+        // 15 Dec 2026 (KITE_LIVE_SPEAKERS): the same window split by voice, read only for the flag's accounts.
+        recentByVoice: z.array(callLineSchema).max(MAX_PRESS_WINDOW_ITEMS).optional(),
       })
       .strict()
       .optional(),

@@ -10,6 +10,7 @@
  * Used by: src/core/answer/answerClient.ts (browser)
  * Depends on: src/server/auth.ts (getCachedSession), src/server/env.ts, src/server/validate.ts, src/server/claude.ts,
  *             src/server/sse.ts, src/server/prompts/hello.ts, src/server/prompt.ts,
+ *             src/server/liveSpeakers.ts (KITE_LIVE_SPEAKERS, 15 Dec 2026),
  *             src/server/usage.ts (the daily limit, ADR-0036), src/server/aiInstructions.ts (the admin's
  *             global prompt, ADR-0089, from the call's pinned version, ADR-0083), src/server/freshFacts.ts (ADR-0188)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §6 (answer flow), §7.2 (/api/answer);
@@ -73,6 +74,7 @@ import {
 } from '@/server/providerStream';
 import { buildKiteChatPrompt, KITE_CHAT_MAX_TOKENS } from '@/server/kite-chat';
 import { companySettings, type BlockSettings } from '@/server/aiInstructions';
+import { liveSpeakersFor } from '@/server/liveSpeakers';
 import { buildPrompt, liveMaxTokens } from '@/server/prompt';
 import { HELLO_MAX_TOKENS, HELLO_MESSAGES, HELLO_SYSTEM } from '@/server/prompts/hello';
 import { SSE_HEADERS, toEventStream } from '@/server/sse';
@@ -149,6 +151,8 @@ interface WarmReplyOptions {
   thirdParty?: ThirdParty | null;
   /** ADR-0099: the request's id, for the provider warm-up's log line. */
   requestId: string;
+  /** KITE_LIVE_SPEAKERS for this account: the same rules block as the answers, so their cache is warmed. */
+  speakers: boolean;
 }
 
 /** ADR-0095 and ADR-0099: the third-party model a request is sent to, with its key (never logged). */
@@ -209,7 +213,7 @@ async function* warmReply(
   request: AnswerRequest,
   options: WarmReplyOptions,
 ): AsyncGenerator<string, ReplyResult, undefined> {
-  const prompt = buildPrompt(request, options.company.globalPrompt);
+  const prompt = buildPrompt(request, options.company.globalPrompt, { speakers: options.speakers });
   const claude = warmCache({
     model: options.model,
     tier: options.tier,
@@ -425,6 +429,9 @@ async function respond(
   const markOpen = () => {
     streamOpenAt ??= performance.now();
   };
+  // KITE_LIVE_SPEAKERS (15 Dec 2026, server/liveSpeakers.ts): speaker labels in the press window for the listed
+  // accounts. Read once per request, so the warm-up and the answers of a call build the same rules block.
+  const speakers = liveSpeakersFor(session.user);
   // Sizes only (never text), so the logs show how much context each answer carried.
   const context = {
     chunks: data.conversation?.length ?? 0,
@@ -446,6 +453,8 @@ async function respond(
     // ADR-0089: the global prompt's size, and whether it is the default (never its text or version id).
     globalPromptChars: 0,
     defaultPrompt: true,
+    // KITE_LIVE_SPEAKERS (15 Dec 2026): whether this account's prompt has the speaker rules (a flag, never text).
+    liveSpeakers: speakers,
   };
   // ADR-0089: what the contract fallback saw (flags and counts only), logged with the request.
   const contract: ContractStats = { missingMeta: false, missingQuestion: false, strippedTags: 0 };
@@ -462,6 +471,7 @@ async function respond(
       company,
       thirdParty,
       requestId,
+      speakers,
     });
   } else if (mode === 'hello') {
     source = streamReply({
@@ -491,7 +501,7 @@ async function respond(
       const prompt =
         mode === 'kite'
           ? buildKiteChatPrompt(data, company.globalPrompt)
-          : buildPrompt(data, company.globalPrompt, { today, webResults });
+          : buildPrompt(data, company.globalPrompt, { today, webResults, speakers });
       // ADR-0121: a screenshot answer (often a whole coding answer) has its own, larger limit.
       const maxTokens = mode === 'kite' ? KITE_CHAT_MAX_TOKENS : liveMaxTokens(mode);
       // The answer from Claude (the session's tier; Haiku for a Groq session).

@@ -1469,3 +1469,72 @@ Across all 72 runs:
 - `eval:no-context`, two runs: $0.37.
 - `eval-press`: $0.01.
 - Smoke test: $0.005.
+
+## Speaker labels in the press window (15 Dec 2026, phase 1, KITE_LIVE_SPEAKERS): fails, not shipped
+
+Branch `feat/live-speaker-labels`; nothing was deployed.
+
+**What was measured:**
+- the press window split by voice (`press.recentByVoice`);
+- the interview example replaced by "Can you hear me? So, where are we on the rollout?";
+- three rules appended to the contract: whose words, never tell the user what to do, the invitation rule;
+- the tail rule after the window.
+
+Flag off: every prompt is byte-identical (36 hashed fixtures, `tests/unit/server/prompt-speakers.test.ts`).
+
+All runs below used the flag on, against the same-day production baselines above (Windows 11 dev laptop, claude-haiku-5-5, graded by claude-sonnet-5-5).
+
+**`eval:no-context --live-speakers`** (`--label=speakers`, 4 runs; failing runs, production → flag on):
+
+| Gate | Production | Flag on | Pass? |
+|---|---|---|---|
+| R01 answered as the speaker (must be 0/4) | 3/4 | 1/4 | **no** |
+| R06 offers to answer questions (must be 0/4) | 1/4 | 1/4 | **no** |
+| R07 claims about the user's background or work (must be 0/4) | 0/4 (wrong role 1/4) | 1/4 (wrong role 3/4) | **no** |
+| Protocol words in shown lines (must be 0) | 0/72 | 0/72 | yes |
+| Self-talk in shown lines | 0/72 | 1/72 (R02) | worse |
+| R13–R18, runs with any failure | 6/24 | 3/24 | yes |
+
+Other cells of the set:
+- R06 as speaker: 2/4 → 4/4.
+- Invented card question: 11/72 → 15/72.
+- Wrong role: 22/72 → 21/72.
+- First word median: 806 → 734 ms.
+
+**Why it fails: the neutral example leaks.** The flag-on replies take the example for the question:
+- R01's card question became "Where are we on the rollout?";
+- in all four R06 runs (a plan for a rollout, then "Please ask me if you have any questions") the reply restated the plan as the user's own ("We're piloting…"), one adding "I'm happy to take any questions";
+- in two R07 runs the reply added "Happy to walk through where the rollout stands".
+
+A next attempt needs an example with no work content (or none at all), and R06's subject should differ from it.
+
+**`eval:all --guard --live-speakers`:**
+
+| | Production | Flag on |
+|---|---|---|
+| Overall | 8.00 | 7.88 |
+| Notes | 9.67 | 9.67 |
+| First reply templated or empty, asked again | 5/272 | 15/272 |
+| Card removed with the notice | 2/272 | 8/272 |
+| "Other" (no hidden line) | 1/272 | 4/272 |
+| Answer not empty | 276/278 | 270/278 |
+| Protocol words in shown lines | not comparable (older check) | 1/272 |
+
+Group means (production → flag on):
+- **Dropped:** answers 8.77 → 8.17; missing-info 7.94 → 7.06; screen-only 9.36 → 8.79; screenshot-types 8.43 → 8.00; memory 7.83 → 7.50; question-detection 9.42 → 9.23.
+- **Rose:** preferences 8.25 → 8.88; lessons 8.50 → 9.25; answer-length 8.25 → 9.00; screenshots 8.00 → 8.50; speakers 8.17 → 8.50; press 7.00 → 7.25.
+- **Unchanged within ±0.2:** call-style, adaptive, hallucination-bait, consistency, ask-kite, cv-embellishment, company-star.
+
+The broken-reply counts tripled. The rules appended after the contract's last line, after the current-info rule, seem to pull replies off the hidden-line format. A next attempt should put them inside the contract's role section, or in the tail as the report's plan has it ("Phase 1 … tail-only").
+
+**`eval-press --live-speakers`** (`--label=speakers-1215`, 1 run; production → flag on):
+- right question 24 → 23;
+- covered 23 → 22;
+- no "not sure" 22 → 20;
+- nothing invented 23 → 24;
+- usable 21 → 20;
+- first word median 787 → 771 ms.
+
+Within the noise of one run.
+
+**Spend for phase 1:** $1.30 (`eval:all` $1.11, `eval:no-context` $0.19, `eval-press` $0.01).

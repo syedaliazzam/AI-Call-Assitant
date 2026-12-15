@@ -48,7 +48,7 @@ import { findSimilarAnswer } from './similar';
 import { rankChunks, type ChunkIndex } from '../documents/chunks';
 import { toLiveSessionContext } from './warm';
 import { pinFor } from './instructionsPin';
-import type { PressWindow } from './newestQuestion';
+import type { PressWindow, VoiceStretch, WindowStretch } from './newestQuestion';
 
 /** An answer given earlier in this call, as the live page keeps it in memory. */
 export interface CallAnswer {
@@ -140,33 +140,62 @@ export interface AnswerContextInput {
  * questions an earlier card left open. ADR-0157: and the window's lines, both sides, oldest first, with speaker
  * labels and times (press.recent): the model reads them and decides what the other person is really asking.
  * A line longer than MAX_LINE_CHARS keeps its newest words (a long turn ends with the question).
+ * 15 Dec 2026 (KITE_LIVE_SPEAKERS): with a voice labeller, also the window split by voice (press.recentByVoice),
+ * each of the other side's lines labelled with who said it, when the call has several voices; press.recent
+ * stays exactly as before, so the prompt of an account without the flag keeps its bytes.
  *
  * @param window        The window (newestQuestion.ts pressWindow()).
  * @param alsoAsked     Questions an earlier card left open, if this press answers them.
  * @param callStartedAt When the call connected (Unix ms): line times are seconds since then. Absent: no lines.
+ * @param whoSaid       Who said a window stretch (from its first line; voices.ts whoOf()), or undefined when
+ *                      the call has one voice. Absent: no split window.
  * @returns The press context.
- * Called from: buildAnswerRequest(); tests
+ * Called from: buildAnswerRequest(); scripts/eval-no-context.ts; tests
  */
 export function toPressContext(
   window: PressWindow,
   alsoAsked?: string,
   callStartedAt?: number,
+  whoSaid?: (stretch: VoiceStretch) => string | undefined,
 ): PressContext {
+  /**
+   * The request's lines of some stretches: the newest MAX_PRESS_WINDOW_ITEMS, each at most MAX_LINE_CHARS
+   * (its newest words), timed from the call's start.
+   *
+   * @param stretches The stretches, oldest first.
+   * @param start     When the call connected (Unix ms).
+   * @param label     Who said a stretch, or undefined for none.
+   * @returns The lines.
+   */
+  const asLines = <T extends WindowStretch>(
+    stretches: readonly T[],
+    start: number,
+    label: (stretch: T) => string | undefined = () => undefined,
+  ): CallLine[] =>
+    stretches
+      .filter((stretch) => stretch.text.trim() !== '')
+      .slice(-MAX_PRESS_WINDOW_ITEMS)
+      .map((stretch) => {
+        const who = label(stretch);
+        return {
+          speaker: stretch.speaker,
+          text: stretch.text.trim().slice(-MAX_LINE_CHARS),
+          at: secondsSince(stretch.tStart, start),
+          ...(who ? { who } : {}),
+        };
+      });
   const recent: CallLine[] =
-    callStartedAt === undefined
+    callStartedAt === undefined ? [] : asLines(window.stretches, callStartedAt);
+  const byVoice: CallLine[] =
+    callStartedAt === undefined || whoSaid === undefined || window.byVoice === undefined
       ? []
-      : window.stretches
-          .filter((stretch) => stretch.text.trim() !== '')
-          .slice(-MAX_PRESS_WINDOW_ITEMS)
-          .map((stretch) => ({
-            speaker: stretch.speaker,
-            text: stretch.text.trim().slice(-MAX_LINE_CHARS),
-            at: secondsSince(stretch.tStart, callStartedAt),
-          }));
+      : asLines(window.byVoice, callStartedAt, whoSaid);
   return {
     speaking: window.speaking,
     ...(alsoAsked?.trim() ? { alsoAsked: alsoAsked.trim().slice(0, MAX_LINE_CHARS) } : {}),
     ...(recent.length > 0 ? { recent } : {}),
+    // Only when some line has a voice label (a call with several voices): otherwise it says what recent says.
+    ...(byVoice.some((line) => line.who !== undefined) ? { recentByVoice: byVoice } : {}),
   };
 }
 
@@ -356,7 +385,13 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
       ? { memory: input.memory.trim().slice(0, MAX_CALL_MEMORY_CHARS) }
       : {}),
     ...(input.mode === 'answer' && input.press
-      ? { press: toPressContext(input.press, input.alsoAsked, input.callStartedAt) }
+      ? {
+          press: toPressContext(input.press, input.alsoAsked, input.callStartedAt, (stretch) => {
+            // KITE_LIVE_SPEAKERS: the stretch's first line, so a line with no voice gets the nearest (ADR-0159).
+            const line = input.lines.find((candidate) => candidate.id === stretch.lineId);
+            return line ? who(line) : undefined;
+          }),
+        }
       : {}),
     ...(input.mode === 'screenshot' && input.image ? { image: input.image } : {}),
     ...(documentChunks.length > 0 ? { documentChunks } : {}),
