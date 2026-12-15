@@ -12,8 +12,8 @@
  *             src/server/answer-meta.ts (createTagFilter, isLeadingTalk, reasoningOpener: the old leading-line guards,
  *             kept for one release), src/server/moment.ts, src/server/prompt.ts (pressLinesV2, speakerLabel,
  *             themSpeaker)
- * Architecture: docs/decisions/ADR-0193-live-protocol-speaker-labels-and-plumbing.md,
- *               docs/decisions/ADR-0194-live-protocol-v2-moment-rules-and-length.md
+ * Architecture: docs/decisions/ADR-0193-live-speaker-labels-and-protocol-plumbing.md,
+ *               docs/decisions/ADR-0194-live-answer-protocol-v2.md
  *
  * Nothing here logs text: the route logs the moment's name, how it was decided, timings and counts.
  */
@@ -321,7 +321,7 @@ const LEADING_FILLER = /^(?:hmm+|umm*|uhh*|erm+)(?:[,.!…:-]+\s*|\s+)/i;
 
 /** Protocol v2's own leading talk: naming the moment ("The moment is a statement…", "Moment: invite"). */
 const MOMENT_TALK =
-  /^\W*(?:the )?moment(?: to answer)?(?: now)?\s*(?:is|:|=)[^\n]*\b(?:question|room|invite|invitation|statement|smalltalk|small talk|calltalk|unclear)\b/i;
+  /^\W*(?:the )?moment(?: to answer)?(?: now)?\s*(?:is|:|=)[^\n]*\b(?:question|room|invite|invitation|statement|smalltalk|small talk|calltalk|unclear|garbled)\b/i;
 
 /**
  * Whether a complete leading line is talk, not the answer: the old guards' tests (isLeadingTalk()) or v2's own
@@ -358,8 +358,8 @@ function mayBeTalk(text: string): boolean {
  * 2. the text: a leading line of talk about the format is dropped (the old guards, for one release), the machine lines
  *    ("[[meta|…]]", and a "[[question|…]]" out of old habit) are taken out, stray "[[…]]" tags too, and the
  *    protocol-word backstop runs on every line;
- * 3. at the end, from the machine line: the final label (its TYPE and SOURCE; garbled only when no text was shown,
- *    and never "none") and the card's line (its SUMMARY).
+ * 3. at the end, from the machine line: the final label (its TYPE and SOURCE; garbled only when no text was shown or
+ *    the moment was garbled, and never "none") and the card's line (its SUMMARY).
  *
  * @param source The model's text pieces, finishing with its result.
  * @param plan   What was decided before the answer.
@@ -476,8 +476,10 @@ export async function* withLiveProtocol<R>(
           stats.metaLine = true;
           const read = readMetaLine(metaValue);
           // Garbled only when nothing was shown; "none" never (a press always gets words, or the page asks again).
+          // A garbled moment stays garbled whatever the line says: the page hid any text under the first label
+          // and must end on its notice, never on an empty card (16 Dec 2026).
           const finalType =
-            read.type === 'none' || (read.type === 'garbled' && sent)
+            plan.moment === 'garbled' || read.type === 'none' || (read.type === 'garbled' && sent)
               ? type
               : read.type === 'other' && plan.moment
                 ? type

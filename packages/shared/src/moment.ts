@@ -7,8 +7,8 @@
  * Used by: apps/web/src/server/liveProtocol.ts, apps/web/src/server/moment.ts, apps/web/src/server/prompts/v2.ts,
  *          apps/web/src/core/answer/format.ts (the card's label), apps/web/src/features/answers/AnswerTags.tsx
  * Depends on: ./answer-meta.ts (AnswerType, AnswerSource, answerTypeOf)
- * Architecture: docs/decisions/ADR-0193-live-protocol-speaker-labels-and-plumbing.md,
- *               docs/decisions/ADR-0194-live-protocol-v2-moment-rules-and-length.md;
+ * Architecture: docs/decisions/ADR-0193-live-speaker-labels-and-protocol-plumbing.md,
+ *               docs/decisions/ADR-0194-live-answer-protocol-v2.md;
  *               docs/investigations/2026-12-15-live-answer-quality.md §3, §4 (the owner's report)
  */
 import { answerTypeOf, type AnswerSource, type AnswerType } from './answer-meta';
@@ -21,10 +21,12 @@ import { answerTypeOf, type AnswerSource, type AnswerType } from './answer-meta'
  * - statement: an update, a proposal or a claim;
  * - smalltalk: greetings, thanks, wrap-up;
  * - calltalk: talk about the call itself ("can you hear me?", "can you see my screen?");
- * - unclear: a misheard or unfamiliar term the moment hinges on.
+ * - unclear: a misheard or unfamiliar term the moment hinges on;
+ * - garbled (16 Dec 2026, ADR-0194): noise, word salad or a fragment with nothing to respond to. It gets what
+ *   production gives garbled audio: no answer, and the page's "could not make out" notice (ADR-0043).
  */
 export type LiveMoment =
-  'question' | 'room' | 'invite' | 'statement' | 'smalltalk' | 'calltalk' | 'unclear';
+  'question' | 'room' | 'invite' | 'statement' | 'smalltalk' | 'calltalk' | 'unclear' | 'garbled';
 
 /** Every moment, in the order the classifier's prompt lists them. */
 export const LIVE_MOMENTS: readonly LiveMoment[] = [
@@ -35,6 +37,7 @@ export const LIVE_MOMENTS: readonly LiveMoment[] = [
   'smalltalk',
   'calltalk',
   'unclear',
+  'garbled',
 ];
 
 /**
@@ -49,6 +52,7 @@ export const MOMENT_LABELS: Readonly<Record<LiveMoment, string>> = {
   smalltalk: 'Small talk',
   calltalk: 'Call check',
   unclear: 'Unclear term',
+  garbled: 'Not understood',
 };
 
 /**
@@ -131,5 +135,8 @@ export function readMetaLine(value: string): MetaLineValues {
 export function provisionalType(moment: LiveMoment): AnswerType {
   if (moment === 'smalltalk' || moment === 'calltalk') return 'smalltalk';
   if (moment === 'unclear') return 'unclear';
+  // Garbled is final from the first label: the page drops the entry and shows its notice before any text, as it
+  // does for production's garbled hidden line (so nothing the model may still write is ever shown).
+  if (moment === 'garbled') return 'garbled';
   return 'other';
 }

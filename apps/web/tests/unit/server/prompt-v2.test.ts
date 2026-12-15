@@ -12,10 +12,13 @@ import { DEFAULT_LIVE_PROMPT } from '@/server/prompts/defaults';
 import {
   CALL_RULES_V2,
   depthLines,
+  GARBLED_END_REMINDER_V2,
+  GARBLED_ESCAPE,
   GLOBAL_PROMPT_CHANGES,
   globalPromptV2,
   LENGTH_MEANINGS_V2,
   LIVE_CONTRACT_V2,
+  liveEndReminderV2,
   momentLines,
   MUST_REPLY_LINE_V2,
   readerLine,
@@ -135,6 +138,35 @@ describe('the v2 tail of a press (uncached)', () => {
     const interview = momentLines('statement', INTERVIEW).join('\n');
     expect(meeting).toContain('one risk');
     expect(interview).not.toContain('risk');
+  });
+
+  it('gives a garbled moment production’s rule (no guess, no answer) and none of the reply rules', () => {
+    const lines = momentLines('garbled', BLANK);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('write only the machine line, with TYPE garbled');
+    expect(lines[0]).not.toContain('say what you know');
+    expect(lines.join('\n')).not.toContain(CALL_RULES_V2);
+    expect(liveEndReminderV2(BLANK, false, 'garbled')).toBe(GARBLED_END_REMINDER_V2);
+    // A reply that must have words keeps the usual reminder; other moments are unchanged.
+    expect(liveEndReminderV2(BLANK, true, 'garbled')).toBe(liveEndReminderV2(BLANK, true));
+    expect(liveEndReminderV2(BLANK, false, 'statement')).toBe(liveEndReminderV2(BLANK));
+  });
+
+  it('gives a key press’s question production’s garbled escape, in its rule and its reminder', () => {
+    expect(momentLines('question', BLANK)[0]).toContain(GARBLED_ESCAPE);
+    expect(liveEndReminderV2(BLANK, false, 'question')).toContain(
+      'For words that make no sense at all, even allowing for misheard words, write only the machine line, with TYPE garbled.',
+    );
+    // Typed questions and screenshots (no moment passed) and a must-reply get no such clause.
+    expect(liveEndReminderV2(BLANK)).not.toContain('make no sense');
+    expect(liveEndReminderV2(BLANK, true, 'question')).not.toContain('make no sense');
+    expect(momentLines('statement', BLANK).join('\n')).not.toContain(GARBLED_ESCAPE);
+  });
+
+  it('keeps the unclear rule (a half-heard name stays a guess)', () => {
+    expect(momentLines('unclear', BLANK)[0]).toContain(
+      'Name the term only when you are sure of it; otherwise say what you know about the idea and that the exact name escapes you. Never ask them to explain.',
+    );
   });
 
   it('never lets an invitation become an offer to answer questions', () => {

@@ -176,7 +176,10 @@ describe('createProtocolFilter', () => {
  */
 async function read(
   pieces: readonly string[],
-  plan: { target: 'call' | 'kite'; moment?: 'question' | 'statement' | 'invite' | 'calltalk' },
+  plan: {
+    target: 'call' | 'kite';
+    moment?: 'question' | 'statement' | 'invite' | 'calltalk' | 'garbled';
+  },
 ): Promise<{ items: ReplyItem[]; text: string; metas: AnswerMeta[]; stats: ProtocolStats }> {
   /**
    * The pieces as a stream.
@@ -218,6 +221,22 @@ describe('withLiveProtocol', () => {
     expect(result.metas.at(-1)).toMatchObject({ type: 'other', moment: 'statement' });
     expect(result.items.at(-1)).toEqual({ question: 'Status update on the build' });
     expect(result.stats.metaLine).toBe(true);
+  });
+
+  it('keeps a garbled moment garbled from the first label to the last, with no card line', async () => {
+    const empty = await read(['[[meta|garbled|general|]]'], { target: 'call', moment: 'garbled' });
+    expect(empty.items[0]).toEqual({
+      meta: { type: 'garbled', target: 'call', source: 'general', moment: 'garbled' },
+    });
+    expect(empty.text).toBe('');
+    expect(empty.metas.at(-1)).toMatchObject({ type: 'garbled' });
+    // Text written anyway still ends garbled, so the page drops it and shows its notice.
+    const wrote = await read(['Sorry, could you repeat that?\n[[meta|unclear|general|Repeat]]'], {
+      target: 'call',
+      moment: 'garbled',
+    });
+    expect(wrote.metas.at(-1)).toMatchObject({ type: 'garbled' });
+    expect(wrote.items.some((item) => typeof item === 'object' && 'question' in item)).toBe(false);
   });
 
   it('takes a question type from the machine line for a question', async () => {

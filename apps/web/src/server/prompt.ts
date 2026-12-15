@@ -1066,7 +1066,7 @@ function tailTextV2(
   }
   parts.push(
     ...closing,
-    liveEndReminderV2(session, mustReply),
+    liveEndReminderV2(session, mustReply, request.mode === 'answer' ? plan.moment : undefined),
     ...experienceReminder(request),
     ...(mustReply ? [MUST_REPLY_LINE_V2] : []),
     ...(options.cvMatchSignal !== false ? noCvMatchLines(request, experienceApplies(session)) : []),

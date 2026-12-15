@@ -80,6 +80,20 @@ describe('fallbackMoment', () => {
     expect(fallbackMoment([you('Hello?')])).toBe('statement');
     expect(fallbackMoment([])).toBe('statement');
   });
+
+  it('is garbled when the other side’s newest line is noise by the page’s rule, even with a "?"', () => {
+    expect(fallbackMoment([them('KQX ZRT PLM BRT VNX?')])).toBe('garbled');
+    expect(fallbackMoment([them('the the the the the the')])).toBe('garbled');
+  });
+});
+
+describe('MOMENT_SYSTEM (16 Dec 2026)', () => {
+  it('offers garbled for noise and keeps unclear for a half-heard name or term', () => {
+    expect(MOMENT_SYSTEM).toContain('\ngarbled: the newest words make no sense');
+    expect(MOMENT_SYSTEM).toContain(
+      '\nunclear: the words hinge on a misheard or half-remembered name or term and ask nothing else.',
+    );
+  });
 });
 
 describe('firstWord', () => {
@@ -115,6 +129,14 @@ describe('decideMoment', () => {
     // Only the newest CLASSIFY_LINES lines.
     expect(prompt).not.toContain('Line 2.');
     expect(prompt).toContain('Line 3.');
+  });
+
+  it('takes garbled from the classifier', async () => {
+    const decided = await decideMoment([them('Green of sideways is planet Monday fork.')], label, {
+      model: 'm',
+      ask: async () => 'garbled',
+    });
+    expect(decided).toMatchObject({ moment: 'garbled', by: 'classifier' });
   });
 
   it('falls back by rules when the reply names no moment', async () => {

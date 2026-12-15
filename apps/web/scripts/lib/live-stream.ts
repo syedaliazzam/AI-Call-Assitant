@@ -9,7 +9,7 @@
  * Used by: scripts/eval-no-context.ts, scripts/eval-answers.ts, scripts/eval-press.ts
  * Depends on: src/server/claude.ts (streamReply), src/server/openaiLive.ts, src/server/providerStream.ts,
  *             src/server/answer-meta.ts, src/server/liveProtocol.ts, src/server/env.ts, ./spend.ts
- * Architecture: docs/testing/answer-eval.md ("Protocol v2"); docs/decisions/ADR-0194-live-protocol-v2-moment-rules-and-length.md
+ * Architecture: docs/testing/answer-eval.md ("Protocol v2"); docs/decisions/ADR-0194-live-answer-protocol-v2.md
  *
  * Text only flows through; nothing here logs or saves it.
  */

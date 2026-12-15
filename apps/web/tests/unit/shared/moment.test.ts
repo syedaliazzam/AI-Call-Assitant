@@ -35,6 +35,8 @@ describe('moments', () => {
     expect(provisionalType('calltalk')).toBe('smalltalk');
     expect(provisionalType('unclear')).toBe('unclear');
     expect(provisionalType('statement')).toBe('other');
+    // 16 Dec 2026: garbled is final from the first label (the page drops the card and shows its notice).
+    expect(provisionalType('garbled')).toBe('garbled');
   });
 });
 

@@ -6,14 +6,14 @@
  *          window: the fast path; a typed question is a question; a question to the assistant on one's own is private);
  *          otherwise one small call to the fast Claude model (thinking off, a few output tokens, a static system
  *          prompt) reads the press window with its voice labels, never the session block; when that call fails or
- *          takes longer than CLASSIFY_TIMEOUT_MS, a rules-based fallback decides (question when the window ends with a
- *          question, else statement).
+ *          takes longer than CLASSIFY_TIMEOUT_MS, a rules-based fallback decides (garbled for noise by the page's own
+ *          rule, question when the window ends with a question, else statement).
  * Used by: app/api/answer/route.ts (through planLiveReply() in server/liveProtocol.ts); scripts/eval-no-context.ts,
  *          scripts/eval-answers.ts, scripts/eval-press.ts
  * Depends on: @kite/shared (LiveMoment, CallLine, AnswerTarget), src/server/claude.ts (textReply),
  *             src/core/transcript/questionKind.ts (lineKind: the page's own question rules). The caller passes the
  *             line labels (prompt.ts speakerLabel()).
- * Architecture: docs/decisions/ADR-0194-live-protocol-v2-moment-rules-and-length.md;
+ * Architecture: docs/decisions/ADR-0194-live-answer-protocol-v2.md;
  *               docs/investigations/2026-12-15-live-answer-quality.md §2.1, §4
  *
  * The window's text goes to Claude only (as the answer's own prompt already does); it is never logged. Logs carry the
@@ -21,7 +21,7 @@
  */
 import 'server-only';
 import { isLiveMoment, type AnswerTarget, type CallLine, type LiveMoment } from '@kite/shared';
-import { lineKind } from '@/core/transcript/questionKind';
+import { lineKind, looksGarbled } from '@/core/transcript/questionKind';
 import { textReply } from './claude';
 
 /** The longest the classifier may take before the rules-based fallback decides (the owner's 1.5 s). */
@@ -72,7 +72,8 @@ invite: an invitation to ask questions or comment.
 statement: an update, a plan, a proposal or a claim that asks nothing.
 smalltalk: a greeting, thanks, how-are-you or wrap-up.
 calltalk: talk about the call itself: being heard or seen, sharing a screen, joining, recording.
-unclear: the words hinge on a misheard or half-remembered name or term and ask nothing else.`;
+unclear: the words hinge on a misheard or half-remembered name or term and ask nothing else.
+garbled: the newest words make no sense even allowing for misheard words: noise, word salad, or a fragment that neither asks nor says anything to respond to.`;
 
 /** The classifier's system prompt for a typed or screenshot question with no chosen reader. Static. */
 export const READER_SYSTEM = `A user in a live call typed a question to their call assistant. Decide who the answer is for. Reply with exactly one word, and nothing else:
@@ -120,9 +121,10 @@ export function clearQuestion(lines: readonly CallLine[]): boolean {
 }
 
 /**
- * The rules-based moment when the classifier failed or was too slow: a question when the window ends with one (the
- * other side's last sentence holds a "?" or reads as a question), otherwise a statement (a reply that never comes back
- * empty).
+ * The rules-based moment when the classifier failed or was too slow: garbled when the other side's newest line is
+ * noise by the page's own rule (questionKind.ts looksGarbled(), ADR-0043), else a question when the window ends with
+ * one (the other side's last sentence holds a "?" or reads as a question), otherwise a statement (a reply that never
+ * comes back empty).
  *
  * @param lines The press window.
  * @returns The moment.
@@ -131,6 +133,8 @@ export function clearQuestion(lines: readonly CallLine[]): boolean {
 export function fallbackMoment(lines: readonly CallLine[]): LiveMoment {
   const newest = lines.findLast((line) => line.speaker === 'them' && line.text.trim() !== '');
   if (!newest) return 'statement';
+  // Checked first: noise with a "?" or a question word in it is still noise (eval qd-garbled-3).
+  if (looksGarbled(newest.text.trim())) return 'garbled';
   const sentence = lastSentence(newest.text);
   return sentence.includes('?') || lineKind(sentence) === 'question' ? 'question' : 'statement';
 }

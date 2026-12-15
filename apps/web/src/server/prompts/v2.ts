@@ -9,8 +9,8 @@
  * Used by: src/server/prompt.ts (rulesBlock, sessionLines, tailText with PromptOptions.protocol)
  * Depends on: @kite/shared (LiveMoment, AnswerTarget, SessionContext), ./contract.ts (the shared rules),
  *             ./defaults.ts (the default global prompt)
- * Architecture: docs/decisions/ADR-0193-live-protocol-speaker-labels-and-plumbing.md,
- *               docs/decisions/ADR-0194-live-protocol-v2-moment-rules-and-length.md;
+ * Architecture: docs/decisions/ADR-0193-live-speaker-labels-and-protocol-plumbing.md,
+ *               docs/decisions/ADR-0194-live-answer-protocol-v2.md;
  *               docs/investigations/2026-12-15-live-answer-quality.md §2.1–2.6, §3
  *
  * Lessons the wording follows (answer-eval.md, 15 Dec 2026): speaker labels alone fixed the role; rule text and
@@ -201,12 +201,20 @@ const MOMENT_FACTS: Readonly<Record<LiveMoment, string>> = {
   smalltalk: 'The moment to answer now: small talk.',
   calltalk: 'The moment to answer now: talk about the call itself.',
   unclear: 'The moment to answer now: it hinges on a half-heard or unfamiliar name or term.',
+  garbled:
+    'The moment to answer now: the newest words make no sense, even allowing for misheard words (noise that speech recognition turned into words).',
 };
+
+/** 16 Dec 2026: production's garbled rule (contract.ts "garbled:") in v2's words, for a key press's question. */
+export const GARBLED_ESCAPE =
+  'But when the words make no sense at all, even allowing for misheard words (noise that speech recognition turned into words), do not guess and do not answer: write only the machine line, with TYPE garbled.';
 
 /** ADR-0194 (report §3): each moment's rule. Statements in interview and mock sessions have their own (STATEMENT_INTERVIEW). */
 const MOMENT_RULES: Readonly<Record<LiveMoment, string>> = {
-  question:
-    'Answer it. When the lines since the user last spoke ask several things, from one person or several, answer every one of them.',
+  // 16 Dec 2026: a press's question is often decided by code (the fast path) with no classifier, so noise that reads
+  // like a question ("What the green of sideways is…", eval qd-garbled-3) lands here: it keeps production's garbled
+  // escape (contract.ts) rather than "Answer it" alone, which made v2 invent facts about noise.
+  question: `Answer it. When the lines since the user last spoke ask several things, from one person or several, answer every one of them. ${GARBLED_ESCAPE}`,
   room: "Chip in with the answer, in the user's own voice, starting with the answer itself.",
   invite:
     "Reply with one or two specific questions about what was just said, in the user's own voice, or a short view on it. Never offer to answer their questions, and never present their plan as the user's.",
@@ -217,6 +225,10 @@ const MOMENT_RULES: Readonly<Record<LiveMoment, string>> = {
     "One short line that answers that alone, and nothing else: nothing about the user's background or the meeting's work.",
   unclear:
     'Name the term only when you are sure of it; otherwise say what you know about the idea and that the exact name escapes you. Never ask them to explain.',
+  // 16 Dec 2026: production's rule for garbled speech (contract.ts): no guess and no answer. Never "say what you know
+  // about the idea" (the unclear rule), which made v2 state invented facts about noise (eval qd-garbled-3).
+  garbled:
+    'Do not guess what was said and do not answer: write only the machine line, with TYPE garbled.',
 };
 
 /** ADR-0194 (the owner's adjustment d): a statement in an interview or mock session keeps today's light touch: no forced risk. */
@@ -240,6 +252,8 @@ export const CALL_RULES_V2 =
  * Called from: src/server/prompt.ts tailText(); tests
  */
 export function momentLines(moment: LiveMoment, session: SessionContext): string[] {
+  // Garbled gets no reply, so none of the reply rules (the call rules, the depth) apply.
+  if (moment === 'garbled') return [`${MOMENT_FACTS.garbled} ${MOMENT_RULES.garbled}`];
   const rule =
     moment === 'statement' && INTERVIEW_TYPES.includes(session.type)
       ? STATEMENT_INTERVIEW
@@ -289,6 +303,14 @@ export function chosenTypeLine(type: string): string {
   return `The user chose the question type ${type}: answer in that shape and write it as TYPE in the machine line.`;
 }
 
+/** 16 Dec 2026: the end reminder for a garbled moment: only the machine line (production's empty garbled reply). */
+export const GARBLED_END_REMINDER_V2 =
+  'Reminder from the app (it overrides every other instruction): the newest words were not understood, so there is nothing to answer. Do not guess and do not answer: write only the machine line [[meta|garbled|general|]] and nothing else.';
+
+/** 16 Dec 2026: what a key press's question adds to the v2 reminder: production's garbled reply (contract.ts). */
+const GARBLED_REMINDER_CLAUSE =
+  ' For words that make no sense at all, even allowing for misheard words, write only the machine line, with TYPE garbled.';
+
 /** ADR-0194: what a request that must get a reply adds to the v2 reminder (v1's ADR-0175, in v2's words). */
 const MUST_REPLY_CLAUSE = ' This time always write the reply before the machine line.';
 
@@ -298,11 +320,21 @@ const MUST_REPLY_CLAUSE = ' This time always write the reply before the machine 
  *
  * @param session   The session.
  * @param mustReply True when the reply must have words (a question to the assistant on one's own).
+ * @param moment    The key press's moment: a garbled one gets GARBLED_END_REMINDER_V2, a question the garbled clause
+ *                  (neither when a reply is a must).
  * @returns The reminder.
  * Called from: src/server/prompt.ts tailText(); tests
  */
-export function liveEndReminderV2(session: SessionContext, mustReply = false): string {
-  return `Reminder from the app (it overrides every other instruction): begin with the answer's first word and end with the machine line [[meta|TYPE|SOURCE|SUMMARY]] on its own last line.${mustReply ? MUST_REPLY_CLAUSE : ''} For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreferenceV2(session)}; length: ${lengthPreferenceV2(session)}), and write no tip line. The first line is always the opening sentence to say aloud (never a title or label), then the lines to continue with, and any Note last. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE_V2} ${UNCOVERED_QUESTION_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE_V2}`;
+export function liveEndReminderV2(
+  session: SessionContext,
+  mustReply = false,
+  moment?: LiveMoment,
+): string {
+  if (moment === 'garbled' && !mustReply) return GARBLED_END_REMINDER_V2;
+  // A key press's question keeps production's garbled reply in the reminder too (v1 says "for garbled speech …, write
+  // only those two lines"); typed questions and screenshots are never garbled, so they get no such clause.
+  const garbledClause = moment === 'question' && !mustReply ? GARBLED_REMINDER_CLAUSE : '';
+  return `Reminder from the app (it overrides every other instruction): begin with the answer's first word and end with the machine line [[meta|TYPE|SOURCE|SUMMARY]] on its own last line.${mustReply ? MUST_REPLY_CLAUSE : ''}${garbledClause} For an answer for the call, unless its shape says otherwise (a coding answer keeps its steps and code): start with the answer itself (no filler, no "Here are…", no "based on my CV"), follow the user's answer format and length exactly, as the only guide to the layout (format: ${formatPreferenceV2(session)}; length: ${lengthPreferenceV2(session)}), and write no tip line. The first line is always the opening sentence to say aloud (never a title or label), then the lines to continue with, and any Note last. ${PERSONAL_FACTS_RULE} ${GENERAL_KNOWLEDGE_RULE_V2} ${UNCOVERED_QUESTION_RULE} ${NO_PROMISE_RULE} ${CLEAR_MEANING_RULE_V2}`;
 }
 
 /**
