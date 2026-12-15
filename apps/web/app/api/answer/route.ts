@@ -69,7 +69,6 @@ import { getClaudeEnv, getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from '@/serv
 import { streamGeminiReply, warmGemini } from '@/server/gemini';
 import { streamGroqReply } from '@/server/groq';
 import {
-  GPT_LIVE_FIRST_TOKEN_MS,
   GPT_LIVE_SETTINGS,
   streamOpenAILiveReply,
   warmOpenAILive,
@@ -592,9 +591,9 @@ async function respond(
               return claudeReply();
             },
             {
-              // ADR-0191: a GPT live choice may reason before its first word, so it gets longer (Gemini and Groq
-              // keep FIRST_TOKEN_MS).
-              firstTokenMs: third.provider === 'openai' ? GPT_LIVE_FIRST_TOKEN_MS : FIRST_TOKEN_MS,
+              // ADR-0191: the GPT live choices too (reasoning 'none'). The wait starts when the reply starts,
+              // after any web search (freshFacts.ts), so it measures the provider alone.
+              firstTokenMs: FIRST_TOKEN_MS,
               signal,
               onFallback: (reason, error) => {
                 fallback = reason;

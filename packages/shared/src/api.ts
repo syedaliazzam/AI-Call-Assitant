@@ -54,26 +54,17 @@ export type AnswerModel =
   ModelTier | 'groq' | 'gemini-lite' | 'gpt-luna' | 'gemini-flash' | 'gpt-terra' | GptLiveModel;
 
 /**
- * ADR-0191: the OpenAI live-answer choices being measured. Each stored value is one exact model and one reasoning
- * setting (the server's table in src/server/openaiLive.ts), so a measurement or a stored answer always names
- * what really answered. The ids are new: the retired `gpt-luna` and `gpt-terra` stay retired.
+ * ADR-0191: the OpenAI live-answer choices. Each stored value is one exact model and one reasoning setting (the
+ * server's table in src/server/openaiLive.ts), so a measurement or a stored answer always names what really
+ * answered. The ids are new: the retired `gpt-luna` and `gpt-terra` stay retired. GPT-6 Luna (reasoning
+ * 'low'), GPT-6.1 Sol and GPT-6.3 Astra were measured too and left out (slower to the first word, no better).
  * - `gpt-6-luna`: GPT-6 Luna, reasoning 'none' (the lowest it takes).
- * - `gpt-6-luna-low`: GPT-6 Luna, reasoning 'low'.
- * - `gpt-5.6-sol`: GPT-5.6 Sol, reasoning 'none'.
- * - `gpt-6.1-sol`: GPT-6.1 Sol, reasoning 'low' (the lowest it takes).
- * - `gpt-6.3-astra`: GPT-6.3 Astra, reasoning 'low' (the lowest it takes).
+ * - `gpt-5.6-sol`: GPT-5.6 Sol, reasoning 'none' (the lowest it takes).
  */
-export type GptLiveModel =
-  'gpt-6-luna' | 'gpt-6-luna-low' | 'gpt-5.6-sol' | 'gpt-6.1-sol' | 'gpt-6.3-astra';
+export type GptLiveModel = 'gpt-6-luna' | 'gpt-5.6-sol';
 
 /** ADR-0191: every OpenAI live-answer choice, in the order the rollout's model list shows them. */
-export const GPT_LIVE_MODELS: readonly GptLiveModel[] = [
-  'gpt-6-luna',
-  'gpt-6-luna-low',
-  'gpt-5.6-sol',
-  'gpt-6.1-sol',
-  'gpt-6.3-astra',
-];
+export const GPT_LIVE_MODELS: readonly GptLiveModel[] = ['gpt-6-luna', 'gpt-5.6-sol'];
 
 /**
  * ADR-0191: whether a model is one of the OpenAI live-answer choices (GPT_LIVE_MODELS).

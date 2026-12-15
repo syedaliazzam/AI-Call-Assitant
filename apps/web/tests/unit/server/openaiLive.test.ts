@@ -138,8 +138,8 @@ describe('streamOpenAILiveReply', () => {
     const { items, result } = await drain(
       streamOpenAILiveReply({
         apiKey: 'live-key',
-        model: 'gpt-6.3-astra',
-        reasoning: 'low',
+        model: 'gpt-5.6-sol',
+        reasoning: 'none',
         ...PROMPT,
         maxTokens: 700,
         cacheKey: 'abc123',
@@ -165,8 +165,8 @@ describe('streamOpenAILiveReply', () => {
     );
     const body = JSON.parse(calls[0]!.init.body as string);
     expect(body).toMatchObject({
-      model: 'gpt-6.3-astra',
-      reasoning_effort: 'low',
+      model: 'gpt-5.6-sol',
+      reasoning_effort: 'none',
       store: false,
       max_completion_tokens: 700,
       prompt_cache_key: 'abc123',
@@ -239,11 +239,11 @@ describe('warmOpenAILive', () => {
 });
 
 describe('GPT_LIVE_SETTINGS', () => {
-  it('maps every GPT live choice to one model and a reasoning setting it takes', () => {
+  it('maps every GPT live choice to one model with reasoning none (ADR-0191)', () => {
     expect(Object.keys(GPT_LIVE_SETTINGS).sort()).toEqual([...GPT_LIVE_MODELS].sort());
     for (const setting of Object.values(GPT_LIVE_SETTINGS)) {
       expect(setting.model).toMatch(/^gpt-/);
-      expect(['none', 'low', 'medium']).toContain(setting.reasoning);
+      expect(setting.reasoning).toBe('none');
     }
   });
 });

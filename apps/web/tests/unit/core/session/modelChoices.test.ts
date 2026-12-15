@@ -33,10 +33,7 @@ describe('modelChoices', () => {
       ['fast', 'Claude Haiku (Recommended)'],
       ['smart', 'Claude Sonnet'],
       ['gpt-6-luna', 'GPT-6 Luna'],
-      ['gpt-6-luna-low', 'GPT-6 Luna (reasoning low)'],
       ['gpt-5.6-sol', 'GPT-5.6 Sol'],
-      ['gpt-6.1-sol', 'GPT-6.1 Sol'],
-      ['gpt-6.3-astra', 'GPT-6.3 Astra'],
     ]);
   });
 });
@@ -74,7 +71,7 @@ describe('modelOff', () => {
     expect(modelOff('gpt-luna', all)).toBe(true);
     // ADR-0191: the GPT live choices follow their own switch, apart from Gemini's.
     expect(modelOff('gpt-6-luna', all)).toBe(false);
-    expect(modelOff('gpt-6.3-astra', { ...all, openai: false })).toBe(true);
+    expect(modelOff('gpt-5.6-sol', { ...all, openai: false })).toBe(true);
     expect(modelOff('gemini-lite', { ...all, openai: false })).toBe(false);
     // Until the server answers, every third-party model is off.
     expect(modelOff('gemini-lite', DEFAULT_MODEL_ACCESS)).toBe(true);

@@ -59,12 +59,9 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gemini-lite', 'Flash Lite', 'Gemini 3.5 Flash Lite'),
   entry('fast', 'Haiku', 'Claude Haiku', 'Recommended'),
   entry('smart', 'Sonnet', 'Claude Sonnet'),
-  // ADR-0191: the GPT live choices being measured (rollout only; each is one model and one reasoning setting).
+  // ADR-0191: the GPT live choices (rollout only; each is one model with reasoning 'none').
   entry('gpt-6-luna', 'Luna', 'GPT-6 Luna'),
-  entry('gpt-6-luna-low', 'Luna low', 'GPT-6 Luna', 'reasoning low'),
   entry('gpt-5.6-sol', '5.6 Sol', 'GPT-5.6 Sol'),
-  entry('gpt-6.1-sol', '6.1 Sol', 'GPT-6.1 Sol'),
-  entry('gpt-6.3-astra', 'Astra', 'GPT-6.3 Astra'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
   // still set to it is named and answered as Claude Haiku until it is moved (retireModels.ts).
 ];

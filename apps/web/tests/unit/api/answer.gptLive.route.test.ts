@@ -195,7 +195,7 @@ describe('GPT live choices off (ADR-0191): today’s behaviour, byte for byte', 
       usage: { input_tokens: 1, output_tokens: 0 },
     });
     const text = await (
-      await POST(post({ mode: 'warm', model: 'gpt-6.3-astra', session: SESSION }))
+      await POST(post({ mode: 'warm', model: 'gpt-5.6-sol', session: SESSION }))
     ).text();
     expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
     expect(text).toMatch(/"model":"fast"/);
@@ -245,16 +245,16 @@ describe('GPT live choices on (ADR-0191)', () => {
 
   it("sends each choice's own model and reasoning setting, screenshots included", async () => {
     fetchSpy.mockImplementation(async () => openAIReply());
-    await (await POST(post(requestsFor('gpt-6.3-astra')[2]))).text();
+    await (await POST(post(requestsFor('gpt-5.6-sol')[2]))).text();
     const body = JSON.parse(fetchSpy.mock.calls[0]![1].body);
-    expect(body).toMatchObject({ model: 'gpt-6.3-astra', reasoning_effort: 'low' });
+    expect(body).toMatchObject({ model: 'gpt-5.6-sol', reasoning_effort: 'none' });
     expect(JSON.stringify(body.messages)).toContain('"type":"image_url"');
   });
 
   it('answers with Claude Haiku when OpenAI fails before any text, and records it', async () => {
     fetchSpy.mockResolvedValue(new Response('{"error":{}}', { status: 429 }));
     streamMock.mockReturnValue(fakeMessageStream({ pieces: ['Claude answers.'] }));
-    const text = await (await POST(post(requestsFor('gpt-6.1-sol')[0]))).text();
+    const text = await (await POST(post(requestsFor('gpt-5.6-sol')[0]))).text();
     expect(text).toContain('Claude answers.');
     expect(text).toMatch(/"model":"fast","fallback":"error"/);
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
@@ -289,6 +289,14 @@ describe('GPT live choices on (ADR-0191)', () => {
     await (await POST(post({ mode: 'kite', model: 'gpt-6-luna', question: 'Hello?' }))).text();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-sonnet-5-5');
+  });
+
+  it('refuses the measured choices that were left out', async () => {
+    for (const model of ['gpt-6-luna-low', 'gpt-6.1-sol', 'gpt-6.3-astra']) {
+      const response = await POST(post({ ...requestsFor('fast')[0], model }));
+      expect(response.status).toBe(400);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('keeps the retired GPT ids retired', async () => {

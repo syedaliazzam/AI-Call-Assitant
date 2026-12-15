@@ -217,7 +217,7 @@ describe('the GPT live choices (ADR-0191)', () => {
   it('fall back to the fast model unless allowed, apart from Gemini; the retired ids stay retired', () => {
     const allOn = { smart: true, groq: true, gemini: true, openai: true };
     expect(allowedModel('gpt-6-luna', allOn)).toBe('gpt-6-luna');
-    expect(allowedModel('gpt-6.3-astra', allOn)).toBe('gpt-6.3-astra');
+    expect(allowedModel('gpt-5.6-sol', allOn)).toBe('gpt-5.6-sol');
     expect(allowedModel('gpt-6-luna', { ...allOn, openai: false })).toBe('fast');
     // An older caller that does not say: off.
     expect(allowedModel('gpt-6-luna', { smart: true, groq: true, gemini: true })).toBe('fast');

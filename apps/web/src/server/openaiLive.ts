@@ -14,9 +14,9 @@
  * reads this one (tests/unit/server/openaiKey.test.ts). The caller passes the live key (env.ts getOpenAILiveEnv()).
  *
  * Plain fetch with the shared server-sent-events reader, so OpenAI needs no extra dependency (as Groq and
- * Gemini). Latency settings: each choice's own reasoning setting (GPT_LIVE_SETTINGS; the lowest a model takes is
- * 'none' or 'low', checked 15 Dec 2026), streaming on, and prompt_cache_key set to the call's id so a call's
- * requests reach the same prompt cache. `store: false` keeps the requests out of OpenAI's stored completions.
+ * Gemini). Latency settings: each choice's own reasoning setting (GPT_LIVE_SETTINGS; both choices use 'none',
+ * the lowest they take), streaming on, and prompt_cache_key set to a hash of the account id so an account's
+ * warm-ups and answers reach the same prompt cache. `store: false` keeps the requests out of OpenAI's stored completions.
  * Nothing here logs prompt or answer text; errors carry an HTTP status only.
  */
 import 'server-only';
@@ -43,24 +43,14 @@ export interface GptLiveSetting {
  * ADR-0191: each GPT live choice's exact model and reasoning setting. Fixed here rather than read from
  * environment variables (unlike the Claude and Gemini ids) because each stored choice names one measured model
  * and setting: a different model is a new choice. Checked on 15 Dec 2026 with the live key: GPT-6 Luna and
- * GPT-5.6 Sol take 'none', 'low', 'medium', 'high' and 'xhigh'; GPT-6.1 Sol and GPT-6.3 Astra take 'low' and up
- * ('none' is refused with HTTP 400).
+ * GPT-5.6 Sol take 'none', 'low', 'medium', 'high' and 'xhigh'. Both use 'none': GPT-6 Luna at 'low' was slower to
+ * the first word with no better answers. Like Gemini and Groq, they have FIRST_TOKEN_MS (4 s) to send their
+ * first text before Claude Haiku answers instead (providerStream.ts).
  */
 export const GPT_LIVE_SETTINGS: Readonly<Record<GptLiveModel, GptLiveSetting>> = {
   'gpt-6-luna': { model: 'gpt-6-luna', reasoning: 'none' },
-  'gpt-6-luna-low': { model: 'gpt-6-luna', reasoning: 'low' },
   'gpt-5.6-sol': { model: 'gpt-5.6-sol', reasoning: 'none' },
-  'gpt-6.1-sol': { model: 'gpt-6.1-sol', reasoning: 'low' },
-  'gpt-6.3-astra': { model: 'gpt-6.3-astra', reasoning: 'low' },
 };
-
-/**
- * ADR-0191: how long a GPT live choice has to send its first answer text before the same answer is asked of
- * Claude Haiku, in ms. Longer than Gemini's and Groq's FIRST_TOKEN_MS (4 s) because the 'low' settings reason
- * before the first word: at 4 s a slow reasoning reply would be measured as Haiku's. Still bounded, so a stuck
- * request cannot hold a press for the whole 60 s limit.
- */
-export const GPT_LIVE_FIRST_TOKEN_MS = 8_000;
 
 /**
  * The most output tokens a warm-up asks for. GPT-5.6 Luna refused a limit of 1 or 2 with HTTP 400 (ADR-0104,
