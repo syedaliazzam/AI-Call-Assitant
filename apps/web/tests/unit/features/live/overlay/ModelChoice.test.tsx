@@ -7,7 +7,8 @@
  * Voice toggle on bar 1 or Voice switch in the ⋮ menu any more. 17 Nov 2026: the menu's Model entry is one row (choices open in
  * place) and Zoom, Theme, Opacity and Answer text size are in the Display sheet, so the menu fits a laptop.
  * Clicks, the popover, the toast and the fit rules are covered in tests/integration/live.spec.ts and
- * answers.spec.ts. ADR-0163: no GPT models; the Gemini rows only with moreModels.
+ * answers.spec.ts. ADR-0163: the retired GPT models in no list; the Gemini rows only with moreModels. ADR-0191: the
+ * GPT live choices with moreModels too, disabled until the live page says gptAllowed.
  * ADR-0121: Groq is hidden: no row in any list, whatever its switch, and a call still set to it is named Claude Haiku.
  */
 import { renderToString } from 'react-dom/server';
@@ -123,6 +124,7 @@ describe('the model choice (ADR-0094)', () => {
       smartAllowed: true,
       groqAllowed: false,
       geminiAllowed: false,
+      gptAllowed: false,
       moreModels: false,
     });
     expect(modelOf({ ...STATE, smartAllowed: false, groqAllowed: true })).toEqual({
@@ -130,6 +132,7 @@ describe('the model choice (ADR-0094)', () => {
       smartAllowed: false,
       groqAllowed: true,
       geminiAllowed: false,
+      gptAllowed: false,
       moreModels: false,
     });
   });
@@ -280,10 +283,32 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
     expect(html).not.toContain('Groq');
     expect(html).toMatch(/aria-disabled="true" data-model="gemini-lite"/);
     expect(html).not.toMatch(/aria-disabled="true" data-model="fast"/);
-    // ADR-0163: the GPT models are retired.
-    expect(html).not.toContain('GPT');
+    // ADR-0163: the retired GPT-5.6 Luna and Terra stay out.
+    expect(html).not.toContain('GPT-5.6 Luna');
+    expect(html).not.toContain('GPT-5.6 Terra');
+    // ADR-0191: the GPT live choices follow Claude Sonnet, disabled while the server has not allowed them.
+    expect(html.indexOf('GPT-6 Luna')).toBeGreaterThan(html.indexOf('Claude Sonnet'));
+    expect(html).toMatch(/aria-disabled="true" data-model="gpt-6-luna"/);
     // ADR-0104: Gemini 3.6 Flash is retired.
     expect(html).not.toContain('Gemini 3.6 Flash');
+  });
+
+  it('ADR-0191: enables the GPT live choices when the server allows them', () => {
+    const html = renderToString(
+      <ModelOptions
+        label="Model"
+        model="fast"
+        smartAllowed
+        groqAllowed
+        geminiAllowed={false}
+        gptAllowed
+        moreModels
+        onSelect={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(html).not.toMatch(/aria-disabled="true" data-model="gpt-6-luna"/);
+    expect(html).toMatch(/aria-disabled="true" data-model="gemini-lite"/);
   });
 
   it('shows everyone else Claude Haiku and Claude Sonnet only (ADR-0163)', () => {

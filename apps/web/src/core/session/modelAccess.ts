@@ -3,12 +3,13 @@
  * Purpose: Asks the server which answer models sessions may choose (GET /api/models), so the wizard, AI
  *          preferences and the overlay can show the others as unavailable. Never throws. When it cannot tell,
  *          it says yes to the deeper model and no to Groq (ADR-0095) and to the Gemini models
- *          (ADR-0099): the server enforces every switch on every answer anyway, and the third-party models need
- *          a server key (and, for Gemini, the rollout) this account may not have.
+ *          (ADR-0099) and the GPT live choices (ADR-0191): the server enforces every switch on every answer
+ *          anyway, and the third-party models need a server key (and, for Gemini and GPT, the rollout) this
+ *          account may not have.
  * Used by: src/features/session-setup/PreferencesStep.tsx, src/features/settings/Settings.tsx,
  *          src/features/live/LiveAnswers.tsx (the overlay's model switch, ADR-0094)
  * Depends on: @kite/shared (response type), the browser's fetch
- * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0095; ADR-0099; ADR-0163
+ * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0095; ADR-0099; ADR-0163; ADR-0191
  */
 import type { ModelAccessResponse } from '@kite/shared';
 
@@ -22,6 +23,8 @@ export interface AnswerModelAccess {
   moreModels: boolean;
   /** ADR-0099: true when this account may choose the Gemini models. */
   gemini: boolean;
+  /** ADR-0191: true when this account may choose the GPT live choices (rollout and server key). */
+  openai: boolean;
 }
 
 /** What is assumed until (or when) the server cannot say: Smart on, every third-party model off. */
@@ -30,6 +33,7 @@ export const DEFAULT_MODEL_ACCESS: AnswerModelAccess = {
   groq: false,
   moreModels: false,
   gemini: false,
+  openai: false,
 };
 
 /**
@@ -52,6 +56,8 @@ export async function answerModelAccess(
       // ADR-0099: an older server sends neither, nor does an account outside the Gemini rollout get them: false.
       moreModels: body.moreModels === true,
       gemini: body.gemini === true,
+      // ADR-0191: sent only to the rollout's accounts; absent: false.
+      openai: body.gptLive === true,
     };
   } catch {
     return { ...DEFAULT_MODEL_ACCESS };

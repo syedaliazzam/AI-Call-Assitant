@@ -18,12 +18,13 @@ const rows = vi.hoisted(() => ({
 
 /** ADR-0095: whether the server has a Groq key. */
 const groqKey = vi.hoisted(() => ({ set: true }));
-/** ADR-0099: whether the server has the Gemini key. */
-const providerKeys = vi.hoisted(() => ({ gemini: true }));
+/** ADR-0099: whether the server has the Gemini key; ADR-0191: and OPENAI_LIVE_API_KEY. */
+const providerKeys = vi.hoisted(() => ({ gemini: true, openaiLive: true }));
 vi.mock('@/server/env', () => ({
   getGroqEnv: () => (groqKey.set ? { apiKey: 'k', model: 'm' } : null),
   getGeminiEnv: () =>
     providerKeys.gemini ? { apiKey: 'k', modelFast: 'f', modelSmart: 's' } : null,
+  getOpenAILiveEnv: () => (providerKeys.openaiLive ? { apiKey: 'k' } : null),
 }));
 
 vi.mock('@/server/db', () => ({
@@ -37,6 +38,7 @@ import {
   allowedModel,
   allowedTier,
   getDeepModelEnabled,
+  getGptLiveEnabled,
   getProviderEnabled,
   getProviderSwitch,
   moreModelsFor,
@@ -54,6 +56,7 @@ import {
 beforeEach(() => {
   groqKey.set = true;
   providerKeys.gemini = true;
+  providerKeys.openaiLive = true;
   vi.unstubAllEnvs();
   resetModelAccessCache();
   rows.select.mockReset();
@@ -197,6 +200,30 @@ describe('Gemini (ADR-0099)', () => {
     expect(allowedModel('smart', { ...allOn, smart: false })).toBe('fast');
     // The older form never gives a Gemini model.
     expect(allowedTier('gemini-lite', true, true)).toBe('fast');
+  });
+});
+
+describe('the GPT live choices (ADR-0191)', () => {
+  it('are on only for the rollout, with the live key, and read no setting', () => {
+    const env = { KITE_ANSWER_MODELS_USERS: 'u1' };
+    expect(getGptLiveEnabled('u1', env)).toBe(true);
+    expect(getGptLiveEnabled('u2', env)).toBe(false);
+    expect(getGptLiveEnabled('u1', {})).toBe(false);
+    providerKeys.openaiLive = false;
+    expect(getGptLiveEnabled('u1', env)).toBe(false);
+    expect(rows.select).not.toHaveBeenCalled();
+  });
+
+  it('fall back to the fast model unless allowed, apart from Gemini; the retired ids stay retired', () => {
+    const allOn = { smart: true, groq: true, gemini: true, openai: true };
+    expect(allowedModel('gpt-6-luna', allOn)).toBe('gpt-6-luna');
+    expect(allowedModel('gpt-5.6-sol', allOn)).toBe('gpt-5.6-sol');
+    expect(allowedModel('gpt-6-luna', { ...allOn, openai: false })).toBe('fast');
+    // An older caller that does not say: off.
+    expect(allowedModel('gpt-6-luna', { smart: true, groq: true, gemini: true })).toBe('fast');
+    expect(allowedModel('gemini-lite', { ...allOn, openai: false })).toBe('gemini-lite');
+    expect(allowedModel('gpt-luna', allOn)).toBe('fast');
+    expect(allowedModel('gpt-terra', allOn)).toBe('fast');
   });
 });
 

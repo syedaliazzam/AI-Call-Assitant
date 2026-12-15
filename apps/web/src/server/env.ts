@@ -267,6 +267,36 @@ export function getGeminiEnv(source: EnvSource = process.env): ProviderEnv | nul
 }
 
 /**
+ * ADR-0191: the OpenAI key for live answers. Optional: without it the GPT live choices are not offered, and a
+ * session set to one answers with Claude Haiku. A key of its own (a separate OpenAI project), never Compass's
+ * key (src/server/compass/env.ts), so the two have separate limits, spend and switches (ADR-0163).
+ */
+const openAILiveEnvSchema = z.object({
+  /** OpenAI API key for live answers. Server-only; never logged or sent to the browser. */
+  OPENAI_LIVE_API_KEY: z.string().min(1).optional(),
+});
+
+/** ADR-0191: validated settings for the OpenAI live choices. */
+export interface OpenAILiveEnv {
+  /** The OpenAI key for live answers (never logged). */
+  apiKey: string;
+}
+
+/**
+ * ADR-0191: reads the OpenAI key for live answers. Optional: with no key the GPT live choices are off for
+ * everyone, whatever the rollout list says.
+ *
+ * @param source Variables to read; defaults to process.env (tests pass their own).
+ * @returns The OpenAILiveEnv, or null when OPENAI_LIVE_API_KEY is not set.
+ * Called from: app/api/answer/route.ts, src/server/modelAccess.ts
+ */
+export function getOpenAILiveEnv(source: EnvSource = process.env): OpenAILiveEnv | null {
+  const env = parseEnv(openAILiveEnvSchema, source);
+  if (!env.OPENAI_LIVE_API_KEY) return null;
+  return { apiKey: env.OPENAI_LIVE_API_KEY };
+}
+
+/**
  * Reads every server setting at once (sign-in and Claude).
  *
  * @param source Variables to read; defaults to process.env.

@@ -1582,6 +1582,7 @@ export function CompactView(props: CompactViewProps) {
               smartAllowed={modelChoice.smartAllowed}
               groqAllowed={modelChoice.groqAllowed}
               geminiAllowed={modelChoice.geminiAllowed}
+              gptAllowed={modelChoice.gptAllowed}
               moreModels={modelChoice.moreModels}
               left={modelLeft}
               onSelect={pickModel}

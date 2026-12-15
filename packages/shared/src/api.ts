@@ -46,14 +46,40 @@ export type ModelTier = 'fast' | 'smart';
  *   see RETIRED_ANSWER_MODELS). The value stays so stored and synced sessions still read.
  * - `gpt-terra`: OpenAI's GPT-5.6 Terra. ADR-0163: retired, as gemini-flash.
  * The Gemini model answers screenshots too; an answer it cannot start within 4 s is asked of Claude Haiku.
- * Ask AI and the call notes keep their own Claude models (ModelTier).
+ * ADR-0191 adds OpenAI models for live answers again, with their own key (OPENAI_LIVE_API_KEY, not Compass's),
+ * offered only to the accounts in the same rollout (GptLiveModel). Ask AI and the call notes keep their own
+ * Claude models (ModelTier).
  */
 export type AnswerModel =
-  ModelTier | 'groq' | 'gemini-lite' | 'gpt-luna' | 'gemini-flash' | 'gpt-terra';
+  ModelTier | 'groq' | 'gemini-lite' | 'gpt-luna' | 'gemini-flash' | 'gpt-terra' | GptLiveModel;
+
+/**
+ * ADR-0191: the OpenAI live-answer choices. Each stored value is one exact model and one reasoning setting (the
+ * server's table in src/server/openaiLive.ts), so a measurement or a stored answer always names what really
+ * answered. The ids are new: the retired `gpt-luna` and `gpt-terra` stay retired. GPT-6 Luna (reasoning
+ * 'low'), GPT-6.1 Sol and GPT-6.3 Astra were measured too and left out (slower to the first word, no better).
+ * - `gpt-6-luna`: GPT-6 Luna, reasoning 'none' (the lowest it takes).
+ * - `gpt-5.6-sol`: GPT-5.6 Sol, reasoning 'none' (the lowest it takes).
+ */
+export type GptLiveModel = 'gpt-6-luna' | 'gpt-5.6-sol';
+
+/** ADR-0191: every OpenAI live-answer choice, in the order the rollout's model list shows them. */
+export const GPT_LIVE_MODELS: readonly GptLiveModel[] = ['gpt-6-luna', 'gpt-5.6-sol'];
+
+/**
+ * ADR-0191: whether a model is one of the OpenAI live-answer choices (GPT_LIVE_MODELS).
+ *
+ * @param model The answer model.
+ * @returns True for a GptLiveModel.
+ * Called from: providerOf(); apps/web/src/server/openaiLive.ts; tests
+ */
+export function isGptLiveModel(model: AnswerModel): model is GptLiveModel {
+  return (GPT_LIVE_MODELS as readonly string[]).includes(model);
+}
 
 /**
  * ADR-0095: every answer model. ADR-0099: in the order the rollout's model list shows them (the classic list
- * shows only 'fast', 'smart' and 'groq', in that order).
+ * shows only 'fast', 'smart' and 'groq', in that order). ADR-0191: the OpenAI live choices last.
  */
 export const ANSWER_MODELS: readonly AnswerModel[] = [
   'gemini-lite',
@@ -63,6 +89,7 @@ export const ANSWER_MODELS: readonly AnswerModel[] = [
   'fast',
   'smart',
   'groq',
+  ...GPT_LIVE_MODELS,
 ];
 
 /**
@@ -115,8 +142,9 @@ export function isHiddenModel(model: AnswerModel): boolean {
 
 /**
  * ADR-0099: who serves an answer model. 'claude' is Anthropic (Haiku and Sonnet); the other three are the
- * third-party providers, each with its own usage count. ADR-0163: no answer is sent to 'openai' any more; the
- * value stays so a stored GPT choice and the old usage counts still read.
+ * third-party providers, each with its own usage count. ADR-0163: no answer was sent to 'openai' any more; the
+ * value stayed so a stored GPT choice and the old usage counts still read. ADR-0191: the OpenAI live choices
+ * (GptLiveModel) are served by 'openai' again, with their own key, for the rollout's accounts only.
  */
 export type AnswerProvider = 'claude' | 'groq' | 'gemini' | 'openai';
 
@@ -132,6 +160,8 @@ export function providerOf(model: AnswerModel): AnswerProvider {
   if (model === 'groq') return 'groq';
   if (model === 'gemini-lite' || model === 'gemini-flash') return 'gemini';
   if (model === 'gpt-luna' || model === 'gpt-terra') return 'openai';
+  // ADR-0191: the OpenAI live choices.
+  if (isGptLiveModel(model)) return 'openai';
   return 'claude';
 }
 
@@ -194,6 +224,13 @@ export interface ModelAccessResponse {
    * or read; a page from before ADR-0163 reads its absence as false.
    */
   openai?: boolean;
+  /**
+   * ADR-0191: true when this account may choose the OpenAI live choices (GPT_LIVE_MODELS): it is in the rollout
+   * (KITE_ANSWER_MODELS_USERS) and the server has OPENAI_LIVE_API_KEY. Sent only to the rollout's accounts, so
+   * every other account's response is byte-for-byte what it was. A new name, so a page from before ADR-0163
+   * (which read `openai`) never shows the retired rows.
+   */
+  gptLive?: boolean;
 }
 
 /** What the user is told when a job link cannot be read, whatever the reason (spec §6). */
