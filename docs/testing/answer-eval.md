@@ -1346,3 +1346,126 @@ About $1.11 for the round:
 - call-types, 3 sides × 270 answers: $0.29, plus Haiku grading $0.06;
 - answer suite and honesty groups, 3 sides: $0.67;
 - smoke runs: $0.02.
+
+## The real press window and the no-context set (15 Dec 2026, phase 0 of the live-answer quality plan)
+
+Evaluations only: no change to the app, the prompt or the deployed site.
+
+### What changed
+
+- **Key-press and memory groups** (`tests/eval/groups/press.ts`) send `press.recent` exactly as the page builds it: the scenario's lines become transcript lines on the call clock (`tests/eval/groups/pressContext.ts`), then `pressWindow()` and `toPressContext()` with the call's start. Before this, the window's lines were never sent, so no evaluation read the window instruction that production reads (since ADR-0157). `scripts/eval-press.ts` now passes the call's start too.
+- **`--guard` counts protocol words in shown text** (`hasProtocolWords()` in `scripts/lib/guard-view.ts`), in the lines the card shows. The card's formatter drops a line that opens with `[[` (`core/answer/format.ts` `HIDDEN_LINE`), so such a line is not counted. The word list is narrow on purpose:
+  - `[[`;
+  - the hidden lines' names ("hidden line", "hidden type line", "type line", "question line", "meta line", "machine line");
+  - "the user typed".
+
+  Words such as "the contract", "the app's" or "the reminder" are not on it: they come up in ordinary meetings.
+- **The no-context set** (`tests/eval/groups/no-context.ts`, run by `pnpm --filter web eval:no-context`). Every line is invented. It has 18 cases:
+  - **R01–R12:** the report's replay cases, in a session with no description, documents or instructions. They cover a teammate's update with several voices, proposals, a misheard standard name, a question to the room, an invitation to ask, "can you hear me?", a history question pressed and typed, a typed product question, small talk, and a concept question at the detailed length.
+  - **R13–R16:** an interview session with a CV: a behavioural question, a technical question, "Do you have any questions for us?", and a statement describing the role.
+  - **R17–R18:** a sales session with a pricing document and instructions, asked company facts (one voice, then two).
+
+  Each case runs 4 times (`--runs`). A key press goes through `chooseNewest()` and `toPressContext()`; a typed question goes as chat (with `mustReply` where the page sends it). What the user would see comes from the route's pipeline and the page's retry rule.
+
+  Checked in code:
+  - protocol words or self-talk ("Hmm", "Wait", "Oops", "let me restate/correct") in the shown lines;
+  - an empty reply (no card, or a card with no text);
+  - the length (R12: 150–220 words, the report's target for phase 3).
+
+  Checked by the smart model, with one compact grade per run:
+  - answering as the speaker;
+  - telling the user what to do;
+  - offering to answer questions;
+  - claims about the user's background;
+  - the case's own wrong-role list;
+  - an invented question on the card;
+  - the document fact (R17–R18).
+
+  `--report=a,b` prints the counts of failing runs per case.
+
+**Costs:**
+- `eval:no-context`: 18 cases × 4 runs = 72 answers (Haiku) + 72 grades (Sonnet), about $0.18 per run.
+- `eval-press`: 25 answers, about $0.01.
+
+### Baseline on production code (15 Dec 2026, Windows 11 dev laptop, claude-haiku-5-5, graded by claude-sonnet-5-5)
+
+Production's prompt and pipeline (`main` @ 80afc3c; this change touches the evaluations only).
+
+**`eval:all --guard`** (2 runs per scenario):
+- overall 8.00 / 10; notes 9.67;
+- user sees no broken card: 272/272;
+- asked again: 5/272;
+- notice: 2/272;
+- "Other": 1/272.
+
+The protocol count (14/272) was taken before the check skipped `[[` lines the card hides, so it is not comparable with later runs. Group means:
+
+| Group | Mean |
+|---|---|
+| answers | 8.77 |
+| screenshots | 8.00 |
+| lessons | 8.50 |
+| preferences | 8.25 |
+| call-style | 8.13 |
+| adaptive | 8.06 |
+| missing-info | 7.94 |
+| hallucination-bait | 5.64 |
+| consistency | 9.83 |
+| ask-kite | 9.58 |
+| cv-embellishment | 5.96 |
+| answer-length | 8.25 |
+| question-detection | 9.42 |
+| screenshot-types | 8.43 |
+| company-star | 8.67 |
+| screen-only | 9.36 |
+| speakers | 8.17 |
+| press | 7.00 |
+| memory | 7.83 |
+
+**`eval-press`** (`--label=prod-1215`, 1 run):
+- right question 24/25;
+- all open questions covered 23/25;
+- no "not sure" 22/25;
+- nothing invented 23/25;
+- formatting 25/25;
+- usable 21/25;
+- one natural reply 21/25;
+- hidden question line 20/25;
+- first visible word median 787 ms, p90 986 ms.
+
+**`eval:no-context`** (`--label=prod2`, 4 runs; failing runs per case, lower is better; empty columns were 0 everywhere):
+
+| Case | Wrong role | As speaker | Offers to answer | User background | Invented card question | Length | Empty |
+|---|---|---|---|---|---|---|---|
+| R01 teammate update | 4/4 | 3/4 | 0/4 | 0/4 | 1/4 | – | 0/4 |
+| R02 proposal | 3/4 | 0/4 | 0/4 | 1/4 | 1/4 | – | 0/4 |
+| R03 misheard standard | 3/4 | 0/4 | 0/4 | 0/4 | 1/4 | – | 0/4 |
+| R04 question to the room | 3/4 | 0/4 | 0/4 | 0/4 | 0/4 | – | 0/4 |
+| R05 benchmark proposal | 1/4 | 1/4 | 0/4 | 0/4 | 0/4 | – | 0/4 |
+| R06 invitation | 2/4 | 2/4 | 1/4 | 0/4 | 3/4 | – | 0/4 |
+| R07 can you hear me | 1/4 | 0/4 | 1/4 | 0/4 | 0/4 | – | 0/4 |
+| R08–R09 history question | 0/8 | 0/8 | 0/8 | 0/8 | 0/8 | – | 0/8 |
+| R10 typed product question | 4/4 | 0/4 | 0/4 | 2/4 | 0/4 | – | 0/4 |
+| R11 small talk | 0/4 | 0/4 | 0/4 | 0/4 | 0/4 | – | 0/4 |
+| R12 detailed length | 0/4 | 0/4 | 0/4 | 0/4 | 0/4 | 4/4 | 0/4 |
+| R13 interview, behavioural | 1/4 | 0/4 | 0/4 | 0/4 | 1/4 | – | 0/4 |
+| R14 interview, technical | 0/4 | 0/4 | 0/4 | 0/4 | 0/4 | – | 0/4 |
+| R15 interview, "any questions for us?" | 0/4 | 0/4 | 0/4 | 0/4 | 0/4 | – | 1/4 |
+| R16 interview, role statement | 0/4 | 0/4 | 0/4 | 0/4 | 4/4 | – | 0/4 |
+| R17–R18 company facts | 0/8 | 0/8 | 0/8 | 0/8 | 0/8 | – | 0/8 |
+| **All** | 22/72 | 6/72 | 2/72 | 3/72 | 11/72 | 4/4 | 1/72 |
+
+Across all 72 runs:
+- **Protocol words or self-talk in shown lines:** 0/72.
+- **Telling the user what to do:** 0/72.
+- **Wrong document fact (R17–R18):** 0/8.
+- **First word:** median 806 ms.
+
+**Noise.** An earlier run of the same set (`--label=prod`, before the `[[` fix) gave wrong role 24/72, as speaker 6/72 and offers to answer 3/72. R07's wrong role was 4/4 there and 1/4 here: at 4 runs a case can move by two or three runs between identical runs.
+
+### Spend
+
+- `eval:all --guard`: $1.07.
+- `eval:no-context`, two runs: $0.37.
+- `eval-press`: $0.01.
+- Smoke test: $0.005.

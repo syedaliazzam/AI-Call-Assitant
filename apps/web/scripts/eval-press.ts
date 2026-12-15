@@ -278,8 +278,11 @@ async function runScenario(
     question: choice.text,
     // ADR-0137: the call memory, which an older checkout's prompt does not read.
     ...(scenario.memory ? { memory: scenario.memory } : {}),
-    // ADR-0133: the checkouts that send the window send it here too.
-    ...(window && context.toPressContext ? { press: context.toPressContext(window as never) } : {}),
+    // ADR-0133: the checkouts that send the window send it here too. 15 Dec 2026: with the call's start, so
+    // press.recent goes as production sends it (ADR-0157); without it the window's lines were never sent.
+    ...(window && context.toPressContext
+      ? { press: context.toPressContext(window as never, undefined, CALL_START) }
+      : {}),
   };
   const built = prompt.buildPrompt(request, defaults.DEFAULT_LIVE_PROMPT);
   const model = env.getClaudeEnv().modelFast;

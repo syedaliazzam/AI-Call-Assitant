@@ -25,6 +25,7 @@
     "eval:notes": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/eval-notes.ts",
     "eval:answers": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/eval-answers.ts",
     "eval:all": "tsx scripts/eval-all.ts",
+    "eval:no-context": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/eval-no-context.ts",
     "visual:rig": "tsx tests/visual/overlay-rig.ts",
     "check:answer-shape": "tsx --env-file=.env.local --conditions=react-server scripts/check-answer-shape.ts",
     "record:streams": "tsx --env-file=.env.local --conditions=react-server scripts/record-answer-streams.ts",
