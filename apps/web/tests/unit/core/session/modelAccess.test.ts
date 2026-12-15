@@ -78,5 +78,9 @@ describe('answerModelAccess (ADR-0095)', () => {
     expect(await answerModelAccess(reply(200, { ...body, gptLive: false }))).toMatchObject({
       openai: false,
     });
+    // ADR-0192: an account outside the Gemini rollout gets gptLive too.
+    expect(
+      await answerModelAccess(reply(200, { deepModel: true, groq: false, gptLive: true })),
+    ).toMatchObject({ openai: true, moreModels: false, gemini: false });
   });
 });

@@ -142,7 +142,7 @@ const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focu
  * @param props.smartAllowed False when an admin has turned Smart off (it is then disabled, with a tooltip).
  * @param props.groqAllowed  False when Groq is off (ADR-0095; disabled the same way).
  * @param props.geminiAllowed ADR-0099: false when the Gemini models are off.
- * @param props.gptAllowed   ADR-0191: false when the GPT live choices are off.
+ * @param props.gptAllowed   ADR-0191: false when the GPT live choices are off (ADR-0192: then not listed).
  * @param props.moreModels   ADR-0099: true to show the Gemini rows (an account in their rollout).
  * @param props.onSelect     Called with a different, allowed choice.
  * @param props.onClose      Called after any choice (the menu or popover closes).
@@ -181,7 +181,7 @@ export function ModelOptions({
 }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-col py-0.5">
-      {modelChoices(moreModels).map((choice) => {
+      {modelChoices(moreModels, gptAllowed).map((choice) => {
         const checked = choice.value === model;
         const off = modelOff(choice.value, {
           smartAllowed,

@@ -2,8 +2,8 @@
  * Tests apps/web/app/api/models/route.ts (spec §6): it needs a signed-in user and reports the switch, and
  * (ADR-0095) whether Groq may be chosen. ADR-0099: an account in the Gemini rollout also hears that it is
  * (moreModels) and whether Gemini may be chosen; no Gemini switch is read for an account outside the rollout.
- * ADR-0163: nothing is said about OpenAI (the GPT models are retired). ADR-0191: an account in the rollout also
- * hears whether the GPT live choices may be chosen (gptLive); every other account's response is unchanged.
+ * ADR-0163: nothing is said about OpenAI (the GPT models are retired). ADR-0191, ADR-0192: every account hears
+ * whether the GPT live choices may be chosen (gptLive: the server has their key); Gemini stays rollout-only.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,10 +19,8 @@ const rollout = vi.hoisted(() => ({
   gemini: true,
   gptLive: true,
 }));
-/** ADR-0191: spy standing in for the GPT live choices' availability. */
-const gptLiveMock = vi.hoisted(() =>
-  vi.fn((userId: string) => rollout.users.has(userId) && rollout.gptLive),
-);
+/** ADR-0192: spy standing in for the GPT live choices' availability (the server's key; no account). */
+const gptLiveMock = vi.hoisted(() => vi.fn(() => rollout.gptLive));
 const providerMock = vi.hoisted(() => vi.fn(async (provider: 'gemini') => rollout[provider]));
 
 vi.mock('@/server/auth', () => ({
@@ -67,7 +65,7 @@ describe('GET /api/models', () => {
     deepModelMock.mockResolvedValueOnce(false);
     const response = await GET(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deepModel: false, groq: false });
+    expect(await response.json()).toEqual({ deepModel: false, groq: false, gptLive: true });
   });
 
   it('says when Groq may be chosen (ADR-0095)', async () => {
@@ -76,6 +74,7 @@ describe('GET /api/models', () => {
     expect(await (await GET(request())).json()).toEqual({
       deepModel: true,
       groq: true,
+      gptLive: true,
     });
   });
 
@@ -98,13 +97,21 @@ describe('GET /api/models', () => {
     expect(await (await GET(request())).json()).toMatchObject({ moreModels: true, gptLive: false });
   });
 
-  it('tells an account outside the rollout nothing about Gemini or OpenAI, and reads no switch of theirs', async () => {
+  it('ADR-0192: offers an account outside the rollout the GPT live choices, and nothing about Gemini', async () => {
     getSessionMock.mockResolvedValue({ user: { id: 'u2' } });
     rollout.users = new Set(['u1']);
-    // ADR-0191: the same bytes as before the GPT live choices.
     const response = await GET(request());
-    expect(await response.text()).toBe('{"deepModel":true,"groq":false}');
+    expect(await response.text()).toBe('{"deepModel":true,"groq":false,"gptLive":true}');
+    // Gemini stays rollout-only: its switch is not even read.
     expect(providerMock).not.toHaveBeenCalled();
-    expect(gptLiveMock).not.toHaveBeenCalled();
+  });
+
+  it('ADR-0192: without the key, offers the GPT live choices to nobody', async () => {
+    rollout.gptLive = false;
+    rollout.users = new Set(['u1']);
+    for (const id of ['u1', 'u2']) {
+      getSessionMock.mockResolvedValue({ user: { id } });
+      expect(await (await GET(request())).json()).toMatchObject({ gptLive: false });
+    }
   });
 });

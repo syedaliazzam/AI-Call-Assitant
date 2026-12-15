@@ -4,8 +4,8 @@
  * Lite, in the developer's order and words; Gemini 3.6 Flash and the GPT models are retired (in no list, named as
  * Claude Haiku, always off); "Recommended" is on Claude Haiku (ADR-0104); every model has one name for every account; and a choice
  * is off when its switch, key or rollout says so. ADR-0121: Groq is hidden: in no list, named as Claude Haiku,
- * always off. ADR-0191: the GPT live choices follow Claude Sonnet in the rollout's list only, off until the server
- * allows them.
+ * always off. ADR-0191, ADR-0192: the GPT live choices follow Claude Sonnet in every account's list while the server
+ * has their key, and are in no list without it; Claude Haiku stays first among them and the Recommended one.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MODEL_ACCESS } from '@/core/session/modelAccess';
@@ -19,15 +19,37 @@ import {
 
 describe('modelChoices', () => {
   it('shows everyone outside the Gemini rollout the same list without the Gemini rows (ADR-0102)', () => {
-    expect(modelChoices(false)).toBe(STANDARD_MODEL_CHOICES);
+    expect(modelChoices(false, true)).toBe(STANDARD_MODEL_CHOICES);
+    // ADR-0192: the GPT live choices for every account while the server has their key.
     expect(STANDARD_MODEL_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
       ['fast', 'Claude Haiku (Recommended)'],
       ['smart', 'Claude Sonnet'],
+      ['gpt-6-luna', 'GPT-6 Luna'],
+      ['gpt-5.6-sol', 'GPT-5.6 Sol'],
     ]);
   });
 
+  it('ADR-0192: leaves the GPT live choices out of every list without their key (and until the server says)', () => {
+    expect(modelChoices(false).map((choice) => choice.value)).toEqual(['fast', 'smart']);
+    expect(modelChoices(false, false).map((choice) => choice.value)).toEqual(['fast', 'smart']);
+    expect(modelChoices(true, false).map((choice) => choice.value)).toEqual([
+      'gemini-lite',
+      'fast',
+      'smart',
+    ]);
+  });
+
+  it('ADR-0192: keeps Claude Haiku the Recommended choice, and Gemini for the rollout only', () => {
+    for (const list of [modelChoices(false, true), modelChoices(true, true)]) {
+      expect(list.filter((choice) => choice.tag === 'Recommended').map((c) => c.value)).toEqual([
+        'fast',
+      ]);
+    }
+    expect(modelChoices(false, true).some((choice) => choice.value === 'gemini-lite')).toBe(false);
+  });
+
   it("lists the rollout's models in order, without the retired ones (ADR-0104, ADR-0163, ADR-0191)", () => {
-    expect(modelChoices(true)).toBe(ROLLOUT_MODEL_CHOICES);
+    expect(modelChoices(true, true)).toBe(ROLLOUT_MODEL_CHOICES);
     expect(ROLLOUT_MODEL_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
       ['gemini-lite', 'Gemini 3.5 Flash Lite'],
       ['fast', 'Claude Haiku (Recommended)'],

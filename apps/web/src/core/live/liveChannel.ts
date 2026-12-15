@@ -284,7 +284,10 @@ export interface CompactState {
   moreModels?: boolean;
   /** ADR-0099: true when the Gemini models may be chosen. Absent or false: shown disabled. */
   geminiAllowed?: boolean;
-  /** ADR-0191: true when the GPT live choices may be chosen. Absent or false: shown disabled. */
+  /**
+   * ADR-0191, ADR-0192: true when the GPT live choices may be chosen (every account, while the server has their
+   * key). Absent or false: the overlay's model list leaves them out.
+   */
   gptAllowed?: boolean;
   /** True while the overlay is the slim script bar (v1.0.2; Ctrl+Alt+S or the ⋮ menu). */
   scriptBar?: boolean;

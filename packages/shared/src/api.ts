@@ -225,10 +225,9 @@ export interface ModelAccessResponse {
    */
   openai?: boolean;
   /**
-   * ADR-0191: true when this account may choose the OpenAI live choices (GPT_LIVE_MODELS): it is in the rollout
-   * (KITE_ANSWER_MODELS_USERS) and the server has OPENAI_LIVE_API_KEY. Sent only to the rollout's accounts, so
-   * every other account's response is byte-for-byte what it was. A new name, so a page from before ADR-0163
-   * (which read `openai`) never shows the retired rows.
+   * ADR-0191, ADR-0192: true when this account may choose the OpenAI live choices (GPT_LIVE_MODELS): the server
+   * has OPENAI_LIVE_API_KEY (every account; not limited to the Gemini rollout). False: the lists leave them out.
+   * A new name, so a page from before ADR-0163 (which read `openai`) never shows the retired rows.
    */
   gptLive?: boolean;
 }

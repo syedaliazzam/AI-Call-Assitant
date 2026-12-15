@@ -127,6 +127,8 @@ export function Settings({ isAdmin }: SettingsProps) {
   const [error, setError] = useState<string | null>(null);
   // ADR-0099: true once the server says this account is in the Gemini rollout (the list shows the Gemini rows).
   const [moreModels, setMoreModels] = useState(false);
+  // ADR-0192: true once the server says the GPT live choices may be chosen (the list then shows them).
+  const [gptLive, setGptLive] = useState(false);
   // ADR-0101: in a browser, where the voice shortcut works (null on the desktop app).
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   // ADR-0167: true once the server says this account may use Compass.
@@ -147,6 +149,7 @@ export function Settings({ isAdmin }: SettingsProps) {
     void answerModelAccess().then((access) => {
       if (cancelled) return;
       setMoreModels(access.moreModels);
+      setGptLive(access.openai);
       // ADR-0101: read after the page is on screen (the platform is a browser thing).
       setVoiceHint(getPlatform().voiceShortcutHint());
     });
@@ -227,7 +230,7 @@ export function Settings({ isAdmin }: SettingsProps) {
             </p>
             <Select
               label="Model"
-              options={modelOptions(moreModels)}
+              options={modelOptions(moreModels, gptLive)}
               value={defaults.model}
               onChange={(model) => change({ model })}
             />
