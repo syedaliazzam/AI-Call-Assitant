@@ -1,9 +1,10 @@
 /**
- * Tests apps/web/app/api/answer/route.ts with the GPT live choices (ADR-0191), with sign-in, the Anthropic SDK and
- * OpenAI's endpoint (global fetch) faked:
- * - off (account outside KITE_ANSWER_MODELS_USERS, or no live key): a GPT request in every mode is answered by
+ * Tests apps/web/app/api/answer/route.ts with the GPT live choices (ADR-0191, ADR-0192: every account while the
+ * live key is set), with sign-in, the Anthropic SDK and OpenAI's endpoint (global fetch) faked:
+ * - off (no live key, whatever KITE_ANSWER_MODELS_USERS says): a GPT request in every mode is answered by
  *   Claude Haiku with exactly the prompt bytes a Haiku request gets, counted as before, and nothing leaves for
  *   OpenAI; Compass's key alone never turns them on;
+ * - on for an account outside the rollout list too; a request that names no model is still Claude Haiku's;
  * - on: the answer streams from OpenAI with the same prompt text Claude gets, the choice's model and reasoning,
  *   store: false and a hashed cache key (never the account id); its done event names the choice; it is counted as
  *   an OpenAI request; the log has counts only (reasoning and cached tokens) and never text;
@@ -163,11 +164,16 @@ function lastClaudePrompt(): string {
   return JSON.stringify({ system: call.system, messages: call.messages, model: call.model });
 }
 
-describe('GPT live choices off (ADR-0191): today’s behaviour, byte for byte', () => {
+describe('GPT live choices off (ADR-0192: no live key): today’s behaviour, byte for byte', () => {
   it.each([
-    ['the account is outside the rollout', { list: 'someone-else', key: 'live-key' }],
-    ['the list is unset', { list: undefined, key: 'live-key' }],
-    ['there is no live key (only Compass’s)', { list: 'acct-u1', key: undefined }],
+    [
+      'there is no live key (only Compass’s), the account outside any list',
+      { list: undefined, key: undefined },
+    ],
+    [
+      'there is no live key, even for an account on the rollout list',
+      { list: 'acct-u1', key: undefined },
+    ],
   ])('answers with Claude Haiku and the same prompt bytes when %s', async (_name, setup) => {
     vi.stubEnv('KITE_ANSWER_MODELS_USERS', setup.list);
     vi.stubEnv('OPENAI_LIVE_API_KEY', setup.key);
@@ -203,10 +209,34 @@ describe('GPT live choices off (ADR-0191): today’s behaviour, byte for byte', 
   });
 });
 
-describe('GPT live choices on (ADR-0191)', () => {
+describe('GPT live choices on (ADR-0191, ADR-0192)', () => {
   beforeEach(() => {
-    vi.stubEnv('KITE_ANSWER_MODELS_USERS', 'acct-u1');
+    // ADR-0192: the account is on no rollout list; the key alone turns the choices on.
+    vi.stubEnv('KITE_ANSWER_MODELS_USERS', 'someone-else');
     vi.stubEnv('OPENAI_LIVE_API_KEY', 'live-key');
+  });
+
+  it.each([
+    ['the rollout list names someone else', 'someone-else'],
+    ['there is no rollout list', undefined],
+  ])('answers from OpenAI for an account outside the rollout when %s', async (_name, list) => {
+    vi.stubEnv('KITE_ANSWER_MODELS_USERS', list);
+    fetchSpy.mockImplementation(async () => openAIReply());
+    for (const model of ['gpt-6-luna', 'gpt-5.6-sol']) {
+      const text = await (await POST(post(requestsFor(model)[1]))).text();
+      expect(text).toMatch(new RegExp(`"model":"${model.replace('.', '\\.')}"`));
+      expect(JSON.parse(fetchSpy.mock.calls.at(-1)![1].body).model).toBe(model);
+    }
+    expect(streamMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps Claude Haiku as the default: a request that names no model never reaches OpenAI', async () => {
+    streamMock.mockImplementation(() => fakeMessageStream());
+    const { model: _model, ...noModel } = requestsFor('fast')[1]!;
+    const text = await (await POST(post(noModel))).text();
+    expect(text).toMatch(/"model":"fast"/);
+    expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("streams from OpenAI with Claude's prompt text, the choice's settings and a hashed cache key", async () => {

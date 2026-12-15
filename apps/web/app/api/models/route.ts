@@ -2,12 +2,12 @@
  * File: apps/web/app/api/models/route.ts
  * Purpose: GET /api/models: whether sessions may choose the deeper model and (ADR-0095) Groq, so the wizard
  *          and the overlay can say so; ADR-0099: whether this account is in the Gemini rollout, and whether
- *          Gemini may be chosen (ADR-0163: nothing about OpenAI, whose models are retired); ADR-0191: whether the
- *          GPT live choices may be chosen (`gptLive`, sent only to the rollout's accounts). The answer route
+ *          Gemini may be chosen (ADR-0163: nothing about OpenAI, whose models are retired); ADR-0191, ADR-0192:
+ *          whether the GPT live choices may be chosen (`gptLive`, for every account). The answer route
  *          enforces all of them either way; this is only for showing the choice.
  * Used by: src/core/session/modelAccess.ts (browser)
  * Depends on: src/server/auth.ts (getCachedSession), src/server/modelAccess.ts
- * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0095; ADR-0099; ADR-0163; ADR-0191
+ * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0095; ADR-0099; ADR-0163; ADR-0191; ADR-0192
  */
 import type { ModelAccessResponse } from '@kite/shared';
 import { getCachedSession } from '@/server/auth';
@@ -46,10 +46,11 @@ export async function GET(request: Request): Promise<Response> {
     getGroqEnabled(),
     more ? getProviderEnabled('gemini', userId) : Promise.resolve(false),
   ]);
-  // ADR-0191: gptLive only inside the rollout, so every other account's response is unchanged.
+  // ADR-0192: gptLive for every account (true while the server has the live OpenAI key).
+  const gptLive = getGptLiveEnabled();
   const body: ModelAccessResponse = more
-    ? { deepModel, groq, moreModels: true, gemini, gptLive: getGptLiveEnabled(userId) }
-    : { deepModel, groq };
+    ? { deepModel, groq, moreModels: true, gemini, gptLive }
+    : { deepModel, groq, gptLive };
   const response = Response.json(body);
   for (const cookie of setCookies) response.headers.append('set-cookie', cookie);
   return response;

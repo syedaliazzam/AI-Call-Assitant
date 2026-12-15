@@ -394,8 +394,8 @@ async function respond(
   const wantedProvider = providerOf(wanted);
   // A session's deeper model, and Groq (ADR-0095), can be turned off by an admin (spec §6): its calls keep
   // working on the fast one. ADR-0099: Gemini too, and it is on only for the accounts in the
-  // rollout, with its key set. ADR-0163: a retired GPT model is always answered by the fast one. ADR-0191: a GPT
-  // live choice is on only for the rollout's accounts with the live OpenAI key set (no database read). Ask AI's
+  // rollout, with its key set. ADR-0163: a retired GPT model is always answered by the fast one. ADR-0191, ADR-0192: a GPT
+  // live choice is on for every account while the live OpenAI key is set (no database read). Ask AI's
   // page has no per-session model. Reads a setting only for such a request.
   const chosen: AnswerModel =
     mode === 'kite'
@@ -407,7 +407,7 @@ async function respond(
             wantedProvider === 'gemini'
               ? await getProviderEnabled('gemini', session.user.id)
               : false,
-          openai: wantedProvider === 'openai' ? getGptLiveEnabled(session.user.id) : false,
+          openai: wantedProvider === 'openai' ? getGptLiveEnabled() : false,
         });
   // ADR-0095: Groq answers text questions only; screenshots and anything with an image, warm-ups and the hello
   // test use Claude (Haiku for a Groq session, which is also what a Groq answer falls back to, so the warm-up

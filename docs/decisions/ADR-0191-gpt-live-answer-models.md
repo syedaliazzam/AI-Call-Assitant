@@ -3,7 +3,7 @@
 - **Status:** Accepted (15 Dec 2026, on the owner's rollout decision: two of the five measured choices, GPT-6 Luna and GPT-5.6 Sol with reasoning `none`, for the accounts in `KITE_ANSWER_MODELS_USERS` only; the default model is unchanged)
 - **Date:** 2026-12-15
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §6.1, §7.2, §10.1 (version 4.105.0)
-- **Supersedes / superseded by:** amends ADR-0163 point 3 ("No answer path can call OpenAI"): live answers may call OpenAI again, but only with their own key and only for the accounts in `KITE_ANSWER_MODELS_USERS`. Everything else in ADR-0163 stands: `gpt-luna` and `gpt-terra` stay retired, and Compass's key, code and model are untouched. Follows ADR-0099's pattern (Gemini rollout, Claude Haiku fallback).
+- **Supersedes / superseded by:** amends ADR-0163 point 3 ("No answer path can call OpenAI"): live answers may call OpenAI again, but only with their own key and only for the accounts in `KITE_ANSWER_MODELS_USERS`. Everything else in ADR-0163 stands: `gpt-luna` and `gpt-terra` stay retired, and Compass's key, code and model are untouched. Follows ADR-0099's pattern (Gemini rollout, Claude Haiku fallback). Point 2 amended by ADR-0192 (16 Dec 2026): the choices are offered to every account while `OPENAI_LIVE_API_KEY` is set.
 
 ## Context
 

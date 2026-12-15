@@ -67,17 +67,19 @@ export const STATUS_LABELS: Record<SessionStatus, string> = {
 /**
  * ADR-0099: the model choices this account sees, as rows (core/session/modelChoices.ts): Claude Haiku and Claude
  * Sonnet for every account (ADR-0163: the GPT models are retired), with the Gemini rows for an account in their
- * rollout. The server maps each stored value to the real model name from its environment and rejects anything
+ * rollout and (ADR-0192) the GPT live choices while the server has their key. The server maps each stored value to the real model name from its environment and rejects anything
  * else. These are the words a person reads, the same here, in AI preferences and in the overlay.
  *
  * @param moreModels True for an account in the Gemini rollout.
+ * @param gptLive    ADR-0192: true when the GPT live choices may be chosen (the server has their key).
  * @returns The rows: value, name and the tag at the row's end.
  * Called from: PreferencesStep.tsx, Settings.tsx
  */
 export function modelOptions(
   moreModels: boolean,
+  gptLive = false,
 ): readonly { value: AnswerModel; label: string; tag: string }[] {
-  return modelChoices(moreModels).map((choice) => ({
+  return modelChoices(moreModels, gptLive).map((choice) => ({
     value: choice.value,
     label: choice.title,
     tag: choice.tag,

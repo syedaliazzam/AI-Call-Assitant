@@ -196,7 +196,7 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
                 label="Select model"
                 hideLabel
                 align="end"
-                options={modelOptions(access.moreModels).map((option) => ({
+                options={modelOptions(access.moreModels, access.openai).map((option) => ({
                   ...option,
                   icon: <Sparkles aria-hidden="true" size={16} className="text-ui-muted" />,
                   // ADR-0099: any choice that is off for this account (modelOff()).

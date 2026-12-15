@@ -8,8 +8,9 @@
  *          in the rollout list KITE_ANSWER_MODELS_USERS (account ids, or `*` for everyone) until its key is on a
  *          paid tier. ADR-0163: the GPT models are retired; OpenAI's switch (openai_model_enabled) is no longer read.
  *          ADR-0188: the "Web search for live answers" switch, on unless an admin turns it off (since 14 Dec 2026).
- *          ADR-0191: the GPT live choices, for the same rollout list as Gemini, with their own key
- *          (env.ts getOpenAILiveEnv()); no admin switch (the list and the key are the switch while they are measured).
+ *          ADR-0191: the GPT live choices, with their own key (env.ts getOpenAILiveEnv()); no admin switch.
+ *          ADR-0192: for every account while that key is set (the key is the switch); the rollout list is
+ *          Gemini's only again.
  * Used by: app/api/answer/route.ts, app/api/models/route.ts, app/(app)/admin/usage/page.tsx,
  *          app/(app)/admin/usage/actions.ts, src/server/freshFacts.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (appSetting), src/server/env.ts (the provider
@@ -238,20 +239,16 @@ export async function getProviderEnabled(
 }
 
 /**
- * ADR-0191: whether an account may answer with the GPT live choices: the account is in the rollout
- * (KITE_ANSWER_MODELS_USERS, as for Gemini) and the server has the live OpenAI key (getOpenAILiveEnv()). No
- * database read.
+ * ADR-0191, ADR-0192: whether the GPT live choices may be used: by every signed-in account whenever the server
+ * has the live OpenAI key (getOpenAILiveEnv()). Removing the key turns them off for everyone. Not limited to the
+ * rollout list (KITE_ANSWER_MODELS_USERS, Gemini's only). No database read.
  *
- * @param userId The signed-in account's id.
- * @param env    The environment (default process.env; tests pass their own).
+ * @param env The environment (default process.env; tests pass their own).
  * @returns True when allowed.
  * Called from: POST in app/api/answer/route.ts, GET in app/api/models/route.ts; tests
  */
-export function getGptLiveEnabled(
-  userId: string,
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  return moreModelsFor(userId, env) && getOpenAILiveEnv(env) !== null;
+export function getGptLiveEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return getOpenAILiveEnv(env) !== null;
 }
 
 /** ADR-0099: which models a session's request may use now. */
@@ -270,7 +267,7 @@ export interface ModelAllowance {
  * ADR-0099: the model a session's request really uses: any model that is off (an admin's switch, no key, or,
  * for Gemini, not in the rollout) falls back to the fast one (Claude Haiku), so the call keeps working. ADR-0104: a
  * retired model (Gemini 3.6 Flash; ADR-0163: the GPT models) always does. ADR-0191: a GPT live choice that is off
- * (outside the rollout, or no key) does too.
+ * (ADR-0192: no key on the server) does too.
  *
  * @param requested The model the session asked for.
  * @param allowed   Which models are on.

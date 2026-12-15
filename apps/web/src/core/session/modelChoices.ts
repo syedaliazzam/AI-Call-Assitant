@@ -6,7 +6,8 @@
  *          (ADR-0104: Gemini 3.6 Flash retired, and "Recommended" moved to Claude Haiku; ADR-0121: Groq hidden;
  *          ADR-0163: the GPT models retired). Every account sees it; the Gemini row only the accounts
  *          in the Gemini rollout (KITE_ANSWER_MODELS_USERS). Also which choices are off for this account (an
- *          admin's switch, no server key). ADR-0191: the GPT live choices after Claude Sonnet, for the same rollout.
+ *          admin's switch, no server key). ADR-0191: the GPT live choices after Claude Sonnet; ADR-0192: in every
+ *          account's list while the server has their key (and left out of every list without it).
  * Used by: src/features/session-setup/labels.ts, src/features/session-setup/PreferencesStep.tsx,
  *          src/features/settings/Settings.tsx, src/features/review/SessionReview.tsx,
  *          src/features/live/overlay/ModelChoice.tsx, src/features/live/LiveAnswers.tsx
@@ -59,7 +60,8 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gemini-lite', 'Flash Lite', 'Gemini 3.5 Flash Lite'),
   entry('fast', 'Haiku', 'Claude Haiku', 'Recommended'),
   entry('smart', 'Sonnet', 'Claude Sonnet'),
-  // ADR-0191: the GPT live choices (rollout only; each is one model with reasoning 'none').
+  // ADR-0191: the GPT live choices (each is one model with reasoning 'none'); ADR-0192: every account, while
+  // the server has their key (modelChoices()).
   entry('gpt-6-luna', 'Luna', 'GPT-6 Luna'),
   entry('gpt-5.6-sol', '5.6 Sol', 'GPT-5.6 Sol'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
@@ -68,11 +70,26 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
 
 /**
  * ADR-0102: the choices for every account outside the Gemini rollout: the same list, words and order without
- * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet). ADR-0191: nor the GPT live choices.
+ * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet; ADR-0192: and the GPT live choices).
  */
 export const STANDARD_MODEL_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
-  (choice) => providerOf(choice.value) !== 'gemini' && providerOf(choice.value) !== 'openai',
+  (choice) => providerOf(choice.value) !== 'gemini',
 );
+
+/**
+ * Whether a choice is one of the GPT live choices (ADR-0191).
+ *
+ * @param choice The entry.
+ * @returns True for a GPT live choice.
+ * Called from: modelChoices()
+ */
+function isGptChoice(choice: ModelChoiceEntry): boolean {
+  return providerOf(choice.value) === 'openai';
+}
+
+/** ADR-0192: the two lists without the GPT live choices, for when the server has no key for them. */
+const ROLLOUT_WITHOUT_GPT = ROLLOUT_MODEL_CHOICES.filter((choice) => !isGptChoice(choice));
+const STANDARD_WITHOUT_GPT = STANDARD_MODEL_CHOICES.filter((choice) => !isGptChoice(choice));
 
 /** Claude Haiku's entry: the default model, and the name of any value not in the list. */
 const HAIKU_CHOICE: ModelChoiceEntry = ROLLOUT_MODEL_CHOICES.find(
@@ -83,11 +100,14 @@ const HAIKU_CHOICE: ModelChoiceEntry = ROLLOUT_MODEL_CHOICES.find(
  * The list this account sees.
  *
  * @param moreModels True for an account in the Gemini rollout (ModelAccessResponse.moreModels).
- * @returns The whole list, or (ADR-0102) the list without the Gemini rows.
+ * @param gptLive    ADR-0192: true when the server has the GPT live choices' key (ModelAccessResponse.gptLive);
+ *                   false (also until the server has answered) leaves them out.
+ * @returns The whole list, or (ADR-0102) the list without the Gemini rows; without the GPT rows unless gptLive.
  * Called from: PreferencesStep.tsx, Settings.tsx, ModelChoice.tsx (through labels.ts for the first two)
  */
-export function modelChoices(moreModels: boolean): readonly ModelChoiceEntry[] {
-  return moreModels ? ROLLOUT_MODEL_CHOICES : STANDARD_MODEL_CHOICES;
+export function modelChoices(moreModels: boolean, gptLive = false): readonly ModelChoiceEntry[] {
+  if (moreModels) return gptLive ? ROLLOUT_MODEL_CHOICES : ROLLOUT_WITHOUT_GPT;
+  return gptLive ? STANDARD_MODEL_CHOICES : STANDARD_WITHOUT_GPT;
 }
 
 /**

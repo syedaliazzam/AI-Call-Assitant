@@ -203,15 +203,21 @@ describe('Gemini (ADR-0099)', () => {
   });
 });
 
-describe('the GPT live choices (ADR-0191)', () => {
-  it('are on only for the rollout, with the live key, and read no setting', () => {
-    const env = { KITE_ANSWER_MODELS_USERS: 'u1' };
-    expect(getGptLiveEnabled('u1', env)).toBe(true);
-    expect(getGptLiveEnabled('u2', env)).toBe(false);
-    expect(getGptLiveEnabled('u1', {})).toBe(false);
+describe('the GPT live choices (ADR-0191, ADR-0192)', () => {
+  it('are on for every account while the live key is set, off for everyone without it, and read no setting', () => {
+    // Outside the rollout list, and with no list at all: on.
+    expect(getGptLiveEnabled({ KITE_ANSWER_MODELS_USERS: 'u1' })).toBe(true);
+    expect(getGptLiveEnabled({})).toBe(true);
+    // No key: off, whatever the list says.
     providerKeys.openaiLive = false;
-    expect(getGptLiveEnabled('u1', env)).toBe(false);
+    expect(getGptLiveEnabled({ KITE_ANSWER_MODELS_USERS: '*' })).toBe(false);
     expect(rows.select).not.toHaveBeenCalled();
+  });
+
+  it('leave Gemini to the rollout list', () => {
+    const env = { KITE_ANSWER_MODELS_USERS: 'u1' };
+    expect(moreModelsFor('u1', env)).toBe(true);
+    expect(moreModelsFor('u2', env)).toBe(false);
   });
 
   it('fall back to the fast model unless allowed, apart from Gemini; the retired ids stay retired', () => {
