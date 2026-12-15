@@ -671,8 +671,11 @@ export function LiveAnswers(props: LiveAnswersProps) {
       model: shownModel,
       smartAllowed: access.smart,
       groqAllowed: access.groq,
-      // The Gemini rows and switch only for an account in the Gemini rollout (ADR-0099).
-      ...(access.moreModels ? { moreModels: true, geminiAllowed: access.gemini } : {}),
+      // The Gemini rows and switch only for an account in the Gemini rollout (ADR-0099); ADR-0191: the GPT
+      // live choices' switch the same way.
+      ...(access.moreModels
+        ? { moreModels: true, geminiAllowed: access.gemini, gptAllowed: access.openai }
+        : {}),
       scriptBar,
       clickThrough: clickThroughOn,
       ...(clickThroughKeyTaken ? { clickThroughKeyTaken: true } : {}),

@@ -128,6 +128,11 @@ export interface ReplyResult {
   usage: AnswerUsage;
   /** Why Claude stopped, for example 'end_turn', 'max_tokens' or 'refusal'. */
   stopReason: Anthropic.StopReason | null;
+  /**
+   * ADR-0191: tokens an OpenAI model spent reasoning (already inside usage.output_tokens). Set by
+   * server/openaiLive.ts only; logged as a count, never sent to the browser.
+   */
+  reasoningTokens?: number;
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * Tests apps/web/src/core/session/modelAccess.ts (spec §6): it says what the server says, and says yes
  * when it cannot tell, because the server enforces the switch on every answer anyway. ADR-0095: Groq only when
- * the server says so (it needs a server key).
+ * the server says so (it needs a server key). ADR-0191: the GPT live choices only when the server sends gptLive.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { answerModelAccess, deepModelEnabled } from '@/core/session/modelAccess';
@@ -39,6 +39,7 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: true,
       moreModels: false,
       gemini: false,
+      openai: false,
     });
     // An older server says nothing about Groq: it is not offered.
     expect(await answerModelAccess(reply(200, { deepModel: false }))).toEqual({
@@ -46,6 +47,7 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: false,
       moreModels: false,
       gemini: false,
+      openai: false,
     });
   });
 
@@ -55,6 +57,7 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: false,
       moreModels: false,
       gemini: false,
+      openai: false,
     });
   });
 
@@ -65,6 +68,15 @@ describe('answerModelAccess (ADR-0095)', () => {
       groq: true,
       moreModels: true,
       gemini: true,
+      openai: false,
+    });
+  });
+
+  it('ADR-0191: offers the GPT live choices only when the server sends gptLive', async () => {
+    const body = { deepModel: true, groq: false, moreModels: true, gemini: false, gptLive: true };
+    expect(await answerModelAccess(reply(200, body))).toMatchObject({ openai: true });
+    expect(await answerModelAccess(reply(200, { ...body, gptLive: false }))).toMatchObject({
+      openai: false,
     });
   });
 });

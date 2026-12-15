@@ -6,7 +6,7 @@
  *          (ADR-0104: Gemini 3.6 Flash retired, and "Recommended" moved to Claude Haiku; ADR-0121: Groq hidden;
  *          ADR-0163: the GPT models retired). Every account sees it; the Gemini row only the accounts
  *          in the Gemini rollout (KITE_ANSWER_MODELS_USERS). Also which choices are off for this account (an
- *          admin's switch, no server key).
+ *          admin's switch, no server key). ADR-0191: the GPT live choices after Claude Sonnet, for the same rollout.
  * Used by: src/features/session-setup/labels.ts, src/features/session-setup/PreferencesStep.tsx,
  *          src/features/settings/Settings.tsx, src/features/review/SessionReview.tsx,
  *          src/features/live/overlay/ModelChoice.tsx, src/features/live/LiveAnswers.tsx
@@ -59,16 +59,22 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gemini-lite', 'Flash Lite', 'Gemini 3.5 Flash Lite'),
   entry('fast', 'Haiku', 'Claude Haiku', 'Recommended'),
   entry('smart', 'Sonnet', 'Claude Sonnet'),
+  // ADR-0191: the GPT live choices being measured (rollout only; each is one model and one reasoning setting).
+  entry('gpt-6-luna', 'Luna', 'GPT-6 Luna'),
+  entry('gpt-6-luna-low', 'Luna low', 'GPT-6 Luna', 'reasoning low'),
+  entry('gpt-5.6-sol', '5.6 Sol', 'GPT-5.6 Sol'),
+  entry('gpt-6.1-sol', '6.1 Sol', 'GPT-6.1 Sol'),
+  entry('gpt-6.3-astra', 'Astra', 'GPT-6.3 Astra'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
   // still set to it is named and answered as Claude Haiku until it is moved (retireModels.ts).
 ];
 
 /**
  * ADR-0102: the choices for every account outside the Gemini rollout: the same list, words and order without
- * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet).
+ * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet). ADR-0191: nor the GPT live choices.
  */
 export const STANDARD_MODEL_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
-  (choice) => providerOf(choice.value) !== 'gemini',
+  (choice) => providerOf(choice.value) !== 'gemini' && providerOf(choice.value) !== 'openai',
 );
 
 /** Claude Haiku's entry: the default model, and the name of any value not in the list. */
@@ -117,5 +123,7 @@ export function modelOff(model: AnswerModel, access: AnswerModelAccess): boolean
   if (model === 'smart') return !access.smart;
   if (provider === 'groq') return !access.groq;
   if (provider === 'gemini') return !access.gemini;
+  // ADR-0191: the GPT live choices (the retired GPT ids returned above).
+  if (provider === 'openai') return !access.openai;
   return false;
 }

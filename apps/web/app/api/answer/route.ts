@@ -18,7 +18,9 @@
  *               the accounts in the rollout, screenshots included, with the same Claude Haiku fallback:
  *               src/server/gemini.ts, src/server/providerStream.ts); ADR-0163 (the GPT models are retired: a
  *               request for one is answered by Claude Haiku, and nothing here calls OpenAI); ADR-0188 (today's date in
- *               the tail; a question about the latest things is looked up on the web first: server/freshFacts.ts)
+ *               the tail; a question about the latest things is looked up on the web first: server/freshFacts.ts);
+ *               ADR-0191 (the GPT live choices for the rollout's accounts, with their own key and the same Claude
+ *               Haiku fallback: src/server/openaiLive.ts; the web search step stays on Claude)
  *
  * The reply must stream, not be collected and sent at the end: "time to first word" is the main
  * latency number, and buffering would turn it into "time to last word". Each Claude text piece
@@ -36,7 +38,8 @@ import type {
   AnswerTimings,
   ModelTier,
 } from '@kite/shared';
-import { dailyLimitMessage, providerOf } from '@kite/shared';
+import { createHash } from 'node:crypto';
+import { dailyLimitMessage, isGptLiveModel, providerOf } from '@kite/shared';
 import { getCachedSession, type AuthSession } from '@/server/auth';
 import {
   CLAUDE_TIMEOUT_MS,
@@ -62,9 +65,16 @@ import {
   withFreshFacts,
   type FreshLog,
 } from '@/server/freshFacts';
-import { getClaudeEnv, getGeminiEnv, getGroqEnv } from '@/server/env';
+import { getClaudeEnv, getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from '@/server/env';
 import { streamGeminiReply, warmGemini } from '@/server/gemini';
 import { streamGroqReply } from '@/server/groq';
+import {
+  GPT_LIVE_FIRST_TOKEN_MS,
+  GPT_LIVE_SETTINGS,
+  streamOpenAILiveReply,
+  warmOpenAILive,
+  type OpenAIReasoning,
+} from '@/server/openaiLive';
 import {
   FIRST_TOKEN_MS,
   ProviderError,
@@ -79,6 +89,7 @@ import { SSE_HEADERS, toEventStream } from '@/server/sse';
 import {
   allowedModel,
   getDeepModelEnabled,
+  getGptLiveEnabled,
   getGroqEnabled,
   getProviderEnabled,
 } from '@/server/modelAccess';
@@ -144,27 +155,45 @@ interface WarmReplyOptions {
   company: BlockSettings;
   /**
    * ADR-0099: the Gemini model the session uses, warmed together with Claude Haiku (its fallback,
-   * which the warm-up warms as before). Absent or null: Claude only.
+   * which the warm-up warms as before). ADR-0191: a GPT live choice the same way. Absent or null: Claude only.
    */
   thirdParty?: ThirdParty | null;
   /** ADR-0099: the request's id, for the provider warm-up's log line. */
   requestId: string;
+  /** ADR-0191: the account's prompt_cache_key for a GPT live choice (gptCacheKey()). */
+  gptCacheKey?: string;
 }
 
 /** ADR-0095 and ADR-0099: the third-party model a request is sent to, with its key (never logged). */
 interface ThirdParty {
-  /** Who serves it. */
-  provider: Exclude<AnswerProvider, 'claude' | 'openai'>;
+  /** Who serves it. ADR-0191: 'openai' for a GPT live choice. */
+  provider: Exclude<AnswerProvider, 'claude'>;
   /** The provider's API key. */
   apiKey: string;
   /** The model id, for example 'gemini-3.5-flash-lite'. */
   model: string;
+  /** ADR-0191: the GPT live choice's reasoning setting (OpenAI only). */
+  reasoning?: OpenAIReasoning;
+}
+
+/**
+ * ADR-0191: the prompt_cache_key a GPT live choice sends for an account: a hash of its id (never the id itself),
+ * the same for its warm-ups and its answers, so OpenAI routes them to the same prompt cache. Live answers carry
+ * no call id, so the call cannot be the key.
+ *
+ * @param userId The signed-in account's id.
+ * @returns 32 hex characters.
+ * Called from: respond()
+ */
+function gptCacheKey(userId: string): string {
+  return createHash('sha256').update(`kite-live:${userId}`).digest('hex').slice(0, 32);
 }
 
 /**
  * ADR-0095 and ADR-0099: whether a request goes to a third-party model, and which. Groq answers text questions
  * only ('answer' and 'chat' without an image); Gemini answers those, screenshots (any request with
- * an image) and warm-ups. Everything else (the hello test, Ask AI) stays on Claude.
+ * an image) and warm-ups; ADR-0191: a GPT live choice the same as Gemini. Everything else (the hello test, Ask AI)
+ * stays on Claude.
  *
  * @param chosen The model the request may use (after the switches).
  * @param mode   The request's mode.
@@ -191,6 +220,16 @@ function thirdPartyFor(
     if (!env) return null;
     const smarter = chosen === 'gemini-flash';
     return { provider, apiKey: env.apiKey, model: smarter ? env.modelSmart : env.modelFast };
+  }
+  // ADR-0191: the GPT live choices (the retired GPT ids never get here: allowedModel() moved them to Haiku).
+  if (provider === 'openai' && isGptLiveModel(chosen)) {
+    if (mode !== 'answer' && mode !== 'chat' && mode !== 'screenshot' && mode !== 'warm') {
+      return null;
+    }
+    const env = getOpenAILiveEnv();
+    if (!env) return null;
+    const setting = GPT_LIVE_SETTINGS[chosen];
+    return { provider, apiKey: env.apiKey, model: setting.model, reasoning: setting.reasoning };
   }
   return null;
 }
@@ -224,7 +263,8 @@ async function* warmReply(
     return result;
   }
   // ADR-0099: the session's Gemini model is warmed at the same time as Claude Haiku (its fallback). One
-  // token is asked for; its usage shows the cache.
+  // token is asked for; its usage shows the cache. ADR-0191: a GPT live choice the same way (OpenAI's warm-up asks
+  // for OPENAI_WARM_MAX_TOKENS, as it refuses one).
   const input = {
     apiKey: third.apiKey,
     model: third.model,
@@ -233,7 +273,15 @@ async function* warmReply(
     maxTokens: 1,
     signal: options.signal,
   };
-  const [claudeResult, thirdResult] = await Promise.allSettled([claude, warmGemini(input)]);
+  const thirdWarm =
+    third.provider === 'openai'
+      ? warmOpenAILive({
+          ...input,
+          reasoning: third.reasoning ?? 'none',
+          cacheKey: options.gptCacheKey,
+        })
+      : warmGemini(input);
+  const [claudeResult, thirdResult] = await Promise.allSettled([claude, thirdWarm]);
   options.onResponse();
   // Ids, status and token counts only.
   console.info('answer: provider warm', {
@@ -347,8 +395,9 @@ async function respond(
   const wantedProvider = providerOf(wanted);
   // A session's deeper model, and Groq (ADR-0095), can be turned off by an admin (spec §6): its calls keep
   // working on the fast one. ADR-0099: Gemini too, and it is on only for the accounts in the
-  // rollout, with its key set. ADR-0163: a GPT model is always answered by the fast one. Ask AI's page has no
-  // per-session model. Reads a setting only for such a request.
+  // rollout, with its key set. ADR-0163: a retired GPT model is always answered by the fast one. ADR-0191: a GPT
+  // live choice is on only for the rollout's accounts with the live OpenAI key set (no database read). Ask AI's
+  // page has no per-session model. Reads a setting only for such a request.
   const chosen: AnswerModel =
     mode === 'kite'
       ? wanted
@@ -359,12 +408,16 @@ async function respond(
             wantedProvider === 'gemini'
               ? await getProviderEnabled('gemini', session.user.id)
               : false,
+          openai: wantedProvider === 'openai' ? getGptLiveEnabled(session.user.id) : false,
         });
   // ADR-0095: Groq answers text questions only; screenshots and anything with an image, warm-ups and the hello
   // test use Claude (Haiku for a Groq session, which is also what a Groq answer falls back to, so the warm-up
   // writes the cache the fallback and the screenshots read). ADR-0099: Gemini answers screenshots
   // too, and a warm-up warms it with Claude Haiku. The user is shown nothing about it.
   const thirdParty = thirdPartyFor(chosen, mode, Boolean(data.image));
+  // ADR-0191: the OpenAI prompt cache's key (computed only for a GPT live choice).
+  const openaiCacheKey =
+    thirdParty?.provider === 'openai' ? gptCacheKey(session.user.id) : undefined;
   const tier: ModelTier = chosen === 'smart' ? 'smart' : 'fast';
   // ADR-0095: why a third-party answer moved to Claude Haiku (null while it has not).
   let fallback: FallbackReason | null = null;
@@ -462,6 +515,7 @@ async function respond(
       company,
       thirdParty,
       requestId,
+      ...(openaiCacheKey ? { gptCacheKey: openaiCacheKey } : {}),
     });
   } else if (mode === 'hello') {
     source = streamReply({
@@ -522,6 +576,14 @@ async function respond(
                 onStreamOpen: markOpen,
               };
               if (third.provider === 'gemini') return streamGeminiReply(input);
+              // ADR-0191: a GPT live choice, with its reasoning setting and the account's cache key.
+              if (third.provider === 'openai') {
+                return streamOpenAILiveReply({
+                  ...input,
+                  reasoning: third.reasoning ?? 'none',
+                  cacheKey: openaiCacheKey,
+                });
+              }
               return streamGroqReply(input);
             },
             () => {
@@ -530,7 +592,9 @@ async function respond(
               return claudeReply();
             },
             {
-              firstTokenMs: FIRST_TOKEN_MS,
+              // ADR-0191: a GPT live choice may reason before its first word, so it gets longer (Gemini and Groq
+              // keep FIRST_TOKEN_MS).
+              firstTokenMs: third.provider === 'openai' ? GPT_LIVE_FIRST_TOKEN_MS : FIRST_TOKEN_MS,
               signal,
               onFallback: (reason, error) => {
                 fallback = reason;
@@ -647,6 +711,10 @@ async function respond(
         stopReason: result.stopReason,
         ms,
         usage: result.usage,
+        // ADR-0191: an OpenAI answer's reasoning tokens (a count; already inside usage.output_tokens).
+        ...(result.reasoningTokens !== undefined
+          ? { reasoningTokens: result.reasoningTokens }
+          : {}),
       });
       if (result.stopReason === 'refusal') {
         return { type: 'error', code: 'refused', message: 'Claude declined to answer this.' };
@@ -670,7 +738,7 @@ async function respond(
     },
     onError: (error): AnswerEvent => {
       // ADR-0095: an error after Groq's first words (no fallback then: they were already shown).
-      // ADR-0099: the same for Gemini.
+      // ADR-0099: the same for Gemini; ADR-0191: and for a GPT live choice.
       const described =
         error instanceof ProviderError
           ? { code: 'upstream_error' as const, message: 'The answer model returned an error.' }

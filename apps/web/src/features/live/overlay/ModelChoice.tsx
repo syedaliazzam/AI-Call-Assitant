@@ -49,6 +49,8 @@ export interface ModelAllowed {
   groqAllowed: boolean;
   /** ADR-0099: false (or absent) when the Gemini models are off for this account. */
   geminiAllowed?: boolean | undefined;
+  /** ADR-0191: false (or absent) when the GPT live choices are off for this account. */
+  gptAllowed?: boolean | undefined;
   /** ADR-0099: true for an account in the Gemini rollout (the list shows the Gemini rows). */
   moreModels?: boolean | undefined;
 }
@@ -66,6 +68,7 @@ export function modelOff(model: AnswerModel, allowed: ModelAllowed): boolean {
     smart: allowed.smartAllowed,
     groq: allowed.groqAllowed,
     gemini: allowed.geminiAllowed === true,
+    openai: allowed.gptAllowed === true,
     moreModels: allowed.moreModels === true,
   });
 }
@@ -122,6 +125,8 @@ export function modelOf(
     groqAllowed: state.groqAllowed === true,
     // ADR-0099: the same for the Gemini models, and the Gemini rows.
     geminiAllowed: state.geminiAllowed === true,
+    // ADR-0191: the GPT live choices the same way.
+    gptAllowed: state.gptAllowed === true,
     moreModels: state.moreModels === true,
   };
 }
@@ -137,6 +142,7 @@ const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focu
  * @param props.smartAllowed False when an admin has turned Smart off (it is then disabled, with a tooltip).
  * @param props.groqAllowed  False when Groq is off (ADR-0095; disabled the same way).
  * @param props.geminiAllowed ADR-0099: false when the Gemini models are off.
+ * @param props.gptAllowed   ADR-0191: false when the GPT live choices are off.
  * @param props.moreModels   ADR-0099: true to show the Gemini rows (an account in their rollout).
  * @param props.onSelect     Called with a different, allowed choice.
  * @param props.onClose      Called after any choice (the menu or popover closes).
@@ -149,6 +155,7 @@ export function ModelOptions({
   smartAllowed,
   groqAllowed,
   geminiAllowed = false,
+  gptAllowed = false,
   moreModels = false,
   onSelect,
   onClose,
@@ -163,6 +170,8 @@ export function ModelOptions({
   groqAllowed: boolean;
   /** ADR-0099: false when the Gemini models are off. */
   geminiAllowed?: boolean | undefined;
+  /** ADR-0191: false when the GPT live choices are off. */
+  gptAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
   /** Called with a different, allowed choice. */
@@ -178,6 +187,7 @@ export function ModelOptions({
           smartAllowed,
           groqAllowed,
           geminiAllowed,
+          gptAllowed,
           moreModels,
         });
         const row = (
@@ -299,6 +309,8 @@ export interface ModelPopoverProps {
   groqAllowed: boolean;
   /** ADR-0099: false when the Gemini models are off. */
   geminiAllowed?: boolean | undefined;
+  /** ADR-0191: false when the GPT live choices are off. */
+  gptAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
   /** Its left edge inside bar 1's box, px (under the chip, kept inside the window). */
@@ -319,7 +331,17 @@ export interface ModelPopoverProps {
  * Rendered by: CompactView.tsx
  */
 export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(function ModelPopover(
-  { model, smartAllowed, groqAllowed, geminiAllowed, moreModels, left, onSelect, onClose },
+  {
+    model,
+    smartAllowed,
+    groqAllowed,
+    geminiAllowed,
+    gptAllowed,
+    moreModels,
+    left,
+    onSelect,
+    onClose,
+  },
   ref,
 ) {
   return (
@@ -338,6 +360,7 @@ export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(functi
         smartAllowed={smartAllowed}
         groqAllowed={groqAllowed}
         geminiAllowed={geminiAllowed}
+        gptAllowed={gptAllowed}
         moreModels={moreModels}
         onSelect={onSelect}
         onClose={onClose}

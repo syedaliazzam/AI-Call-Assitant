@@ -2,7 +2,8 @@
  * Tests for apps/web/src/server/env.ts:
  * getAuthEnv() validates the sign-in variables, names missing ones without printing values,
  * and falls back to https://VERCEL_URL on previews; getClaudeEnv() is separate, so sign-in
- * works before the Claude key exists.
+ * works before the Claude key exists. ADR-0191: getOpenAILiveEnv() reads OPENAI_LIVE_API_KEY only (never
+ * Compass's OPENAI_API_KEY).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +13,7 @@ import {
   getAuthEnv,
   getClaudeEnv,
   getGroqEnv,
+  getOpenAILiveEnv,
   getServerEnv,
 } from '@/server/env';
 
@@ -157,6 +159,17 @@ describe('getGroqEnv (ADR-0095)', () => {
     expect(getGroqEnv({ GROQ_API_KEY: 'k' })).toEqual({ apiKey: 'k', model: DEFAULT_GROQ_MODEL });
     expect(DEFAULT_GROQ_MODEL).toBe('openai/gpt-oss-120b');
     expect(getGroqEnv({ GROQ_API_KEY: 'k', GROQ_MODEL: 'other/model' })?.model).toBe('other/model');
+  });
+});
+
+describe('getOpenAILiveEnv (ADR-0191)', () => {
+  it("is null without the live key, and never takes Compass's key", () => {
+    expect(getOpenAILiveEnv({})).toBeNull();
+    expect(getOpenAILiveEnv({ OPENAI_LIVE_API_KEY: '' })).toBeNull();
+    expect(getOpenAILiveEnv({ OPENAI_API_KEY: 'compass' })).toBeNull();
+    expect(getOpenAILiveEnv({ OPENAI_LIVE_API_KEY: 'live', OPENAI_API_KEY: 'compass' })).toEqual({
+      apiKey: 'live',
+    });
   });
 });
 

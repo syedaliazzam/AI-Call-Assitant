@@ -4,7 +4,8 @@
  * Lite, in the developer's order and words; Gemini 3.6 Flash and the GPT models are retired (in no list, named as
  * Claude Haiku, always off); "Recommended" is on Claude Haiku (ADR-0104); every model has one name for every account; and a choice
  * is off when its switch, key or rollout says so. ADR-0121: Groq is hidden: in no list, named as Claude Haiku,
- * always off.
+ * always off. ADR-0191: the GPT live choices follow Claude Sonnet in the rollout's list only, off until the server
+ * allows them.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MODEL_ACCESS } from '@/core/session/modelAccess';
@@ -25,12 +26,17 @@ describe('modelChoices', () => {
     ]);
   });
 
-  it("lists the rollout's three models in order, without the retired ones (ADR-0104, ADR-0163)", () => {
+  it("lists the rollout's models in order, without the retired ones (ADR-0104, ADR-0163, ADR-0191)", () => {
     expect(modelChoices(true)).toBe(ROLLOUT_MODEL_CHOICES);
     expect(ROLLOUT_MODEL_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
       ['gemini-lite', 'Gemini 3.5 Flash Lite'],
       ['fast', 'Claude Haiku (Recommended)'],
       ['smart', 'Claude Sonnet'],
+      ['gpt-6-luna', 'GPT-6 Luna'],
+      ['gpt-6-luna-low', 'GPT-6 Luna (reasoning low)'],
+      ['gpt-5.6-sol', 'GPT-5.6 Sol'],
+      ['gpt-6.1-sol', 'GPT-6.1 Sol'],
+      ['gpt-6.3-astra', 'GPT-6.3 Astra'],
     ]);
   });
 });
@@ -54,7 +60,7 @@ describe('modelEntry', () => {
 
 describe('modelOff', () => {
   it('follows each switch: Smart, Groq and Gemini apart', () => {
-    const all = { smart: true, groq: true, moreModels: true, gemini: true };
+    const all = { smart: true, groq: true, moreModels: true, gemini: true, openai: true };
     expect(modelOff('fast', { ...DEFAULT_MODEL_ACCESS, smart: false })).toBe(false);
     expect(modelOff('smart', { ...all, smart: false })).toBe(true);
     expect(modelOff('groq', { ...all, groq: false })).toBe(true);
@@ -66,7 +72,12 @@ describe('modelOff', () => {
     // ADR-0163: the same for the GPT models.
     expect(modelOff('gpt-terra', all)).toBe(true);
     expect(modelOff('gpt-luna', all)).toBe(true);
+    // ADR-0191: the GPT live choices follow their own switch, apart from Gemini's.
+    expect(modelOff('gpt-6-luna', all)).toBe(false);
+    expect(modelOff('gpt-6.3-astra', { ...all, openai: false })).toBe(true);
+    expect(modelOff('gemini-lite', { ...all, openai: false })).toBe(false);
     // Until the server answers, every third-party model is off.
     expect(modelOff('gemini-lite', DEFAULT_MODEL_ACCESS)).toBe(true);
+    expect(modelOff('gpt-6-luna', DEFAULT_MODEL_ACCESS)).toBe(true);
   });
 });

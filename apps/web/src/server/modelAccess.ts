@@ -8,6 +8,8 @@
  *          in the rollout list KITE_ANSWER_MODELS_USERS (account ids, or `*` for everyone) until its key is on a
  *          paid tier. ADR-0163: the GPT models are retired; OpenAI's switch (openai_model_enabled) is no longer read.
  *          ADR-0188: the "Web search for live answers" switch, on unless an admin turns it off (since 14 Dec 2026).
+ *          ADR-0191: the GPT live choices, for the same rollout list as Gemini, with their own key
+ *          (env.ts getOpenAILiveEnv()); no admin switch (the list and the key are the switch while they are measured).
  * Used by: app/api/answer/route.ts, app/api/models/route.ts, app/(app)/admin/usage/page.tsx,
  *          app/(app)/admin/usage/actions.ts, src/server/freshFacts.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (appSetting), src/server/env.ts (the provider
@@ -19,7 +21,7 @@ import 'server-only';
 import { isRetiredModel, providerOf, type AnswerModel } from '@kite/shared';
 import { eq } from 'drizzle-orm';
 import { db } from './db';
-import { getGeminiEnv, getGroqEnv } from './env';
+import { getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from './env';
 import { appSetting } from './schema';
 import { parseUserList } from './userList';
 
@@ -235,6 +237,23 @@ export async function getProviderEnabled(
   return getProviderSwitch(provider, now);
 }
 
+/**
+ * ADR-0191: whether an account may answer with the GPT live choices: the account is in the rollout
+ * (KITE_ANSWER_MODELS_USERS, as for Gemini) and the server has the live OpenAI key (getOpenAILiveEnv()). No
+ * database read.
+ *
+ * @param userId The signed-in account's id.
+ * @param env    The environment (default process.env; tests pass their own).
+ * @returns True when allowed.
+ * Called from: POST in app/api/answer/route.ts, GET in app/api/models/route.ts; tests
+ */
+export function getGptLiveEnabled(
+  userId: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return moreModelsFor(userId, env) && getOpenAILiveEnv(env) !== null;
+}
+
 /** ADR-0099: which models a session's request may use now. */
 export interface ModelAllowance {
   /** The deeper model (Sonnet). */
@@ -243,12 +262,15 @@ export interface ModelAllowance {
   groq: boolean;
   /** The Gemini models. */
   gemini: boolean;
+  /** ADR-0191: the GPT live choices (absent: off, so an older caller never gets them). */
+  openai?: boolean;
 }
 
 /**
  * ADR-0099: the model a session's request really uses: any model that is off (an admin's switch, no key, or,
  * for Gemini, not in the rollout) falls back to the fast one (Claude Haiku), so the call keeps working. ADR-0104: a
- * retired model (Gemini 3.6 Flash; ADR-0163: the GPT models) always does.
+ * retired model (Gemini 3.6 Flash; ADR-0163: the GPT models) always does. ADR-0191: a GPT live choice that is off
+ * (outside the rollout, or no key) does too.
  *
  * @param requested The model the session asked for.
  * @param allowed   Which models are on.
@@ -262,6 +284,8 @@ export function allowedModel(requested: AnswerModel, allowed: ModelAllowance): A
   if (requested === 'smart' && !allowed.smart) return 'fast';
   if (provider === 'groq' && !allowed.groq) return 'fast';
   if (provider === 'gemini' && !allowed.gemini) return 'fast';
+  // ADR-0191: the retired GPT ids returned above; this is the GPT live choices.
+  if (provider === 'openai' && allowed.openai !== true) return 'fast';
   return requested;
 }
 

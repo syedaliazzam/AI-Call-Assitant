@@ -1040,3 +1040,22 @@ Same laptop (Intel Core i5-8350U, Windows 11 Pro 10.0.26200), Node 24.21.0, Play
 | Bar 1 width | Same | 640 px: 635 before, 638 after (Chat's key-cap given way); 1280 px: 635 before, 771 after (Chat with its key-cap) |
 | `eval:answers --only=screen-only` | Real API, answers by `claude-haiku-5-5`, grades by `claude-sonnet-5-5`, 7 scenarios × 2 runs (28 requests), on `90f0e6a` | **9.14 / 10** (gate ≥ 8); hidden line 14/14, never empty 14/14, all private 14/14, code ran 4/4; $0.0602 |
 | `eval:answers --only=screenshot-types` | Same, 28 requests | **9.36 / 10** (gate ≥ 8); hidden line 14/14, never empty 14/14, code ran 4/4; $0.0429 |
+
+### GPT models as live-answer choices (ADR-0191, 15 Dec 2026)
+
+Same laptop (Intel Core i5-8350U, Windows 11 Pro), Node 24.21.0, in Pakistan; no browser. A local production build (`next start`) of `feat/live-openai-models` on the production database, signed in over HTTP as a disposable test account in `KITE_ANSWER_MODELS_USERS` (deleted afterwards with `delete-test-accounts --prod`). Invented interview session, default style. Five questions (RAG design, LLM evaluation, self-hosted ingestion, Next.js streaming, the latest OpenAI model with web search) × 3 runs per model, each a press from the other side after a call-start warm-up. First word = request sent → first shown text.
+
+| Model (reasoning) | First word p50 / max | Without the search question p50 / max | Total p50 / max | Words p50 | Cached input tokens p50 | $ / answer |
+|---|---|---|---|---|---|---|
+| Claude Haiku 5.5 | 1,327 / 4,931 ms | 1,222 / 1,734 ms | 2,301 / 5,470 ms | 89 | 7,211 | 0.0003 |
+| Claude Sonnet 5.5 | 1,749 / 4,916 ms | 1,583 / 2,741 ms | 3,573 / 5,725 ms | 109 | 7,211 | 0.0069 |
+| GPT-6 Luna (none) | 1,702 / 6,587 ms | 1,647 / 2,095 ms | 2,774 / 6,907 ms | 92 | 6,288 | 0.0002 |
+| GPT-6 Luna (low) | 2,535 / 7,343 ms | 2,224 / 3,440 ms | 4,200 / 8,178 ms | 86 | 6,274 | 0.0002 |
+| GPT-5.6 Sol (none) | 1,974 / 5,771 ms | 1,910 / 2,504 ms | 3,734 / 6,477 ms | 79 | 6,274 | 0.0071 |
+| GPT-6.1 Sol (low) | 4,006 / 7,681 ms | 3,900 / 5,318 ms | 7,911 / 10,165 ms | 94 | 6,274 | 0.0038 |
+| GPT-6.3 Astra (low) | 3,198 / 7,875 ms | 2,802 / 5,745 ms | 5,100 / 9,109 ms | 80 | 6,274 | 0.0144 |
+
+- 105 answers: 0 fallbacks to Claude Haiku, 0 empty replies or retries, 0 errors; the web search ran on 21/21 search-question presses (its p50 first word: Haiku 4,505, Sonnet 4,518, GPT-6 Luna none 5,885, low 6,275, GPT-5.6 Sol 5,597, GPT-6.1 Sol 7,389, GPT-6.3 Astra 7,291 ms).
+- First word over 3 s, besides the search question: GPT-6 Luna (low) 1/12, GPT-6.1 Sol (low) 11/12, GPT-6.3 Astra (low) 6/12, all others 0/12.
+- OpenAI rate limits (`x-ratelimit-*` headers): 5,000 requests/min for every model; 2,000,000 tokens/min for GPT-6 Luna, 1,000,000 for GPT-5.6 Sol, GPT-6.1 Sol, GPT-6.3 Astra. A burst of 10 concurrent requests per model (1,828 prompt tokens each, direct to OpenAI): 10 × 200, no 429, no `retry-after`; p50 / max 1,318 / 1,852 ms (Luna), 1,143 / 1,311 (5.6 Sol), 1,845 / 2,358 (6.1 Sol), 1,857 / 1,970 ms (Astra).
+- Spend for the whole check (probes, answers, warm-ups, burst, web searches): about $1.22.
