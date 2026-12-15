@@ -5,13 +5,14 @@
  *          answer. All of it is for the user only: none of it is copied or exported.
  * Used by: src/features/live/AnswerPanel.tsx, src/features/live/CompactView.tsx,
  *          src/features/review/ConversationSection.tsx, src/features/ask-kite/AskKitePage.tsx
- * Depends on: @kite/shared (PICKABLE_ANSWER_TYPES, ANSWER_TYPE_LABELS, sourceLabel)
+ * Depends on: @kite/shared (PICKABLE_ANSWER_TYPES, ANSWER_TYPE_LABELS, sourceLabel; MOMENT_LABELS, ADR-0193)
  * Architecture: docs/decisions/ADR-0030-ask-kite-and-adaptive-answers.md
  */
 'use client';
 
 import {
   ANSWER_TYPE_LABELS,
+  MOMENT_LABELS,
   PICKABLE_ANSWER_TYPES,
   sourceLabel,
   type AnswerMeta,
@@ -31,6 +32,19 @@ export interface AnswerTagsProps {
    * buttons instead of competing with the answer.
    */
   compact?: boolean;
+}
+
+/**
+ * ADR-0193: a type's words on the chip: a protocol v2 reply whose type is "other" shows its moment instead (for
+ * example "Statement"), never "Other".
+ *
+ * @param type The type.
+ * @param meta The answer's meta (its moment, when it has one).
+ * @returns The words.
+ * Called from: AnswerTags
+ */
+function typeLabel(type: AnswerType, meta: AnswerMeta): string {
+  return type === 'other' && meta.moment ? MOMENT_LABELS[meta.moment] : ANSWER_TYPE_LABELS[type];
 }
 
 /**
@@ -61,12 +75,12 @@ export function AnswerTags({ meta, sessionType, onChangeType, compact }: AnswerT
             : [meta.type, ...PICKABLE_ANSWER_TYPES]
           ).map((type) => (
             <option key={type} value={type}>
-              {ANSWER_TYPE_LABELS[type]}
+              {typeLabel(type, meta)}
             </option>
           ))}
         </select>
       ) : (
-        <span>{ANSWER_TYPE_LABELS[meta.type]}</span>
+        <span>{typeLabel(meta.type, meta)}</span>
       )}
       <span aria-hidden="true">·</span>
       {/* ADR-0084: a made-up example story is marked in the warning colour, so it is not said as fact. */}

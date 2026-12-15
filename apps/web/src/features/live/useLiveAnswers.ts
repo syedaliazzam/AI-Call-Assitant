@@ -1697,6 +1697,9 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
       // other side's channel (a system sound, words invented from silence) no longer count as being heard.
       const onOwn = heardOnlyUser(lines);
       let saidNone = false;
+      // ADR-0193: a protocol v2 reply sends its label twice: a provisional one before the first word (the moment and
+      // the reader), then the final one from its trailing machine line. Set once the first has been applied.
+      let provisionalSeen = false;
       // ADR-0099: the call's id goes with the request (nothing reads it since ADR-0163).
       // ADR-0101: a voice question is marked spoken (the prompt says speech recognition wrote it).
       const sent = {
@@ -1731,6 +1734,16 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
         // ADR-0188: the server is looking the question up on the web first.
         onStatus: () => update(entry.id, { checking: true }),
         onMeta: (received) => {
+          // ADR-0193: protocol v2's first label (it carries the moment) lays the card out before the first word. It
+          // is never garbled or none, and it is not remembered as the question's type: the final label (the second
+          // meta, from the reply's machine line) goes through the rules below as any other reply's label does.
+          if (received.moment !== undefined && !provisionalSeen) {
+            provisionalSeen = true;
+            meta = { ...received };
+            callTimings.noteAnswer({ answerId: timingId, metaAt: Date.now() });
+            update(entry.id, { meta });
+            return;
+          }
           // A steady label (v1.0.1): the same question keeps its first type, and a clearly
           // technical question is not shown as behavioural or small talk. A type the user chose
           // on the card (answerType) is shown as chosen.
@@ -1760,7 +1773,8 @@ export function useLiveAnswers(input: LiveAnswersInput): LiveAnswers {
                 ? received.type
                 : settleAnswerType(entry.question, received.type, labelsRef.current);
           meta = { ...received, type };
-          callTimings.noteAnswer({ answerId: timingId, metaAt: Date.now() });
+          // ADR-0193: a v2 reply's label time is its first (provisional) label's.
+          if (!provisionalSeen) callTimings.noteAnswer({ answerId: timingId, metaAt: Date.now() });
           if (dropped(type)) callTimings.noteAnswer({ answerId: timingId, status: 'none' });
           if (dropped(type) && type !== 'garbled') {
             // ADR-0154: no answer was shown, so the speech is not answered: the next press asks it again

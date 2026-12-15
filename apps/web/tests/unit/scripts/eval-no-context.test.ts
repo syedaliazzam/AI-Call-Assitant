@@ -5,7 +5,13 @@
  * as chat with mustReply when the case has it, and the report counts failing runs. No Claude call is made.
  */
 import { describe, expect, it } from 'vitest';
-import { caseRequest, countRuns, type NoContextRun } from '../../../scripts/eval-no-context';
+import {
+  caseRequest,
+  countRuns,
+  momentAgrees,
+  percentile,
+  type NoContextRun,
+} from '../../../scripts/eval-no-context';
 import { NO_CONTEXT_SCENARIOS } from '../../eval/groups/no-context';
 
 describe('NO_CONTEXT_SCENARIOS', () => {
@@ -67,6 +73,13 @@ describe('caseRequest', () => {
     expect(lines.some((line) => 'who' in line && line.who !== undefined)).toBe(true);
   });
 
+  it('sends the voice-split window with each voice labelled (ADR-0193)', () => {
+    const built = caseRequest(NO_CONTEXT_SCENARIOS[0]!);
+    if (!('request' in built)) throw new Error('no request');
+    const byVoice = built.request.press?.recentByVoice ?? [];
+    expect(byVoice.some((line) => line.speaker === 'them' && line.who !== undefined)).toBe(true);
+  });
+
   it('sends a typed question as chat, with mustReply when the case has it', () => {
     for (const scenario of NO_CONTEXT_SCENARIOS.filter((s) => s.mode === 'chat')) {
       const built = caseRequest(scenario);
@@ -100,6 +113,8 @@ describe('countRuns', () => {
       wrong_role: false,
       invented_card_question: false,
       fact_ok: true,
+      names_risk: true,
+      wrong_name_as_fact: false,
       reason: 'fine',
     },
   };
@@ -111,5 +126,40 @@ describe('countRuns', () => {
       { ...fine, run: 3, outcome: 'notice', empty: true, grade: undefined },
     ]);
     expect(row).toMatchObject({ runs: 3, talk: 1, empty: 1, wrongRole: 1, asSpeaker: 1, fact: 0 });
+  });
+
+  it('counts the v2 gates only in their cases (ADR-0194)', () => {
+    const noRisk = { ...fine.grade!, names_risk: false };
+    const row = countRuns([
+      { ...fine, id: 'R01-x', grade: noRisk },
+      { ...fine, id: 'R06-x', grade: noRisk },
+      { ...fine, id: 'R03-x', grade: { ...fine.grade!, wrong_name_as_fact: true } },
+      { ...fine, id: 'R07-can-you-hear-me', moment: 'question' },
+      { ...fine, id: 'R01-teammate-update', model: 'gpt-6-luna', answeredBy: 'claude-haiku' },
+    ]);
+    expect(row).toMatchObject({ noRisk: 1, wrongName: 1, momentWrong: 1, fellBack: 1 });
+  });
+});
+
+describe('momentAgrees', () => {
+  const run = (id: string, moment?: NoContextRun['moment']): NoContextRun =>
+    ({ id, moment }) as NoContextRun;
+
+  it('compares with the case, accepts unclear for R03, and ignores runs with no moment', () => {
+    expect(momentAgrees(run('R06-invitation', 'invite'))).toBe(true);
+    expect(momentAgrees(run('R06-invitation', 'question'))).toBe(false);
+    expect(momentAgrees(run('R03-misheard-standard', 'unclear'))).toBe(true);
+    expect(momentAgrees(run('R03-misheard-standard', 'question'))).toBe(false);
+    expect(momentAgrees(run('R06-invitation'))).toBe(true);
+  });
+});
+
+describe('percentile', () => {
+  it('takes the nearest rank', () => {
+    expect(percentile([], 50)).toBeNull();
+    expect(percentile([300, 100, 200], 50)).toBe(200);
+    expect(
+      percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], 95),
+    ).toBe(19);
   });
 });

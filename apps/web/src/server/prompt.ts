@@ -78,6 +78,20 @@ import {
   PREFERENCES_HEADING,
 } from './prompts/preferences';
 import { CALL_REMINDER_PREVIOUS, CORE_RULES_PREVIOUS } from './prompts/rules-previous';
+import {
+  chosenTypeLine,
+  depthLines,
+  formatPreferenceV2,
+  globalPromptV2,
+  lengthPreferenceV2,
+  LIVE_CONTRACT_V2,
+  liveEndReminderV2,
+  momentLines,
+  MUST_REPLY_LINE_V2,
+  readerLine,
+  RECENT_INSTRUCTION_V2,
+  SPEAKERS_LINE,
+} from './prompts/v2';
 
 /**
  * The rules block of v-previous with no approved lessons (ADR-0032), byte for byte the block the
@@ -134,6 +148,8 @@ function cleanLessons(lessons: readonly string[]): string[] {
  *                     the contract alone).
  * @param version      'previous' uses the v-previous rules kept for the rollback switch (ADR-0032).
  * @param lessons      Rollback only: the approved lessons (current rules put them in the session block).
+ * @param v2           ADR-0194: protocol v2 (KITE_LIVE_PROTOCOL): its own contract, and the global prompt with
+ *                     v2's changes (prompts/v2.ts). Never with the rollback rules.
  * @returns The block's text.
  * Called from: buildPromptParts(); tests
  */
@@ -141,7 +157,11 @@ export function rulesBlock(
   globalPrompt: string = DEFAULT_LIVE_PROMPT,
   version: AnswerStyleVersion = 'current',
   lessons: readonly string[] = [],
+  v2 = false,
 ): string {
+  if (version !== 'previous' && v2) {
+    return withGlobalPrompt(LIVE_CONTRACT_V2, globalPromptV2(globalPrompt));
+  }
   if (version !== 'previous') return withGlobalPrompt(LIVE_CONTRACT, globalPrompt);
   const cleaned = cleanLessons(lessons);
   if (cleaned.length === 0) return `${CORE_RULES_PREVIOUS}\n\n${NO_LESSONS}`;
@@ -207,10 +227,16 @@ function escapeTags(text: string): string {
  *
  * @param session The session details from the request.
  * @param lessons Live answers: the approved lessons ([] for none, and for the smart-model routes).
+ * @param v2      ADR-0194: protocol v2: the format and length with v2's meanings (no line counts in the format; the
+ *                length gives them).
  * @returns The lines, from '<session>' to '</session>'.
  * Called from: sessionBlock(), smartSessionBlock()
  */
-function sessionLines(session: SessionContext, lessons: readonly string[] = []): string[] {
+function sessionLines(
+  session: SessionContext,
+  lessons: readonly string[] = [],
+  v2 = false,
+): string[] {
   const keyTerms = session.keyTerms.map((term) => term.trim()).filter((term) => term !== '');
   const learned = cleanLessons(lessons);
   return [
@@ -232,8 +258,8 @@ function sessionLines(session: SessionContext, lessons: readonly string[] = []):
     ...(experienceApplies(session) ? [EXPERIENCE_RULES] : []),
     PREFERENCES_HEADING,
     // Each value with its meaning (prompts/preferences.ts), so the admin's text cannot redefine it.
-    `Answer format: ${formatPreference(session)}`,
-    `Answer length: ${lengthPreference(session)}`,
+    `Answer format: ${v2 ? formatPreferenceV2(session) : formatPreference(session)}`,
+    `Answer length: ${v2 ? lengthPreferenceV2(session) : lengthPreference(session)}`,
     `Answer tone: ${session.style.tone}`,
     // v1.2.0: only when the session asks for it. The honesty rule stays: a part the CV does not
     // state is left out, never invented (ADR-0032).
@@ -301,11 +327,18 @@ export function documentsBlock(documents: SessionContext['documents']): string {
  *
  * @param session The session details from the request.
  * @param lessons Live answers: the approved lessons ([] for none).
+ * @param v2      ADR-0194: protocol v2's preference meanings.
  * @returns The block's text.
  * Called from: smartSessionBlock() (older pages); scripts/eval-answers.ts (the grader); tests
  */
-export function sessionBlock(session: SessionContext, lessons: readonly string[] = []): string {
-  return [...sessionLines(session, lessons), '', ...documentLines(session.documents)].join('\n');
+export function sessionBlock(
+  session: SessionContext,
+  lessons: readonly string[] = [],
+  v2 = false,
+): string {
+  return [...sessionLines(session, lessons, v2), '', ...documentLines(session.documents)].join(
+    '\n',
+  );
 }
 
 /**
@@ -323,6 +356,7 @@ export const SUMMARY_HEADING =
  *
  * @param session The session details from the request.
  * @param lessons Live answers: the approved lessons, in the preferences ([] for none).
+ * @param v2      ADR-0194: protocol v2's preference meanings (live answers only).
  * @returns The block's text.
  * Called from: buildPromptParts(), notesPrompt() in server/notes.ts, answerAboutCall() in server/ask.ts,
  *              systemBlocks() in server/prepare.ts; tests
@@ -330,11 +364,12 @@ export const SUMMARY_HEADING =
 export function smartSessionBlock(
   session: SessionContext,
   lessons: readonly string[] = [],
+  v2 = false,
 ): string {
-  if (session.documentsSummary === undefined) return sessionBlock(session, lessons);
+  if (session.documentsSummary === undefined) return sessionBlock(session, lessons, v2);
   const summary = session.documentsSummary.trim();
   return [
-    ...sessionLines(session, lessons),
+    ...sessionLines(session, lessons, v2),
     '',
     ...documentLines(session.documents),
     '',
@@ -929,6 +964,117 @@ function tailText(
 }
 
 /**
+ * ADR-0193: the window lines of a v2 key press: the voice-split window (press.recentByVoice) when the page sent one,
+ * else press.recent; none for a press that answers an earlier card's "Also asked:" questions.
+ *
+ * @param request The request.
+ * @returns The lines ([] for none).
+ * Called from: tailTextV2(); server/liveProtocol.ts (the classifier reads the same lines); tests
+ */
+export function pressLinesV2(request: AnswerRequest): CallLine[] {
+  if (request.mode !== 'answer' || request.press?.alsoAsked) return [];
+  const byVoice = request.press?.recentByVoice ?? [];
+  return byVoice.length > 0 ? byVoice : (request.press?.recent ?? []);
+}
+
+/**
+ * ADR-0193, ADR-0194: the uncached tail of protocol v2. The same blocks as tailText() up to the question (the end of
+ * the conversation, the call memory, the extra context, the newest lines, today's date, web results, an earlier
+ * answer, the document parts); then a key press's window with its voice labels, the speakers line, v2's window
+ * instruction and the moment with its rule (or a typed or screenshot question as v1 states it); then who the answer
+ * is for and the user's chosen type, v2's end reminder, and the lines v1 adds after it.
+ *
+ * @param request         The request (mode answer, chat or screenshot, with session).
+ * @param hasConversation True when conversation blocks come before (their tag is closed here).
+ * @param options         As tailText()'s.
+ * @param plan            What v2 decided before the answer: the reader and a key press's moment.
+ * @returns The tail's text.
+ * Called from: buildPromptParts()
+ */
+function tailTextV2(
+  request: AnswerRequest,
+  hasConversation: boolean,
+  options: PromptOptions,
+  plan: NonNullable<PromptOptions['protocol']>,
+): string {
+  const session = request.session!;
+  const closing = [
+    readerLine(plan.target),
+    ...(request.answerType ? [chosenTypeLine(request.answerType)] : []),
+  ];
+  const mustReply = mustReplyLines(request).length > 0;
+  if (isScreenOnly(request)) {
+    return [
+      SCREEN_ONLY_TAIL,
+      todayLine(options.today),
+      `Question about the screenshot: ${SCREEN_ONLY_QUESTION}`,
+      ...closing,
+      liveEndReminderV2(session),
+    ].join('\n');
+  }
+  const tail = request.tail ?? [];
+  const question = request.question?.trim() ?? '';
+  const them = themSpeaker(session);
+  const parts = hasConversation
+    ? ['</conversation>', '']
+    : ['<conversation>', '(nothing said yet)', '</conversation>', ''];
+  parts.push(...memoryLines(request), ...extraContextLines(request));
+  parts.push(
+    '<latest>',
+    ...(tail.length > 0 ? tail.map((line) => lineText(line, them)) : ['(nothing new)']),
+    '</latest>',
+    '',
+    todayLine(options.today),
+    '',
+    ...webResultsLines(options.webResults),
+    ...similarLines(request),
+    ...chunkLines(request),
+  );
+  const window = pressLinesV2(request);
+  if (request.mode === 'screenshot') {
+    parts.push(
+      SCREENSHOT_TAIL,
+      request.spoken && question
+        ? `Question about the screenshot, ${SPOKEN_LABEL}: ${escapeTags(question)}`
+        : `Question about the screenshot: ${escapeTags(question || DEFAULT_SCREENSHOT_QUESTION)}`,
+    );
+  } else if (request.mode === 'chat') {
+    parts.push(
+      request.spoken
+        ? `Question ${SPOKEN_LABEL}: ${escapeTags(question)}`
+        : `Question typed by the user: ${escapeTags(question)}`,
+      // A typed question is a question: the automatic depth applies to it too.
+      ...depthLines('question', session),
+    );
+  } else if (window.length > 0) {
+    parts.push(
+      RECENT_HEADING,
+      '<since_last_answer>',
+      ...window.map((line) => lineText(line, them)),
+      '</since_last_answer>',
+      SPEAKERS_LINE,
+      RECENT_INSTRUCTION_V2,
+      ...momentLines(plan.moment ?? 'question', session),
+    );
+  } else {
+    parts.push(
+      question
+        ? `Question to answer: ${escapeTags(question)}`
+        : 'Answer the latest question from "Them".',
+      ...momentLines(plan.moment ?? 'question', session),
+    );
+  }
+  parts.push(
+    ...closing,
+    liveEndReminderV2(session, mustReply),
+    ...experienceReminder(request),
+    ...(mustReply ? [MUST_REPLY_LINE_V2] : []),
+    ...(options.cvMatchSignal !== false ? noCvMatchLines(request, experienceApplies(session)) : []),
+  );
+  return parts.join('\n');
+}
+
+/**
  * The screenshot as an image block (base64 JPEG).
  *
  * @param dataUrl `data:image/jpeg;base64,…` (validated by server/validate.ts).
@@ -1018,10 +1164,16 @@ function buildPromptParts(
     capConversation(isScreenOnly(request) && !previous ? [] : (request.conversation ?? [])),
     themSpeaker(request.session),
   );
+  // ADR-0194: protocol v2 for the accounts in KITE_LIVE_PROTOCOL (never with the rollback rules).
+  const v2 = options.protocol !== undefined && !previous;
   const last: Anthropic.TextBlockParam = {
     type: 'text',
     text:
-      request.mode === 'warm' ? WARM_MESSAGE : tailText(request, conversation.length > 0, options),
+      request.mode === 'warm'
+        ? WARM_MESSAGE
+        : v2 && options.protocol
+          ? tailTextV2(request, conversation.length > 0, options, options.protocol)
+          : tailText(request, conversation.length > 0, options),
   };
   // The screenshot is uncached and goes before the tail text that asks about it (Anthropic's
   // vision guidance: image first, then the question).
@@ -1029,10 +1181,10 @@ function buildPromptParts(
   return {
     system: [
       // ADR-0089: the app contract, then the admin's global prompt (a rollback: the old rules and lessons).
-      cachedBlock(rulesBlock(globalPrompt, request.styleVersion, lessons)),
+      cachedBlock(rulesBlock(globalPrompt, request.styleVersion, lessons, v2)),
       // The session with the user's preferences (they override the general rules) and, for current
       // rules, the approved lessons; the CV and the documents summary when the page sends one.
-      cachedBlock(smartSessionBlock(request.session, previous ? [] : lessons)),
+      cachedBlock(smartSessionBlock(request.session, previous ? [] : lessons, v2)),
     ],
     messages: [{ role: 'user', content: [...conversation, ...image, last] }],
   };

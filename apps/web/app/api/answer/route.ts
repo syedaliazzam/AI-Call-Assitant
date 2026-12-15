@@ -20,7 +20,9 @@
  *               request for one is answered by Claude Haiku, and nothing here calls OpenAI); ADR-0188 (today's date in
  *               the tail; a question about the latest things is looked up on the web first: server/freshFacts.ts);
  *               ADR-0191 (the GPT live choices for the rollout's accounts, with their own key and the same Claude
- *               Haiku fallback: src/server/openaiLive.ts; the web search step stays on Claude)
+ *               Haiku fallback: src/server/openaiLive.ts; the web search step stays on Claude); ADR-0193, ADR-0194 (the
+ *               live answer protocol v2 for the accounts in KITE_LIVE_PROTOCOL: the reader and a key press's moment
+ *               are decided before the answer, the reply ends with one machine line: src/server/liveProtocol.ts)
  *
  * The reply must stream, not be collected and sent at the end: "time to first word" is the main
  * latency number, and buffering would turn it into "time to last word". Each Claude text piece
@@ -83,6 +85,13 @@ import {
 import { buildKiteChatPrompt, KITE_CHAT_MAX_TOKENS } from '@/server/kite-chat';
 import { companySettings, type BlockSettings } from '@/server/aiInstructions';
 import { buildPrompt, liveMaxTokens } from '@/server/prompt';
+import {
+  emptyProtocolStats,
+  liveProtocolFor,
+  planLiveReply,
+  withLiveProtocol,
+  type LivePlan,
+} from '@/server/liveProtocol';
 import { HELLO_MAX_TOKENS, HELLO_MESSAGES, HELLO_SYSTEM } from '@/server/prompts/hello';
 import { SSE_HEADERS, toEventStream } from '@/server/sse';
 import {
@@ -161,6 +170,8 @@ interface WarmReplyOptions {
   requestId: string;
   /** ADR-0191: the account's prompt_cache_key for a GPT live choice (gptCacheKey()). */
   gptCacheKey?: string;
+  /** ADR-0194: the account has protocol v2, so the warm-up writes v2's rules and session blocks. */
+  protocol?: boolean;
 }
 
 /** ADR-0095 and ADR-0099: the third-party model a request is sent to, with its key (never logged). */
@@ -247,7 +258,12 @@ async function* warmReply(
   request: AnswerRequest,
   options: WarmReplyOptions,
 ): AsyncGenerator<string, ReplyResult, undefined> {
-  const prompt = buildPrompt(request, options.company.globalPrompt);
+  // ADR-0194: protocol v2's cached blocks for its accounts (the reader does not reach a cached block).
+  const prompt = buildPrompt(
+    request,
+    options.company.globalPrompt,
+    options.protocol ? { protocol: { target: 'call' } } : {},
+  );
   const claude = warmCache({
     model: options.model,
     tier: options.tier,
@@ -457,6 +473,18 @@ async function respond(
   ]);
   // ADR-0188: the day the prompt's date line and a web search's "as of" name (one clock reading for both).
   const today = new Date();
+  // ADR-0193, ADR-0194: protocol v2 for the accounts in KITE_LIVE_PROTOCOL (live answers and their warm-ups; never with
+  // the rollback rules). Its decisions (the reader, a key press's moment) start now, in parallel with the global
+  // prompt's read, the daily count and any web search; the answer waits for them. Unlisted accounts: today's path.
+  const protocolOn =
+    (mode === 'answer' || mode === 'chat' || mode === 'screenshot' || mode === 'warm') &&
+    data.styleVersion !== 'previous' &&
+    liveProtocolFor(session.user);
+  const planning: Promise<LivePlan> | null =
+    protocolOn && mode !== 'warm' ? planLiveReply(data, { model: fastModel, signal }) : null;
+  // ADR-0194: what v2 decided and saw (names, flags, counts and timings only), logged with the request.
+  let protocolLog: Record<string, unknown> | null = null;
+  const protocolStats = emptyProtocolStats();
   // ADR-0188: a typed question or the other side's last line about the latest things is looked up on the web,
   // started now, in parallel with the global prompt's read and the daily count. Never for a screenshot, a warm-up,
   // the hello test or Ask AI (freshQuestion() returns null for them). The sentence is never logged.
@@ -515,6 +543,7 @@ async function respond(
       thirdParty,
       requestId,
       ...(openaiCacheKey ? { gptCacheKey: openaiCacheKey } : {}),
+      ...(protocolOn ? { protocol: true } : {}),
     });
   } else if (mode === 'hello') {
     source = streamReply({
@@ -533,9 +562,24 @@ async function respond(
      * @param webResults The search's digest, or null.
      * @returns The reply's items (after the contract's wrappers) and its result.
      */
-    const replyWith = (
+    const replyWith = async function* (
       webResults: SearchDigest | null,
-    ): AsyncGenerator<ReplyItem, ReplyResult, undefined> => {
+    ): AsyncGenerator<ReplyItem, ReplyResult, undefined> {
+      // ADR-0194: protocol v2's decisions, made before the answer (null for every other account).
+      const plan = planning ? await planning : null;
+      if (plan) {
+        protocolLog = {
+          target: plan.target,
+          ...(plan.moment ? { moment: plan.moment } : {}),
+          by: plan.by,
+          msClassify: plan.ms,
+          ...(plan.fallback ? { fallback: plan.fallback } : {}),
+        };
+        if (plan.fallback) {
+          // The fallback's name only (the owner's adjustment b).
+          console.warn('answer: moment fallback', { requestId, fallback: plan.fallback });
+        }
+      }
       // 'answer', 'chat' and 'screenshot': the three cached parts, then the uncached tail
       // (with the screenshot first for 'screenshot'; server/prompt.ts). 'kite': the Ask Kite page.
       // The SDK's single retry happens only before any text arrives (server/claude.ts).
@@ -544,7 +588,18 @@ async function respond(
       const prompt =
         mode === 'kite'
           ? buildKiteChatPrompt(data, company.globalPrompt)
-          : buildPrompt(data, company.globalPrompt, { today, webResults });
+          : buildPrompt(data, company.globalPrompt, {
+              today,
+              webResults,
+              ...(plan
+                ? {
+                    protocol: {
+                      target: plan.target,
+                      ...(plan.moment ? { moment: plan.moment } : {}),
+                    },
+                  }
+                : {}),
+            });
       // ADR-0121: a screenshot answer (often a whole coding answer) has its own, larger limit.
       const maxTokens = mode === 'kite' ? KITE_CHAT_MAX_TOKENS : liveMaxTokens(mode);
       // The answer from Claude (the session's tier; Haiku for a Groq session).
@@ -612,6 +667,8 @@ async function respond(
             },
           )
         : claudeReply();
+      // ADR-0194: protocol v2: the card's label first, the trailing machine line out, the backstop on the text.
+      if (plan) return yield* withLiveProtocol(reply, plan, protocolStats);
       // The hidden first line becomes its own event, so the first delta is the first real word.
       // ADR-0089: a reply that breaks the contract still shows cleanly: the default type when the hidden
       // first line is missing, stray tags taken out; the counts go in this request's log line. ADR-0095: the
@@ -642,7 +699,7 @@ async function respond(
       );
       // ADR-0107: the user's own choice of reader wins over the model's hidden line.
       if (data.target && mode !== 'kite') answer = withChosenTarget(answer, data.target);
-      return answer;
+      return yield* answer;
     };
     // ADR-0188: a looked-up question sends 'checking' at once when the search runs, waits for it (at most
     // FRESH_DEADLINE_MS), then answers with the results, or without them exactly as before.
@@ -696,7 +753,10 @@ async function respond(
         answerModel: answeredBy,
         ...(fallback ? { fallback } : {}),
         ...context,
-        ...(mode === 'warm' || mode === 'hello' ? {} : { contract }),
+        ...(mode === 'warm' || mode === 'hello' || protocolLog ? {} : { contract }),
+        // ADR-0194: protocol v2 (the moment's name, how it was decided, the classifier's time, the trailing line's
+        // flags and the backstop's counts; never text).
+        ...(protocolOn ? { protocol: { ...protocolLog, ...protocolStats } } : {}),
         // ADR-0188: the web search step (flags, counts and timings; never the question, query, digest or sites).
         ...(mode === 'answer' || mode === 'chat' ? { fresh: freshLog } : {}),
         // ADR-0107: the press's trace id from the browser (links this line to the call's screenshot trace),
@@ -750,7 +810,8 @@ async function respond(
         ...(thirdParty ? { answerModel: fallback === null ? chosen : 'fast' } : {}),
         ...(fallback ? { fallback } : {}),
         ...context,
-        ...(mode === 'warm' || mode === 'hello' ? {} : { contract }),
+        ...(mode === 'warm' || mode === 'hello' || protocolLog ? {} : { contract }),
+        ...(protocolOn ? { protocol: { ...protocolLog, ...protocolStats } } : {}),
         // ADR-0188: the web search step (flags, counts and timings; never the question, query, digest or sites).
         ...(mode === 'answer' || mode === 'chat' ? { fresh: freshLog } : {}),
         code: described.code,

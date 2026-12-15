@@ -48,7 +48,7 @@ import { findSimilarAnswer } from './similar';
 import { rankChunks, type ChunkIndex } from '../documents/chunks';
 import { toLiveSessionContext } from './warm';
 import { pinFor } from './instructionsPin';
-import type { PressWindow } from './newestQuestion';
+import type { PressWindow, WindowStretch } from './newestQuestion';
 
 /** An answer given earlier in this call, as the live page keeps it in memory. */
 export interface CallAnswer {
@@ -141,9 +141,14 @@ export interface AnswerContextInput {
  * labels and times (press.recent): the model reads them and decides what the other person is really asking.
  * A line longer than MAX_LINE_CHARS keeps its newest words (a long turn ends with the question).
  *
+ * ADR-0193: also the window split by voice (press.recentByVoice), each other-side line with its voice label, which
+ * only a server with protocol v2 on for the account reads.
+ *
  * @param window        The window (newestQuestion.ts pressWindow()).
  * @param alsoAsked     Questions an earlier card left open, if this press answers them.
  * @param callStartedAt When the call connected (Unix ms): line times are seconds since then. Absent: no lines.
+ * @param whoSaid       ADR-0193: a line's voice label by its id (whoOf() in core/transcript/voices.ts), or undefined
+ *                      when the call has one voice. Absent: the voice-split lines carry no labels.
  * @returns The press context.
  * Called from: buildAnswerRequest(); tests
  */
@@ -151,22 +156,33 @@ export function toPressContext(
   window: PressWindow,
   alsoAsked?: string,
   callStartedAt?: number,
+  whoSaid?: (lineId: string) => string | undefined,
 ): PressContext {
-  const recent: CallLine[] =
+  const lines = (stretches: readonly WindowStretch[], labelled: boolean): CallLine[] =>
     callStartedAt === undefined
       ? []
-      : window.stretches
+      : stretches
           .filter((stretch) => stretch.text.trim() !== '')
           .slice(-MAX_PRESS_WINDOW_ITEMS)
-          .map((stretch) => ({
-            speaker: stretch.speaker,
-            text: stretch.text.trim().slice(-MAX_LINE_CHARS),
-            at: secondsSince(stretch.tStart, callStartedAt),
-          }));
+          .map((stretch) => {
+            const who =
+              labelled && stretch.speaker === 'them' && stretch.lineId
+                ? whoSaid?.(stretch.lineId)
+                : undefined;
+            return {
+              speaker: stretch.speaker,
+              text: stretch.text.trim().slice(-MAX_LINE_CHARS),
+              at: secondsSince(stretch.tStart, callStartedAt),
+              ...(who ? { who } : {}),
+            };
+          });
+  const recent = lines(window.stretches, false);
+  const recentByVoice = window.byVoice ? lines(window.byVoice, true) : [];
   return {
     speaking: window.speaking,
     ...(alsoAsked?.trim() ? { alsoAsked: alsoAsked.trim().slice(0, MAX_LINE_CHARS) } : {}),
     ...(recent.length > 0 ? { recent } : {}),
+    ...(recentByVoice.length > 0 ? { recentByVoice } : {}),
   };
 }
 
@@ -356,7 +372,13 @@ export function buildAnswerRequest(input: AnswerContextInput): BuiltAnswerReques
       ? { memory: input.memory.trim().slice(0, MAX_CALL_MEMORY_CHARS) }
       : {}),
     ...(input.mode === 'answer' && input.press
-      ? { press: toPressContext(input.press, input.alsoAsked, input.callStartedAt) }
+      ? {
+          press: toPressContext(input.press, input.alsoAsked, input.callStartedAt, (lineId) => {
+            // ADR-0193: the voice label of the line a voice-split stretch starts with.
+            const line = input.lines.find((candidate) => candidate.id === lineId);
+            return line ? who(line) : undefined;
+          }),
+        }
       : {}),
     ...(input.mode === 'screenshot' && input.image ? { image: input.image } : {}),
     ...(documentChunks.length > 0 ? { documentChunks } : {}),

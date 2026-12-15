@@ -443,6 +443,10 @@ export interface TextReplyInput {
   timeoutMs?: number;
   /** Most tokens Claude may write. */
   maxTokens: number;
+  /** ADR-0194: aborts the request (the live answer's classifier: the request's signal and its deadline). */
+  signal?: AbortSignal;
+  /** ADR-0194: the SDK's retries for this request (default the client's 1; the classifier uses 0: it has a deadline). */
+  maxRetries?: number;
 }
 
 /** What textReply() returns. */
@@ -467,7 +471,8 @@ export interface TextReplyResult {
  * @returns The reply text, the token usage and the stop reason. Never throws for a cut-off or empty
  *          reply.
  * @throws Anthropic.APIError for API failures.
- * Called from: src/server/summary.ts (the documents summary, ADR-0116)
+ * Called from: src/server/summary.ts (the documents summary, ADR-0116); src/server/moment.ts (ADR-0194: the live
+ *              answer's moment classifier)
  */
 export async function textReply(input: TextReplyInput): Promise<TextReplyResult> {
   const message = await getClaude().messages.create(
@@ -478,7 +483,11 @@ export async function textReply(input: TextReplyInput): Promise<TextReplyResult>
       messages: [{ role: 'user', content: input.prompt }],
       thinking: thinkingFor(input.tier),
     },
-    { timeout: input.timeoutMs ?? CLAUDE_TIMEOUT_MS },
+    {
+      timeout: input.timeoutMs ?? CLAUDE_TIMEOUT_MS,
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.maxRetries !== undefined ? { maxRetries: input.maxRetries } : {}),
+    },
   );
   const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
   return { text, usage: toAnswerUsage(message.usage), stopReason: message.stop_reason };

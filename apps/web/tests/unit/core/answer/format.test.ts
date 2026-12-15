@@ -252,6 +252,24 @@ describe('v1.0.2 fail-safes and the card question (ADR-0037)', () => {
     expect(cardQuestion('', '  ', [], 'What is on screen')).toBe('What is on screen');
   });
 
+  it('cardQuestion: a v2 reply that is not a question shows its summary, else the moment, never raw words (ADR-0193)', () => {
+    expect(
+      cardQuestion('so I will look into the blockers today', undefined, [], undefined, 'statement'),
+    ).toBe('Statement');
+    expect(
+      cardQuestion(
+        'so I will look into the blockers',
+        'Dev status update',
+        [],
+        undefined,
+        'statement',
+      ),
+    ).toBe('Dev status update');
+    expect(cardQuestion('WHAT DOES IT COST', undefined, [], undefined, 'question')).toBe(
+      'What does it cost',
+    );
+  });
+
   it('cardQuestion: an answer with no clean question stops at the last question mark (v1.0.4)', () => {
     expect(cardQuestion('What does it cost? So anyway we were thinking', undefined)).toBe(
       'What does it cost?',

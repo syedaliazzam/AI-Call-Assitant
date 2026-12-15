@@ -253,6 +253,10 @@ export interface WindowStretch {
   tEnd: number;
   /** True when some of it was still grey. */
   live: boolean;
+  /** ADR-0193: the other side's voice (speaker labels), when known; only in PressWindow.byVoice. */
+  voice?: number;
+  /** ADR-0193: the first line it comes from (for its voice label); only in PressWindow.byVoice. */
+  lineId?: string;
 }
 
 /** ADR-0133: what was said since the last answer, both sides, as a press sends it. */
@@ -261,6 +265,11 @@ export interface PressWindow {
   from: number;
   /** The stretches, oldest first, same-speaker neighbours joined, the newest MAX_PRESS_WINDOW_WORDS words. */
   stretches: WindowStretch[];
+  /**
+   * ADR-0193: the same stretches with neighbours joined only when both the speaker and the voice match (so two people
+   * on the other side never read as one turn), each with its voice and first line. Absent from windows built before.
+   */
+  byVoice?: WindowStretch[];
   /** The other side's words in it (the newest MAX_NEWEST_WORDS), for the card and the document search. */
   themText: string;
   /** How many words of the other side it holds. */
@@ -294,6 +303,40 @@ function wordsFrom(segment: Segment, from: number): string {
 }
 
 /**
+ * ADR-0133: joins neighbouring stretches that are one turn, then keeps the newest MAX_PRESS_WINDOW_WORDS words and
+ * MAX_PRESS_WINDOW_ITEMS stretches (the oldest words go first). ADR-0193: one helper for both windows (joined by
+ * speaker, and by speaker and voice); a joined stretch keeps its first stretch's other fields (voice, first line).
+ *
+ * @param raw      The stretches, in time order.
+ * @param sameTurn Whether a stretch continues the turn before it.
+ * @returns The joined stretches kept, oldest first.
+ * Called from: pressWindow()
+ */
+function joinAndKeep<T extends WindowStretch>(
+  raw: readonly T[],
+  sameTurn: (previous: T, next: T) => boolean,
+): T[] {
+  const joined: T[] = [];
+  for (const stretch of raw) {
+    const previous = joined.at(-1);
+    if (previous && sameTurn(previous, stretch)) {
+      previous.text = `${previous.text} ${stretch.text}`;
+      previous.tEnd = Math.max(previous.tEnd, stretch.tEnd);
+      previous.live ||= stretch.live;
+    } else joined.push({ ...stretch });
+  }
+  let budget = MAX_PRESS_WINDOW_WORDS;
+  const kept: T[] = [];
+  for (const stretch of [...joined].reverse()) {
+    if (budget <= 0 || kept.length >= MAX_PRESS_WINDOW_ITEMS) break;
+    const words = stretch.text.split(/\s+/).filter(Boolean);
+    kept.unshift({ ...stretch, text: words.slice(-budget).join(' ') });
+    budget -= words.length;
+  }
+  return kept;
+}
+
+/**
  * ADR-0133: the window a key press sends: everything both sides said since the newest answered speech
  * ended (at most PRESS_WINDOW_MS back), so the model can find every open question in it and see which ones
  * the user already answered out loud. Listening sounds ("mm-hm") and lost-audio marks are left out; words
@@ -324,31 +367,20 @@ export function pressWindow(
         tStart: Math.max(segment.tStart, from),
         tEnd: segment.tEnd,
         live: !line.final,
+        ...(line.voice !== undefined ? { voice: line.voice } : {}),
       });
     }
   }
   // Time order across both sides (a stable sort keeps a line's own order).
   raw.sort((a, b) => a.tStart - b.tStart);
   const themRaw = raw.filter((stretch) => stretch.speaker === 'them');
-  // Same-speaker neighbours read as one turn.
-  const joined: WindowStretch[] = [];
-  for (const { lineId: _lineId, ...stretch } of raw) {
-    const previous = joined.at(-1);
-    if (previous && previous.speaker === stretch.speaker) {
-      previous.text = `${previous.text} ${stretch.text}`;
-      previous.tEnd = Math.max(previous.tEnd, stretch.tEnd);
-      previous.live ||= stretch.live;
-    } else joined.push({ ...stretch });
-  }
-  // The newest MAX_PRESS_WINDOW_WORDS words and MAX_PRESS_WINDOW_ITEMS stretches (the oldest words go first).
-  let budget = MAX_PRESS_WINDOW_WORDS;
-  const kept: WindowStretch[] = [];
-  for (const stretch of [...joined].reverse()) {
-    if (budget <= 0 || kept.length >= MAX_PRESS_WINDOW_ITEMS) break;
-    const words = stretch.text.split(/\s+/).filter(Boolean);
-    kept.unshift({ ...stretch, text: words.slice(-budget).join(' ') });
-    budget -= words.length;
-  }
+  // Same-speaker neighbours read as one turn (the voice is left out, so production's window keeps its bytes).
+  const kept = joinAndKeep(
+    raw.map(({ lineId: _lineId, voice: _voice, ...stretch }) => stretch),
+    (a, b) => a.speaker === b.speaker,
+  );
+  // ADR-0193: and for protocol v2, a turn only while the voice is the same too.
+  const byVoice = joinAndKeep(raw, (a, b) => a.speaker === b.speaker && a.voice === b.voice);
   const themWordList = themRaw
     .map((stretch) => stretch.text)
     .join(' ')
@@ -358,6 +390,7 @@ export function pressWindow(
   return {
     from,
     stretches: kept,
+    byVoice,
     themText: themWordList.slice(-MAX_NEWEST_WORDS).join(' '),
     themWords: themWordList.length,
     themLineIds: [...new Set(themRaw.map((stretch) => stretch.lineId))],

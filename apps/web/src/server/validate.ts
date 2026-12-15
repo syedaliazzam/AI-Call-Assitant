@@ -249,6 +249,8 @@ export const answerRequestSchema = z
         alsoAsked: z.string().min(1).max(MAX_LINE_CHARS).optional(),
         // ADR-0157: what both sides said since the last answer (the model chooses what to answer).
         recent: z.array(callLineSchema).max(MAX_PRESS_WINDOW_ITEMS).optional(),
+        // ADR-0193: the same window split by voice, with voice labels (read only under KITE_LIVE_PROTOCOL).
+        recentByVoice: z.array(callLineSchema).max(MAX_PRESS_WINDOW_ITEMS).optional(),
       })
       .strict()
       .optional(),

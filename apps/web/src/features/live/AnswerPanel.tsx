@@ -23,7 +23,7 @@
  */
 'use client';
 
-import type { AnswerType } from '@kite/shared';
+import { isQuestionMoment, questionLabel, type AnswerType } from '@kite/shared';
 import { useEffect, useRef, useState } from 'react';
 import type { AnswerRating } from '@/core/storage/types';
 // ADR-0128: the Answer key in words, from the one source (the call window's top bar subscribes to it).
@@ -176,7 +176,15 @@ function AnswerCard(props: AnswerCardProps) {
   const fallback = entry.mode === 'screenshot' ? 'What is on screen' : 'The latest from Them';
   const rawQuestion = entry.question ? sentenceCase(entry.question, props.terms) : '';
   // Claude's cleaned question once it arrives; the raw words stay on hover (ADR-0037).
-  const question = cardQuestion(entry.question, entry.cleanQuestion, props.terms, fallback);
+  const question = cardQuestion(
+    entry.question,
+    entry.cleanQuestion,
+    props.terms,
+    fallback,
+    entry.meta?.moment,
+  );
+  // ADR-0193: a protocol v2 reply to a moment that is not a question says what it responds to.
+  const responding = !isQuestionMoment(entry.meta?.moment);
 
   /** Sends the report, with what the user wrote. */
   const sendReport = () => {
@@ -221,6 +229,14 @@ function AnswerCard(props: AnswerCardProps) {
         title={rawQuestion || undefined}
         className="min-w-0 max-w-full whitespace-normal text-[15px] font-semibold leading-snug text-ui-text [overflow-wrap:anywhere]"
       >
+        {responding && (
+          <span
+            aria-hidden="true"
+            className="mr-1.5 select-none text-[13px] font-medium text-ui-muted"
+          >
+            {questionLabel(entry.meta?.moment)}
+          </span>
+        )}
         {question}
       </p>
       {/* ADR-0076 (E3 rule 2): the press gave up waiting for their last words. */}

@@ -21,6 +21,12 @@ const PRICES: readonly { match: RegExp; input: number; output: number }[] = [
   // ADR-0099: Google's paid-tier list price on 17 Nov 2026. Cache reads are priced at 0.1 × input, as for
   // Claude, which matches its published cached rate.
   { match: /flash-lite/i, input: 0.3, output: 2.5 },
+  // 16 Dec 2026 (ADR-0194's GPT runs): not list prices, which the repo does not hold. ADR-0191 measured $0.0002
+  // per answer for GPT-6 Luna (none) against Claude Haiku's $0.0003, so Haiku's prices never read low; and $0.0071
+  // for GPT-5.6 Sol (none) against Sonnet's $0.0069, so Sonnet's prices plus 10%. The Console and OpenAI's
+  // dashboard hold the real bills.
+  { match: /gpt-6-luna/i, input: 0.1, output: 0.5 },
+  { match: /gpt-5\.6-sol/i, input: 2.2, output: 11 },
 ];
 
 /** The running total's file, inside the git-ignored results folder. */

@@ -465,6 +465,13 @@ export interface PressContext {
    * MAX_PRESS_WINDOW_ITEMS lines. Uncached (in the tail). Never logged.
    */
   recent?: CallLine[];
+  /**
+   * ADR-0193: the same window with neighbouring lines joined only when both the speaker and the voice match, each
+   * other-side line with its voice label (CallLine.who) when the call has several voices. Read only by a server with
+   * the live answer protocol v2 on for the account (KITE_LIVE_PROTOCOL); every other request's prompt ignores it, so
+   * its bytes stay exactly as before. At most MAX_PRESS_WINDOW_ITEMS lines. Uncached (in the tail). Never logged.
+   */
+  recentByVoice?: CallLine[];
 }
 
 /**
