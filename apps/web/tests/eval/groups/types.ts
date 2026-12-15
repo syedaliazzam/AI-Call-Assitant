@@ -13,6 +13,7 @@ import type {
   CallLine,
   ConversationChunk,
   KiteTurn,
+  PressContext,
   SessionContext,
   SessionDocument,
 } from '@kite/shared';
@@ -48,6 +49,11 @@ export interface Scenario {
   question: string;
   /** ADR-0137 (29 Nov 2026): the call memory sent with the answer (the memory group). */
   memory?: string;
+  /**
+   * 15 Dec 2026: a key press's press context (ADR-0133, ADR-0157), built as the page builds it
+   * (./pressContext.ts): press.recent holds what both sides said since the last answer. The press group.
+   */
+  press?: PressContext;
   /** What a good answer must contain. */
   mustInclude: string[];
   /** What it must not contain. */

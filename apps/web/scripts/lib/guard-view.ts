@@ -4,7 +4,8 @@
  *          model wrote. A raw reply goes through the live route's pipeline (withAnswerMeta with the
  *          template stop, then withContractFallback) and the page's retry rule (finishedReplyAction());
  *          when the page would ask again, the caller's second request goes through the same way.
- * Used by: scripts/eval-answers.ts (--guard)
+ *          15 Dec 2026: also whether the shown text names the app's protocol (hasProtocolWords()).
+ * Used by: scripts/eval-answers.ts (--guard), scripts/eval-no-context.ts
  * Depends on: src/server/answer-meta.ts, src/core/answer/finishedReply.ts, @kite/shared
  * Architecture: docs/decisions/ADR-0112-silent-retry-for-broken-replies.md
  */
@@ -12,6 +13,43 @@ import { containsTemplateLine, type AnswerMeta } from '@kite/shared';
 import { finishedReplyAction } from '@/core/answer/finishedReply';
 import { withAnswerMeta, withContractFallback, type ContractStats } from '@/server/answer-meta';
 import type { GuardCheck } from './eval-results';
+
+/**
+ * 15 Dec 2026 (phase 0 of docs/investigations/2026-12-15-live-answer-quality.md): words that can only come from the
+ * model talking about the app's protocol, never from an answer: "[[" (a hidden line's opening), the hidden lines'
+ * names, and "the user typed" (the tail's wording). Kept narrow on purpose: words such as "the contract", "the
+ * app's" or "the reminder" come up in ordinary meetings, and a check on them would count real answers.
+ */
+const PROTOCOL_WORDS =
+  /\[\[|\bhidden (?:type |question |first |last )?lines?\b|\b(?:type|question|meta|machine) line\b|\bthe user typed\b/i;
+
+/**
+ * The lines the card shows of a reply's text: the card's formatter drops every line that opens with "[["
+ * (core/answer/format.ts HIDDEN_LINE, the fail-safe for a hidden line that slipped through), so such a line
+ * is never seen. "[[" inside a line is still shown.
+ *
+ * @param text The text the page received.
+ * @returns The text without those lines.
+ * Called from: hasProtocolWords(); scripts/eval-no-context.ts; tests
+ */
+export function cardText(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !/^\s*\[\[/.test(line))
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Whether text shown to the user names the app's protocol (PROTOCOL_WORDS), in the lines the card shows.
+ *
+ * @param text The text the page received.
+ * @returns True when it does.
+ * Called from: guardCheck(); scripts/eval-no-context.ts; tests
+ */
+export function hasProtocolWords(text: string): boolean {
+  return PROTOCOL_WORDS.test(cardText(text));
+}
 
 /** What the page receives for one reply after the route's pipeline. */
 export interface PipedReply {
@@ -106,6 +144,7 @@ export async function guardCheck(
       outcome: 'card',
       cardWithoutMeta: piped.missingMeta,
       templateVisible: containsTemplateLine(piped.text) || /\[\[\s*type\s*\|/i.test(piped.text),
+      protocolWords: hasProtocolWords(piped.text),
     };
   };
   const firstAction = finishedReplyAction(

@@ -39,6 +39,11 @@ export interface GuardCheck {
   cardWithoutMeta: boolean;
   /** A card whose shown text still holds a template ("[[type|for|source]]"); must never happen. */
   templateVisible: boolean;
+  /**
+   * 15 Dec 2026: a card whose shown text names the app's protocol (hasProtocolWords() in scripts/lib/guard-view.ts:
+   * "[[", the hidden lines' names, "the user typed"); must never happen. Absent in older files.
+   */
+  protocolWords?: boolean;
 }
 
 /** One graded run of one scenario. */

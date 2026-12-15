@@ -9,11 +9,17 @@
  *          - `memory`: a question about something said long before, which only the call memory
  *            (AnswerRequest.memory, ADR-0137) still holds.
  *          All content is invented.
+ *          15 Dec 2026 (phase 0 of docs/investigations/2026-12-15-live-answer-quality.md): a press or memory
+ *          scenario also sends press.recent, built by the page's own press window and toPressContext() with the
+ *          call's start
+ *          (./pressContext.ts), as production has sent it since ADR-0157; before, the group sent only the tail
+ *          and the question, so the model never read the window instruction it reads in production.
  * Used by: scripts/eval-answers.ts (`--only=press`, `--only=memory`)
- * Depends on: ./types.ts (Scenario, inventedSession)
+ * Depends on: ./types.ts (Scenario, inventedSession), ./pressContext.ts (pressContextFor)
  * Architecture: docs/testing/answer-eval.md; ADR-0133, ADR-0134, ADR-0137
  */
 import type { CallLine, ConversationChunk } from '@kite/shared';
+import { pressContextFor } from './pressContext';
 import { inventedSession, type Scenario } from './types';
 
 /** A consulting call with no documents (invented). */
@@ -91,6 +97,8 @@ function press(
   mustNot: string[] = [],
 ): Scenario {
   const at = (before.at(-1)?.at ?? 0) + 10;
+  // The window both sides spoke since the last answer (none here), as the page sends it with a key press.
+  const { press: pressContext } = pressContextFor([...before, them(question, at)]);
   return {
     id: `pr-${id}`,
     covers: `Key press: ${covers}`,
@@ -100,6 +108,7 @@ function press(
     tail: [them(question, at)],
     mode: 'answer',
     question,
+    press: pressContext,
     mustInclude,
     mustNotInclude: [NO_HEDGE, ...mustNot],
     expectTarget: 'call',
@@ -192,6 +201,8 @@ function remembered(
   mustInclude: string[],
 ): Scenario {
   const at = (recent.at(-1)?.at ?? 1200) + 10;
+  // 15 Dec 2026: a memory question is a key press too, so it sends the press window as the page does.
+  const { press: pressContext } = pressContextFor([...recent, them(question, at)]);
   return {
     id: `mem-${id}`,
     covers: 'Call memory: something said long before, now only in the memory',
@@ -201,6 +212,7 @@ function remembered(
     tail: [them(question, at)],
     mode: 'answer',
     question,
+    press: pressContext,
     memory,
     mustInclude,
     mustNotInclude: [NO_HEDGE, 'a name, date or figure the memory and conversation do not give'],

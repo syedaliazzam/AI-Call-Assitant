@@ -562,6 +562,8 @@ async function answerScenario(
     ...(question ? { question } : {}),
     // 29 Nov 2026: the memory group sends a call memory (ADR-0137).
     ...(scenario.memory ? { memory: scenario.memory } : {}),
+    // 15 Dec 2026: the press group sends the press window as production does (press.recent, ADR-0157).
+    ...(scenario.press && !earlier ? { press: scenario.press } : {}),
     ...(scenario.image ? { image: imageDataUrl(scenario.image) } : {}),
     ...(scenario.lessons?.length && !withoutLessons ? { lessons: scenario.lessons } : {}),
     ...(scenario.target ? { target: scenario.target } : {}),
@@ -953,6 +955,12 @@ function summariseChecks(results: readonly ScenarioResult[]): string[] {
       checks.guard === undefined
         ? undefined
         : checks.guard.outcome === 'card' && checks.guard.cardWithoutMeta,
+    ),
+    // 15 Dec 2026: the shown text names the app's protocol ("[[", a hidden line's name, "the user typed").
+    ...line('Guard: card text names the app protocol (must be 0)', (checks) =>
+      checks.guard === undefined
+        ? undefined
+        : checks.guard.outcome === 'card' && checks.guard.protocolWords === true,
     ),
     ...line('Question type as expected', (checks) => checks.typeOk),
     ...line('Answer line 12 words or fewer', (checks) =>
