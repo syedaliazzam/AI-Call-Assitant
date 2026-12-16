@@ -95,6 +95,10 @@ export function useClickThrough(
       setter.current(true);
     }
     const onMove = (event: MouseEvent) => {
+      // ADR-0197: a button is held: a press on a bar (its drag area) that is becoming a drag. Near a bar's edge the
+      // pointer reaches the gap before Windows starts moving the window, and letting clicks through then cancelled the
+      // drag: the overlay stayed where it was.
+      if (event.buttons !== 0) return;
       const through = passesThrough(event.target, all, keepBars);
       if (through === sent.current) return;
       sent.current = through;

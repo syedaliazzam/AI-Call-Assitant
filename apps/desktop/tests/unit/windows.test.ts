@@ -80,6 +80,7 @@ import {
   JUMP_SLIDE_MS,
   minWidthAt,
   zoomedWidth,
+  type OverlayDragWatcher,
 } from '../../src/windows';
 
 /** The Kite URL and origin used in these tests. */
@@ -188,9 +189,10 @@ class FakeWindow {
  * The compact controller with fakes.
  *
  * @param initial Store contents.
+ * @param snap    The snap zones, where a test needs them (ADR-0197).
  * @returns The controller, the store and the protection.
  */
-function setup(initial: ShellSettings = {}) {
+function setup(initial: ShellSettings = {}, snap?: OverlayDragWatcher) {
   const store = memoryStore(initial);
   const protection = createProtection(store, 'win32', '10.0.26200');
   const compact = createCompactWindows({
@@ -206,6 +208,7 @@ function setup(initial: ShellSettings = {}) {
     platform: 'win32',
     store,
     protection,
+    ...(snap ? { snap } : {}),
   });
   return { compact, store, protection };
 }
@@ -221,6 +224,45 @@ const from = (url: string) => ({ senderFrame: { url, parent: null } }) as never;
 afterEach(() => {
   FakeWindow.created = [];
   vi.useRealTimers();
+});
+
+describe('ADR-0197: dropping the overlay', () => {
+  it('goes to the position at the size it had when the drag started', () => {
+    const { compact } = setup();
+    compact.open('s1');
+    const window = FakeWindow.created.at(-1)!;
+    // A pixel bigger after the drag (display scaling): not kept.
+    window.bounds = { x: 1000, y: 500, width: 701, height: 301 };
+    compact.snapTo('bottom-right', { width: 700, height: 300 });
+    expect(window.bounds).toEqual({
+      x: 1920 - 700 - 16,
+      y: PRIMARY.height - 300 - 16,
+      width: 700,
+      height: 300,
+    });
+    expect(compact.position()).toBe('bottom-right');
+  });
+
+  it('is neither saved nor moved while the mouse holds it still; the drop saves it', () => {
+    vi.useFakeTimers();
+    let dragging = true;
+    const { compact, store } = setup(
+      {},
+      { moving: vi.fn(), moved: vi.fn(), dragging: () => dragging },
+    );
+    compact.open('s1');
+    const window = FakeWindow.created.at(-1)!;
+    const held = { x: 5, y: 300, width: 700, height: 300 };
+    window.bounds = held;
+    window.emit('moved');
+    vi.advanceTimersByTime(5_000);
+    // 5 DIPs from the left edge: saving would have pulled it to the edge, out of the person's hand.
+    expect(window.bounds).toEqual(held);
+    dragging = false;
+    vi.advanceTimersByTime(600);
+    expect(window.bounds.x).toBe(0);
+    expect(store.read().compactBounds).toMatchObject({ x: 0, y: 300 });
+  });
 });
 
 describe('compactUrl and restoreBounds', () => {
