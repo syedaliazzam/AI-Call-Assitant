@@ -2,7 +2,9 @@
  * Tests apps/web/src/server/compass/status.ts (ADR-0187): parseStatusLine() accepts only the exact status line
  * (valid, malformed, unknown values), and StatusStripper removes the line from a streamed reply however the pieces
  * split it, holds back nothing that is ordinary text for long, drops a line that never closed, and keeps the last
- * status. Also that the fixed suffix names every level and the status-only question. Invented content only.
+ * status. Also that the fixed suffix names every level and the status-only question. ADR-0196: a cut reply drops a
+ * held start of the line ("[[", "[[sta") and the blank line before it; an uncut reply keeps its text. Invented
+ * content only.
  */
 import { describe, expect, it } from 'vitest';
 import { COMPASS_STATUS_LEVELS, COMPASS_STATUS_QUESTION } from '@kite/shared';
@@ -115,6 +117,24 @@ describe('StatusStripper', () => {
     expect(two.text).toBe('A.\nB.');
     expect(two.status).toMatchObject({ level: 'attention' });
     expect(strip([LINE])).toMatchObject({ text: '', status: { level: 'attention' } });
+  });
+
+  it('ADR-0196: a reply cut at its limit never shows the start of a status line', () => {
+    for (const tail of ['[[', '[[sta', '[']) {
+      const stripper = new StatusStripper();
+      const shown = stripper.push(`Ask about the budget.\n\n${tail}`) + stripper.end(true);
+      expect(shown).toBe('Ask about the budget.');
+      expect(stripper.status).toBeNull();
+    }
+    const whole = new StatusStripper();
+    expect(
+      whole.push(`Ask.
+${LINE}`) + whole.end(true),
+    ).toBe('Ask.');
+    expect(whole.status).toMatchObject({ level: 'attention' });
+    // Not cut: the end is ordinary text and is shown.
+    const uncut = new StatusStripper();
+    expect(uncut.push('Use the [[') + uncut.end()).toBe('Use the [[');
   });
 });
 

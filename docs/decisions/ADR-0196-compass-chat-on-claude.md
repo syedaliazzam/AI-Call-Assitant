@@ -1,14 +1,14 @@
 # ADR-0196: The Compass side chat on Claude, with a model selector
 
-- **Status:** Proposed, **not shipped** (16 Dec 2026). The owner's task asked for "all Claude models selectable via a
-  small selector in the chat input bar, Opus as default, for all Compass users", keeping the 300 tokens and no
-  reasoning. The evaluation below failed on those terms (Opus 5.5 cut most replies at 300 tokens), so the branch was
-  stopped before its pull request; the owner decides how to continue.
+- **Status:** Accepted (16 Dec 2026). The owner's task asked for "all Claude models selectable via a small selector
+  in the chat input bar, Opus as default, for all Compass users". At the OpenAI path's 300 tokens the first evaluation
+  failed (Opus cut most replies); the owner then chose larger output limits for the Claude models (option 1), with
+  the prompt, the default and the live answers unchanged. The second evaluation passed.
 - **Date:** 2026-12-16
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §6.4, §7.2, §8.1 (version 4.109.0)
 - **Supersedes / superseded by:** amends ADR-0164 (Compass uses OpenAI only, and never imports the answers' Claude
   code) and ADR-0180 (the manual side chat on gpt-5.6-luna). Keeps ADR-0182 (the CV), ADR-0187 (the call status
-  line), the 300-token limit, the hotkey and the access rules.
+  line), the hotkey and the access rules; the OpenAI fallback keeps the 300-token limit.
 
 ## Context
 
@@ -26,7 +26,7 @@ thinking at effort `low`, where it keeps thinking short or skips it. Sonnet 5.5 
 Haiku 5.5 takes `disabled`. Any thinking counts towards the 300-token limit, so Opus was measured for cut and empty
 replies before it was made the default.
 
-## The measurement (16 Dec 2026)
+## First measurement: 300 tokens (16 Dec 2026)
 
 A local production build (this branch) against the production database, signed in as a disposable test account
 (deleted afterwards), Compass on for that local process only. One invented sales discovery call (11 lines), six
@@ -50,24 +50,41 @@ production path (no Claude key, so the OpenAI chat answers: gpt-5.6-luna, reason
   under $0.001).
 
 **Verdict:** with 300 tokens and Opus as the default, most side-chat replies would be cut and the call status would
-stop updating. Ways forward (each the owner's decision, each needing its own measurement):
+stop updating. The owner chose larger output limits for the Claude models (the prompt and the default unchanged).
 
-1. a larger token limit for the Claude models (for example 600 for Opus, 400 for Sonnet and Haiku);
-2. Sonnet 5.5 or Haiku 5.5 as the default, with a larger limit or a shorter-reply instruction;
-3. a shorter-reply instruction in the side chat's prompt (changes Compass's prompt for every model).
+## Second measurement: per-model limits (16 Dec 2026)
+
+The same setup, the same call and six questions, two runs per model. Gates per model: no reply cut at its limit; no
+empty reply; the status line present and removed in at least 90% of replies; no status or protocol text shown. Opus
+started at 600 tokens; it was cut once in 12, so it was raised to 800 and measured again (the task's one retry).
+
+| Model | Limit | Cut | Empty | Status line present | Status or protocol text shown | First word p50 / p95 | Words (min / median / max) | Output tokens (median / max) |
+|---|---|---|---|---|---|---|---|---|
+| Opus 5.5 | 600 | 1 / 12 | 0 | 11 / 12 | 0 | 3.8 s / 6.3 s | 77 / 91 / 185 | 338 / 600 |
+| **Opus 5.5** | **800** | **0 / 12** | 0 | 12 / 12 | 0 | 2.8 s / 4.8 s | 72 / 92 / 145 | 353 / 477 |
+| **Sonnet 5.5** | **450** | **0 / 12** | 0 | 12 / 12 | 0 | 1.2 s / 2.5 s | 80 / 110 / 158 | 265 / 364 |
+| **Haiku 5.5** | **450** | **0 / 12** | 0 | 12 / 12 | 0 | 1.4 s / 2.3 s | 68 / 85 / 165 | 205 / 361 |
+
+- The OpenAI fallback answered none of these (no Claude failure).
+- Opus's replies are no longer than at 300 tokens (median 92 words); the extra room goes to its thinking. Its
+  slowest first word was 4.8 s at 800, under the 6 s flag (at 600 one reply took 6.3 s).
+- The Opus reply cut at 600 showed no broken status and logged `compass: truncated` (point 8 below).
+- Cost of the second measurement: about $0.27 (Opus about $0.010 a reply, Sonnet $0.004, Haiku under $0.001).
 
 ## Decision
 
 1. **The side chat answers with Claude** (`server/compass/claudeChat.ts`), through `server/claude.ts`'s
    `streamReply()` (the one place Kite talks to Claude), with the same prompt the OpenAI path had (`chatPrompt()`:
-   contract, coach instruction, status suffix, brief, lines, history, question) and the same 300-token limit
-   (`COMPASS_MAX_TOKENS.chat`):
+   contract, coach instruction, status suffix, brief, lines, history, question) and each model's own output limit
+   (`COMPASS_CLAUDE_SETTINGS`):
 
-   | Choice | Model | Thinking |
-   |---|---|---|
-   | Opus 5.5 (default) | `claude-opus-5-5` | adaptive, effort `low` |
-   | Sonnet 5.5 | `claude-sonnet-5-5` | `between_tools` (off for a reply without tools) |
-   | Haiku 5.5 | `claude-haiku-5-5` | `disabled` |
+   | Choice | Model | Thinking | Output limit |
+   |---|---|---|---|
+   | Opus 5.5 (default) | `claude-opus-5-5` | adaptive, effort `low` (the lowest the API takes) | 800 (thinking included) |
+   | Sonnet 5.5 | `claude-sonnet-5-5` | `between_tools` (off for a reply without tools) | 450 |
+   | Haiku 5.5 | `claude-haiku-5-5` | `disabled` | 450 |
+
+   The prompt still asks for short replies; the limits only keep a reply from being cut.
 
    `streamReply()` gains two optional inputs, `thinking` and `effort` (sent as `output_config.effort`). The answers
    never pass them, so their request bytes are unchanged (the existing exact-request test still passes).
@@ -95,7 +112,11 @@ stop updating. Ways forward (each the owner's decision, each needing its own mea
 7. **The separation (ADR-0164) is amended, not removed.** Compass code may import `@/server/claude` (the separation
    test allows exactly that module). It still never imports the answers' prompts, models or routes, and the answers
    never import Compass.
-8. **Everything else is unchanged:** the automatic loop, the plan and the results stay on OpenAI; the hotkey, the
+8. **A reply that still reaches its limit** (stop reason `max_tokens`, either path) never shows a broken status:
+   `StatusStripper.end(cut)` drops a held start of the status line (`[[`, `[[sta`) with the blank line before it, no
+   `status` event is sent (the browser keeps the previous call status), and the route logs `compass: truncated`
+   (ids, the model and whether a status arrived; never text).
+9. **Everything else is unchanged:** the automatic loop, the plan and the results stay on OpenAI; the hotkey, the
    status pill and the status line's handling (`StatusStripper`), the access rules (the kill switch, admins and
    `KITE_COMPASS_USERS`; "ready" still needs the OpenAI key, which the fallback uses), Private/content protection,
    taskbar and Dock behaviour.
@@ -104,8 +125,10 @@ stop updating. Ways forward (each the owner's decision, each needing its own mea
 
 - **The side chat's text now goes to Anthropic** (as the answers' already does), and to OpenAI only when the fallback
   answers. The CV, coach instruction and data rules of ADR-0180 and ADR-0182 are otherwise unchanged.
-- **Spend moves from OpenAI to the Claude Console** for the side chat, at a higher price per reply, most of all on
-  Opus (see the measurement).
+- **Spend moves from OpenAI to the Claude Console** for the side chat, at a higher price per reply: about $0.010 a
+  reply on Opus, $0.004 on Sonnet and under $0.001 on Haiku, against under $0.001 on gpt-5.6-luna.
+- **Opus's first word is slower** (p50 2.8 s, p95 4.8 s, against 1.2 s on gpt-5.6-luna): the owner's choice of
+  quality over speed.
 - **No production migration and no environment change.** `ANTHROPIC_API_KEY` is already set everywhere.
 - **Nothing here is in the desktop bundle.** The apps load the deployed site; an older call window without the
   `onModel` prop simply shows no selector and asks with the default.

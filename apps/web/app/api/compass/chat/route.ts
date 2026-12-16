@@ -5,7 +5,9 @@
  *          event before 'done' (no event when the line is missing or malformed); only its level is logged.
  *          The existing automatic Compass loop remains on its old endpoint until the later migration phase.
  *          ADR-0196: the reply comes from the Claude model picked in the chat input bar (Opus 5.5 by default), with
- *          the OpenAI provider as a hidden fallback when Claude fails before its first words.
+ *          the OpenAI provider as a hidden fallback when Claude fails before its first words. A reply cut at its
+ *          token limit never shows the start of a status line it could not finish, sends no status (the browser keeps
+ *          the previous one) and is logged as "compass: truncated" (ids, model, a yes/no flag; never text).
  * Used by: features/live/useCompassChat.ts
  * Depends on: src/server/compass/http.ts, src/server/compass/provider.ts, src/server/compass/coach.ts,
  *             src/server/compass/status.ts, src/server/compass/claudeChat.ts
@@ -116,7 +118,9 @@ export function POST(request: Request): Promise<Response> {
               next = await source.next();
             }
             clearTimeout(idleTimer);
-            const rest = stripper.end();
+            const cut = finishReason === 'length';
+            // ADR-0196: a reply cut at its token limit never shows the start of a status line it could not finish.
+            const rest = stripper.end(cut);
             chars += rest.length;
             if (rest) controller.enqueue(encoder.encode(formatEvent('delta', { text: rest })));
             const status = stripper.status;
@@ -133,8 +137,17 @@ export function POST(request: Request): Promise<Response> {
               choice: data.model ?? 'default',
               model: answeredBy,
             });
+            // ADR-0196: a reply that still reached its token limit is counted by name only (never its text). With no
+            // status in it, no 'status' event is sent, so the browser keeps the previous call status.
+            if (cut) {
+              console.warn('compass: truncated', {
+                userId,
+                callId: data.callId,
+                model: answeredBy,
+                status: Boolean(status),
+              });
+            }
             const ms = Math.round(performance.now() - startedAt);
-            const cut = finishReason === 'length';
             controller.enqueue(encoder.encode(formatEvent('done', { usage: next.value, ms, cut })));
             await recordCompassUsage(userId, answeredBy, next.value);
             controller.close();

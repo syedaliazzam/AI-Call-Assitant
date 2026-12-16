@@ -1,6 +1,6 @@
 /**
  * Tests src/server/compass/claudeChat.ts (ADR-0196): each choice's Claude model and thinking setting (Opus 5.5 the
- * default, adaptive at effort low; Sonnet 5.5 between_tools; Haiku 5.5 disabled), the 300-token limit and the prompt
+ * default, adaptive at effort low, 800 tokens; Sonnet 5.5 between_tools and Haiku 5.5 disabled, 450 each), the prompt
  * passed through unchanged; the hidden OpenAI fallback when the server has no Claude key, when Claude fails before
  * its first words or ends with none (never after words, never on an abort); 'max_tokens' reported as 'length'; the
  * answering model reported through onModel; the fallback's log line carries ids and codes only.
@@ -121,7 +121,7 @@ afterEach(() => {
 });
 
 describe('compassChatStream (ADR-0196)', () => {
-  it('answers with Opus 5.5 by default: adaptive thinking, effort low, 300 tokens, the prompt unchanged', async () => {
+  it('answers with Opus 5.5 by default: adaptive thinking, effort low, 800 tokens, the prompt unchanged', async () => {
     const result = await run({});
     expect(result.text).toBe('Ask this.');
     expect(result.usage).toBe(CLAUDE_USAGE);
@@ -132,20 +132,25 @@ describe('compassChatStream (ADR-0196)', () => {
       model: 'claude-opus-5-5',
       system: 'SYSTEM PRIVATE',
       messages: [{ role: 'user', content: 'USER PRIVATE' }],
-      maxTokens: 300,
+      maxTokens: 800,
       thinking: { type: 'adaptive' },
       effort: 'low',
     });
   });
 
-  it('maps Sonnet and Haiku to their models with thinking off and no effort', async () => {
+  it('maps Sonnet and Haiku to their models with thinking off, no effort and 450 tokens', async () => {
     await run({ choice: 'sonnet' });
     await run({ choice: 'haiku' });
     expect(sent[0]).toMatchObject({
       model: 'claude-sonnet-5-5',
       thinking: { type: 'between_tools' },
+      maxTokens: 450,
     });
-    expect(sent[1]).toMatchObject({ model: 'claude-haiku-5-5', thinking: { type: 'disabled' } });
+    expect(sent[1]).toMatchObject({
+      model: 'claude-haiku-5-5',
+      thinking: { type: 'disabled' },
+      maxTokens: 450,
+    });
     expect('effort' in sent[0]!).toBe(false);
     expect('effort' in sent[1]!).toBe(false);
     expect(Object.keys(COMPASS_CLAUDE_SETTINGS)).toEqual(['opus', 'sonnet', 'haiku']);

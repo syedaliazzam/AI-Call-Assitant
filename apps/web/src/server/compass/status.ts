@@ -102,9 +102,15 @@ export class StatusStripper {
   /**
    * Ends the reply: a status line that never closed (a reply cut at its token limit) is dropped, never shown.
    *
+   * @param cut True when the reply stopped at its token limit (ADR-0196): a held end that could be the start of the
+   *            status line ("[[", "[[sta") is dropped too, with the blank line before it, instead of being shown.
    * @returns The rest of the text to show (may be '').
    */
-  end(): string {
+  end(cut = false): string {
+    if (cut && !this.inLine) {
+      const keep = holdFrom(this.held);
+      this.held = this.held.slice(0, keep);
+    }
     return this.drain(true);
   }
 
