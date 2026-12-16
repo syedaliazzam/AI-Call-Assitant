@@ -318,7 +318,7 @@ These map to Kite's existing format, length and tone values. Add "Balanced" only
 4. **Get help** ↗;
 5. **Private** (i), a toggle, the existing feature;
 6. **Meeting detect** (i), disabled, "Soon";
-7. **Zoom** + − ⟲;
+7. (**Zoom** + − ⟲, removed by ADR-0198);
 8. **Theme:** 3 icon buttons (light, dark, system);
 9. **Log out** (red text).
 
@@ -386,7 +386,7 @@ Both panels are dark translucent and follow the opacity and text-size settings.
 2. Dashboard ↗;
 3. Get help ↗;
 4. **Private** (i);
-5. **Zoom** + − ⟲;
+5. (**Zoom** + − ⟲, removed by ADR-0198);
 6. **Theme** (3 icons);
 7. **Opacity** + − ⟲;
 8. **Answer text size** + − ⟲;
