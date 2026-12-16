@@ -42,8 +42,8 @@ const BULLET_DELAY_MS = 1_500;
 /** Every request body the mocked /api/answer received, in order. */
 const received: AnswerRequest[] = [];
 
-/** ADR-0094: true while the mocked admin setting has the deeper model turned off. */
-let smartOff = false;
+/** ADR-0195: whether GET /api/models says the server has the GPT key (on for the model switch test only). */
+let gptLive = false;
 
 /**
  * Reads a request body.
@@ -67,9 +67,9 @@ async function serve(bundleDir: string): Promise<{ server: Server; origin: strin
   const server = createServer((req, res) => {
     void (async () => {
       if (req.url === '/api/models') {
-        // ADR-0094: the admin's switch, as GET /api/models says it.
+        // ADR-0094: the admin's switch, as GET /api/models says it; ADR-0195: and whether the GPT key is there.
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ deepModel: !smartOff }));
+        res.end(JSON.stringify({ deepModel: true, gptLive }));
         return;
       }
       if (req.method === 'POST' && req.url === '/api/answer') {
@@ -88,7 +88,12 @@ async function serve(bundleDir: string): Promise<{ server: Server; origin: strin
             },
             ms: { auth: 1, toStreamOpen: 2, streamOpenToFirstText: 3, toFirstText: 4, total: 5 },
             // ADR-0094: the tier that answered, as the real server says (fast when Smart is off).
-            model: request.model === 'smart' && !smartOff ? 'smart' : 'fast',
+            // ADR-0195: a GPT model answers as itself; a request that names Claude Haiku is the default's.
+            model: request.model?.startsWith('gpt-')
+              ? request.model
+              : gptLive
+                ? 'gpt-6-luna'
+                : 'fast',
           });
         if (request.mode === 'warm') {
           done();
@@ -583,6 +588,9 @@ test('an answer survives the parent re-rendering with a fresh session object (v1
 });
 
 test('ADR-0094: the overlay switches the model mid-call; the streaming answer finishes on the old one', async () => {
+  // ADR-0195: the server has the GPT key, so the lists offer the GPT live models only, and the session's saved
+  // Claude Haiku is shown as the default, GPT-6 Luna.
+  gptLive = true;
   await page.reload();
   await expect
     .poll(() => page.evaluate(() => window.kiteAnswerHarness.sessionModel()))
@@ -590,91 +598,75 @@ test('ADR-0094: the overlay switches the model mid-call; the streaming answer fi
   const compact = await page.context().newPage();
   await compact.goto(`${origin}/compact-harness`);
   const bar = compact.getByRole('toolbar', { name: 'Overlay controls' });
-  const chip = bar.getByRole('button', { name: 'Model: Haiku' });
+  const chip = bar.getByRole('button', { name: 'Model: Luna' });
   await expect(chip).toBeVisible();
   // Earlier tests saved answers for this session too: only the ones from here on are compared.
   const savedBefore = (await page.evaluate(() => window.kiteAnswerHarness.savedModels())).length;
   const savedSince = async () =>
     (await page.evaluate(() => window.kiteAnswerHarness.savedModels())).slice(savedBefore);
 
-  // An answer starts on Fast; while it streams (its bullets come 1.5 s later), Smart is picked on the chip.
+  // An answer starts on the default; while it streams (its bullets come 1.5 s later), GPT-5.6 Sol is picked.
   await page.evaluate(() => window.kiteAnswerHarness.addThem('WHAT ABOUT THE ONBOARDING FEE'));
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
   await compact.keyboard.press('Control+Enter');
   await expect(compact.getByRole('heading', { name: 'Answer line' })).toContainText(HEADLINE);
+  // The stored choice is sent as it is; the server reads it as the default (allowedModel()).
   expect(received.at(-1)).toMatchObject({ mode: 'answer', model: 'fast' });
   const warmsBefore = received.filter((body) => body.mode === 'warm').length;
   await chip.click();
   const popover = compact.getByRole('group', { name: 'Model' });
-  await expect(popover.getByRole('radio', { name: 'Claude Haiku (Recommended)' })).toHaveAttribute(
+  await expect(popover.getByRole('radio', { name: 'GPT-6 Luna (Recommended)' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await popover.getByRole('radio', { name: 'Claude Sonnet' }).click();
+  await expect(popover.getByRole('radio', { name: /Claude/ })).toHaveCount(0);
+  await popover.getByRole('radio', { name: 'GPT-5.6 Sol' }).click();
   await expect(popover).toHaveCount(0);
-  await expect(compact.getByRole('status').filter({ hasText: 'Claude Sonnet on' })).toHaveText(
-    'Claude Sonnet on',
+  await expect(compact.getByRole('status').filter({ hasText: 'GPT-5.6 Sol on' })).toHaveText(
+    'GPT-5.6 Sol on',
   );
-  await expect(bar.getByRole('button', { name: 'Model: Sonnet' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Model: 5.6 Sol' })).toBeVisible();
 
-  // The answer that was streaming finishes, on Fast, and is saved as Fast.
+  // The answer that was streaming finishes on the default, and is saved as the model that answered.
   await expect(page.getByRole('list', { name: 'Answer details' }).getByRole('listitem')).toHaveText(
     BULLETS,
     { timeout: 10_000 },
   );
-  await expect.poll(savedSince).toEqual(['fast']);
+  await expect.poll(savedSince).toEqual(['gpt-6-luna']);
   // The new model's cache is warmed in the background, and the switch is saved with the session.
   await expect
-    .poll(() => received.filter((body) => body.mode === 'warm' && body.model === 'smart').length)
+    .poll(
+      () => received.filter((body) => body.mode === 'warm' && body.model === 'gpt-5.6-sol').length,
+    )
     .toBeGreaterThan(0);
   expect(received.filter((body) => body.mode === 'warm').length).toBeGreaterThan(warmsBefore);
   await expect
     .poll(() => page.evaluate(() => window.kiteAnswerHarness.sessionModel()))
-    .toBe('smart');
+    .toBe('gpt-5.6-sol');
 
-  // The next answer uses Smart, and is saved as Smart.
+  // The next answer uses GPT-5.6 Sol, and is saved as it.
   await page.evaluate(() => window.kiteAnswerHarness.addThem('AND HOW LONG IS THE CONTRACT'));
   await compact.locator('body').click({ position: { x: 2, y: 2 } });
   await compact.keyboard.press('Control+Enter');
-  await expect.poll(() => received.at(-1)).toMatchObject({ mode: 'answer', model: 'smart' });
-  await expect.poll(savedSince, { timeout: 10_000 }).toEqual(['fast', 'smart']);
+  await expect.poll(() => received.at(-1)).toMatchObject({ mode: 'answer', model: 'gpt-5.6-sol' });
+  await expect.poll(savedSince, { timeout: 10_000 }).toEqual(['gpt-6-luna', 'gpt-5.6-sol']);
 
-  // Back to Fast from the ⋮ menu's Model row: the menu closes and the toast says so.
+  // Back to the default from the ⋮ menu's Model row: the menu closes and the toast says so.
   await compact.getByRole('button', { name: 'Overlay menu' }).click();
   const menu = compact.getByRole('group', { name: 'Overlay settings' });
   // The Model row opens its choices in place (17 Nov 2026).
-  await menu.getByRole('button', { name: 'Model: Claude Sonnet' }).click();
+  await menu.getByRole('button', { name: 'Model: GPT-5.6 Sol' }).click();
   const row = menu.getByRole('radiogroup', { name: 'Answer model' });
-  await expect(row.getByRole('radio', { name: 'Claude Sonnet' })).toHaveAttribute(
+  await expect(row.getByRole('radio', { name: 'GPT-5.6 Sol' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
-  await row.getByRole('radio', { name: 'Claude Haiku (Recommended)' }).click();
+  await row.getByRole('radio', { name: 'GPT-6 Luna (Recommended)' }).click();
   await expect(menu).toHaveCount(0);
-  await expect(compact.getByRole('status').filter({ hasText: 'Claude Haiku on' })).toBeVisible();
+  await expect(compact.getByRole('status').filter({ hasText: 'GPT-6 Luna on' })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.kiteAnswerHarness.sessionModel()))
-    .toBe('fast');
-
-  // An admin turns Smart off: picking it changes nothing and says so; Smart then shows disabled, with its
-  // tooltip drawn in the page.
-  smartOff = true;
-  const warmsOff = received.filter((body) => body.mode === 'warm').length;
-  await bar.getByRole('button', { name: 'Model: Haiku' }).click();
-  await popover.getByRole('radio', { name: 'Claude Sonnet' }).click();
-  await expect(
-    compact.getByRole('status').filter({ hasText: 'Claude Sonnet is turned off by your admin' }),
-  ).toBeVisible();
-  await bar.getByRole('button', { name: 'Model: Haiku' }).click();
-  const smart = popover.getByRole('radio', { name: 'Claude Sonnet' });
-  await expect(smart).toHaveAttribute('aria-disabled', 'true');
-  await smart.hover();
-  await expect(compact.getByRole('tooltip')).toHaveText('Turned off by your admin');
-  // Playwright waits for an aria-disabled control to be enabled; forced, the click lands and does nothing.
-  await smart.click({ force: true });
-  await expect(popover).toBeVisible();
-  expect(await page.evaluate(() => window.kiteAnswerHarness.sessionModel())).toBe('fast');
-  expect(received.filter((body) => body.mode === 'warm').length).toBe(warmsOff);
-  smartOff = false;
+    .toBe('gpt-6-luna');
+  gptLive = false;
   await compact.close();
 });

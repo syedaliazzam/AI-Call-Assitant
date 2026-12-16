@@ -1,13 +1,12 @@
 /**
- * Tests apps/web/app/api/answer/route.ts with Groq as the answer model (ADR-0095), with sign-in, the Anthropic
- * SDK and Groq's stream mocked: a Groq session's text answer streams from Groq with the same prompt Claude
- * gets and its done event says 'groq'; it is counted as a Groq request; a Groq failure before any text is
- * answered by Claude Haiku and recorded ('fallback'); a screenshot, a warm-up and Ask AI never go to Groq;
+ * Tests apps/web/app/api/answer/route.ts with a session still set to Groq (ADR-0095, hidden since ADR-0121), with
+ * sign-in, the Anthropic SDK and Groq's stream mocked. ADR-0195: Groq never answers any more: a Groq session's text
+ * answer is Claude Haiku's here (the file sets no live OpenAI key; with one it would be GPT-6 Luna's, see
+ * answer.gptLive.route.test.ts), even with Groq's switch on; a screenshot, a warm-up and Ask AI never go to Groq;
  * with Groq off (no key or the admin's switch), the answer is Claude Haiku's; the allow-list rejects any
  * other model. Logs carry ids, the reason and the model only, never text.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReplyResult } from '@/server/claude';
 import { fakeMessageStream } from '../../helpers/fakeClaude';
 
 /** Spy standing in for countRequest(): allows every request. */
@@ -71,7 +70,6 @@ vi.stubEnv('KITE_MODEL_SMART', 'claude-sonnet-5-5');
 vi.stubEnv('GROQ_API_KEY', 'test-groq-key');
 
 const { POST } = await import('../../../app/api/answer/route');
-const { GroqError } = await import('@/server/groq');
 
 /** A signed-in user. */
 const SIGNED_IN = { user: { id: 'u1', role: 'user', mustChangePassword: false } };
@@ -105,25 +103,6 @@ function post(body: unknown) {
   });
 }
 
-/**
- * A fake Groq reply.
- *
- * @param pieces Its text pieces.
- * @returns The generator.
- */
-async function* groqReply(...pieces: string[]): AsyncGenerator<string, ReplyResult, undefined> {
-  for (const piece of pieces) yield piece;
-  return {
-    usage: {
-      input_tokens: 10,
-      output_tokens: 3,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
-    },
-    stopReason: 'end_turn',
-  };
-}
-
 /** The chat question a Groq session asks. */
 const CHAT = { mode: 'chat', model: 'groq', session: SESSION, question: 'SECRET-QUESTION' };
 
@@ -141,36 +120,14 @@ beforeEach(() => {
 });
 
 describe('POST /api/answer with Groq (ADR-0095)', () => {
-  it("streams a Groq session's question from Groq, with Claude's prompt, and says 'groq'", async () => {
-    groqMock.mockImplementation(() => groqReply('[[call|general]]', 'Groq says hi.'));
-    const text = await (await POST(post(CHAT))).text();
-    expect(text).toContain('event: delta\ndata: {"text":"Groq says hi."}');
-    expect(text).toMatch(/event: done\ndata: \{[^\n]*"model":"groq"/);
-    expect(text).not.toContain('"fallback"');
-    expect(streamMock).not.toHaveBeenCalled();
-    const [input] = groqMock.mock.calls[0]!;
-    expect(input.model).toBe('openai/gpt-oss-120b');
-    expect(input.apiKey).toBe('test-groq-key');
-    // The same system blocks and messages Claude would get (the locked contract first).
-    const systemText = input.system.map((block: { text: string }) => block.text).join(' ');
-    expect(systemText).toContain('Company: Northwind Logistics');
-    expect(input.messages[0].content.at(-1).text).toContain('Question typed by the user');
-    expect(countRequestMock).toHaveBeenLastCalledWith('u1', undefined, { provider: 'groq' });
-  });
-
-  it('answers with Claude Haiku when Groq fails before any text, and records it', async () => {
-    groqMock.mockImplementation(async function* () {
-      throw new GroqError('http', 503);
-    });
+  it('ADR-0195: answers a Groq session with Claude Haiku (no GPT key here), even with Groq on', async () => {
     streamMock.mockReturnValue(fakeMessageStream({ pieces: ['Claude answers.'] }));
     const text = await (await POST(post(CHAT))).text();
     expect(text).toContain('Claude answers.');
-    expect(text).toMatch(/event: done\ndata: \{[^\n]*"model":"fast","fallback":"error"/);
+    expect(text).toMatch(/event: done\ndata: \{[^\n]*"model":"fast"/);
+    expect(text).not.toContain('"fallback"');
+    expect(groqMock).not.toHaveBeenCalled();
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
-    const warned = JSON.stringify(vi.mocked(console.warn).mock.calls);
-    expect(warned).toContain('groq fallback');
-    expect(warned).toContain('503');
-    expect(warned).not.toContain('SECRET');
   });
 
   it('keeps a screenshot, and any image, on Claude Haiku', async () => {

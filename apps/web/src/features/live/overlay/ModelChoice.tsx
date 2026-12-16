@@ -8,6 +8,8 @@
  *          the same words as AI preferences): Claude Haiku (Recommended) and
  *          Claude Sonnet for every account, with Gemini 3.5 Flash Lite for an account in the Gemini rollout
  *          (ADR-0099; ADR-0104 retired Gemini 3.6 Flash, ADR-0121 hid Groq, ADR-0163 retired the GPT models).
+ *          ADR-0195: while the server has the GPT key, the GPT live models only (GPT-6 Luna Recommended, the
+ *          default, whose chip ✦ is the normal colour like Claude Haiku's without the key).
  * Used by: src/features/live/overlay/LiveMenu.tsx, src/features/live/overlay/ControlBar.tsx,
  *          src/features/live/CompactView.tsx
  * Depends on: lucide-react, src/core/live/liveChannel.ts (CompactState), src/core/storage/types.ts
@@ -21,6 +23,7 @@
 
 import { Check, Sparkles } from 'lucide-react';
 import { forwardRef, type RefObject } from 'react';
+import { GPT_LIVE_DEFAULT } from '@kite/shared';
 import type { CompactState } from '@/core/live/liveChannel';
 import { modelChoices, modelEntry, modelOff as modelOffFor } from '@/core/session/modelChoices';
 import type { AnswerModel } from '@/core/storage/types';
@@ -263,6 +266,8 @@ export function ModelChip({
   onToggle: () => void;
 }) {
   const name = modelName(model);
+  // ADR-0195: the default is GPT-6 Luna while the server has the GPT key, Claude Haiku without it.
+  const isDefault = model === GPT_LIVE_DEFAULT || model === 'fast';
   return (
     <button
       ref={buttonRef}
@@ -275,7 +280,7 @@ export function ModelChip({
       aria-expanded={open}
       data-tip={`Model: ${modelEntry(model).label}`}
       data-model-chip={model}
-      className={`${word ? `${PILL} gap-1 pr-1` : `${ICON_BUTTON} relative`} ${model !== 'fast' ? 'text-ui-text ring-1 ring-inset ring-ui-accent-fill' : 'text-ui-text'}`}
+      className={`${word ? `${PILL} gap-1 pr-1` : `${ICON_BUTTON} relative`} ${!isDefault ? 'text-ui-text ring-1 ring-inset ring-ui-accent-fill' : 'text-ui-text'}`}
       onClick={onToggle}
       disabled={disabled}
     >
@@ -284,8 +289,8 @@ export function ModelChip({
           dims the chip, with the same disabled:opacity-50 as every bar button. */}
       <span
         aria-hidden="true"
-        data-model-icon={model !== 'fast' ? 'accent' : 'normal'}
-        className={`inline-flex ${model !== 'fast' ? 'text-ui-accent' : 'text-ui-text'}`}
+        data-model-icon={!isDefault ? 'accent' : 'normal'}
+        className={`inline-flex ${!isDefault ? 'text-ui-accent' : 'text-ui-text'}`}
       >
         <Sparkles size={15} strokeWidth={1.75} />
       </span>

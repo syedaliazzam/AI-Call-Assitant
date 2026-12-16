@@ -5,6 +5,8 @@
  * the same way, and Groq is off whatever it says when the server has no Groq key. ADR-0099: Gemini
  * has a switch, is on only for the accounts in KITE_ANSWER_MODELS_USERS with its key, and
  * allowedModel() falls back to the fast model for any model that is off. ADR-0163: the GPT models always do.
+ * ADR-0195: allowedModel() offers the GPT live models only while their key is set (anything else is GPT-6 Luna),
+ * Claude Haiku without it, and the rollout's Gemini model; allowedTier() is gone.
  * ADR-0188: the web search switch for live answers is on unless an admin turns it off (the default since 14 Dec
  * 2026), and stays on when the setting cannot be read.
  */
@@ -36,7 +38,6 @@ vi.mock('@/server/db', () => ({
 
 import {
   allowedModel,
-  allowedTier,
   getDeepModelEnabled,
   getGptLiveEnabled,
   getProviderEnabled,
@@ -68,15 +69,6 @@ describe('parseDeepModelEnabled', () => {
     expect(parseDeepModelEnabled(undefined)).toBe(true);
     expect(parseDeepModelEnabled('true')).toBe(true);
     expect(parseDeepModelEnabled('false')).toBe(false);
-  });
-});
-
-describe('allowedTier', () => {
-  it('falls back to the fast model only for the deeper one while it is off', () => {
-    expect(allowedTier('smart', false)).toBe('fast');
-    expect(allowedTier('smart', true)).toBe('smart');
-    expect(allowedTier('fast', false)).toBe('fast');
-    expect(allowedTier('fast', true)).toBe('fast');
   });
 });
 
@@ -118,13 +110,6 @@ describe('setDeepModelEnabled', () => {
 });
 
 describe('Groq (ADR-0095)', () => {
-  it('falls back to the fast model while Groq is off, and never gives Groq to an older caller', () => {
-    expect(allowedTier('groq', true, false)).toBe('fast');
-    expect(allowedTier('groq', true, true)).toBe('groq');
-    expect(allowedTier('groq', true)).toBe('fast');
-    expect(allowedTier('smart', false, true)).toBe('fast');
-  });
-
   it('is on when the server has a key and no admin turned it off', async () => {
     rows.select.mockResolvedValue([]);
     expect(await getGroqEnabled(1_000)).toBe(true);
@@ -187,23 +172,23 @@ describe('Gemini (ADR-0099)', () => {
     expect(await getGroqSwitch()).toBe(true);
   });
 
-  it('falls back to the fast model for any model that is off', () => {
-    const allOn = { smart: true, groq: true, gemini: true };
-    expect(allowedModel('gemini-lite', allOn)).toBe('gemini-lite');
+  it('without the GPT key, answers every model that is not the allowed Gemini one with Claude Haiku', () => {
+    const noGpt = { smart: true, groq: true, gemini: true };
+    expect(allowedModel('gemini-lite', noGpt)).toBe('gemini-lite');
     // ADR-0163: the retired GPT models are never used, even with every switch on.
-    expect(allowedModel('gpt-luna', allOn)).toBe('fast');
-    expect(allowedModel('gpt-terra', allOn)).toBe('fast');
-    expect(allowedModel('gemini-lite', { ...allOn, gemini: false })).toBe('fast');
+    expect(allowedModel('gpt-luna', noGpt)).toBe('fast');
+    expect(allowedModel('gpt-terra', noGpt)).toBe('fast');
+    expect(allowedModel('gemini-lite', { ...noGpt, gemini: false })).toBe('fast');
     // ADR-0104: the retired Gemini 3.6 Flash is never used, even with every switch on.
-    expect(allowedModel('gemini-flash', allOn)).toBe('fast');
-    expect(allowedModel('groq', { ...allOn, groq: false })).toBe('fast');
-    expect(allowedModel('smart', { ...allOn, smart: false })).toBe('fast');
-    // The older form never gives a Gemini model.
-    expect(allowedTier('gemini-lite', true, true)).toBe('fast');
+    expect(allowedModel('gemini-flash', noGpt)).toBe('fast');
+    // ADR-0195: Groq and Claude Sonnet are no longer live-answer choices, whatever their switches say.
+    expect(allowedModel('groq', noGpt)).toBe('fast');
+    expect(allowedModel('smart', noGpt)).toBe('fast');
+    expect(allowedModel('fast', noGpt)).toBe('fast');
   });
 });
 
-describe('the GPT live choices (ADR-0191, ADR-0192)', () => {
+describe('the GPT live choices (ADR-0191, ADR-0192, ADR-0195)', () => {
   it('are on for every account while the live key is set, off for everyone without it, and read no setting', () => {
     // Outside the rollout list, and with no list at all: on.
     expect(getGptLiveEnabled({ KITE_ANSWER_MODELS_USERS: 'u1' })).toBe(true);
@@ -220,16 +205,33 @@ describe('the GPT live choices (ADR-0191, ADR-0192)', () => {
     expect(moreModelsFor('u2', env)).toBe(false);
   });
 
-  it('fall back to the fast model unless allowed, apart from Gemini; the retired ids stay retired', () => {
+  it('ADR-0195: with the key, keep an offered GPT model and answer everything else with GPT-6 Luna', () => {
     const allOn = { smart: true, groq: true, gemini: true, openai: true };
     expect(allowedModel('gpt-6-luna', allOn)).toBe('gpt-6-luna');
     expect(allowedModel('gpt-5.6-sol', allOn)).toBe('gpt-5.6-sol');
+    expect(allowedModel('gpt-6.1-sol', allOn)).toBe('gpt-6.1-sol');
+    // Saved Claude choices and removed models are read as the default (no migration).
+    for (const saved of [
+      'fast',
+      'smart',
+      'groq',
+      'gemini-flash',
+      'gpt-luna',
+      'gpt-terra',
+    ] as const) {
+      expect(allowedModel(saved, allOn)).toBe('gpt-6-luna');
+    }
+    // Gemini stays allowlist-only: itself inside the rollout, the GPT default outside it.
+    expect(allowedModel('gemini-lite', allOn)).toBe('gemini-lite');
+    expect(allowedModel('gemini-lite', { ...allOn, gemini: false })).toBe('gpt-6-luna');
+  });
+
+  it('ADR-0195: without the key, every GPT choice is Claude Haiku (an older caller that does not say too)', () => {
+    const allOn = { smart: true, groq: true, gemini: true, openai: true };
     expect(allowedModel('gpt-6-luna', { ...allOn, openai: false })).toBe('fast');
-    // An older caller that does not say: off.
+    expect(allowedModel('gpt-6.1-sol', { ...allOn, openai: false })).toBe('fast');
     expect(allowedModel('gpt-6-luna', { smart: true, groq: true, gemini: true })).toBe('fast');
     expect(allowedModel('gemini-lite', { ...allOn, openai: false })).toBe('gemini-lite');
-    expect(allowedModel('gpt-luna', allOn)).toBe('fast');
-    expect(allowedModel('gpt-terra', allOn)).toBe('fast');
   });
 });
 

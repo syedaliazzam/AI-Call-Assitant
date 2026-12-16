@@ -4,7 +4,8 @@
  * its text and finishes with the usage (cached tokens as cache reads), the stop reason and the reasoning tokens;
  * the request carries the choice's model and reasoning setting, store: false, the cache key and usage in the
  * stream, with the key in a header only; an HTTP error is a ProviderError with the status only; the warm-up asks
- * for OPENAI_WARM_MAX_TOKENS; each GPT live choice maps to one model and one setting. fetch is faked: no network.
+ * for OPENAI_WARM_MAX_TOKENS; each GPT live choice maps to one model and one setting (ADR-0195: GPT-6.1 Sol reasoning
+ * low with an 8 s fallback wait). fetch is faked: no network.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { GPT_LIVE_MODELS } from '@kite/shared';
@@ -15,11 +16,12 @@ import {
   GPT_LIVE_SETTINGS,
   OPENAI_CHAT_URL,
   OPENAI_WARM_MAX_TOKENS,
+  SLOW_GPT_FIRST_TOKEN_MS,
   streamOpenAILiveReply,
   toOpenAIMessages,
   warmOpenAILive,
 } from '@/server/openaiLive';
-import { ProviderError } from '@/server/providerStream';
+import { FIRST_TOKEN_MS, ProviderError } from '@/server/providerStream';
 
 /**
  * A fetch whose reply streams the given server-sent-events lines.
@@ -239,11 +241,23 @@ describe('warmOpenAILive', () => {
 });
 
 describe('GPT_LIVE_SETTINGS', () => {
-  it('maps every GPT live choice to one model with reasoning none (ADR-0191)', () => {
+  it('maps every GPT live choice to one model, its lowest reasoning and its fallback wait (ADR-0191, ADR-0195)', () => {
     expect(Object.keys(GPT_LIVE_SETTINGS).sort()).toEqual([...GPT_LIVE_MODELS].sort());
-    for (const setting of Object.values(GPT_LIVE_SETTINGS)) {
-      expect(setting.model).toMatch(/^gpt-/);
-      expect(setting.reasoning).toBe('none');
+    for (const setting of Object.values(GPT_LIVE_SETTINGS)) expect(setting.model).toMatch(/^gpt-/);
+    // The fast two: reasoning none and the usual 4 s wait.
+    for (const id of ['gpt-6-luna', 'gpt-5.6-sol'] as const) {
+      expect(GPT_LIVE_SETTINGS[id]).toMatchObject({
+        reasoning: 'none',
+        firstTokenMs: FIRST_TOKEN_MS,
+      });
     }
+    // GPT-6.1 Sol refuses 'none', and its measured p95 first word (3.6 s) is near 4 s: 8 s.
+    expect(GPT_LIVE_SETTINGS['gpt-6.1-sol']).toMatchObject({
+      model: 'gpt-6.1-sol',
+      reasoning: 'low',
+      firstTokenMs: SLOW_GPT_FIRST_TOKEN_MS,
+    });
+    expect(FIRST_TOKEN_MS).toBe(4_000);
+    expect(SLOW_GPT_FIRST_TOKEN_MS).toBe(8_000);
   });
 });

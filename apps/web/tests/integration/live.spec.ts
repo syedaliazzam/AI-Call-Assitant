@@ -1235,7 +1235,7 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
     // ADR-0085: no Answer language in the compact view.
     // ADR-0094: the Model row (its group, and one row naming the model; its choices open in place).
     'Model',
-    'Model: Claude Haiku (Recommended)',
+    'Model: Claude Haiku',
     'Auto answer',
     'Answer preferences',
     'Edit session',
@@ -1246,9 +1246,9 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
     'Reset position',
   ]);
   // The Model row opens its choices in place, and shuts again after a pick.
-  await menu.getByRole('button', { name: 'Model: Claude Haiku (Recommended)' }).click();
+  await menu.getByRole('button', { name: 'Model: Claude Haiku' }).click();
   await expect(menu.getByRole('radiogroup', { name: 'Answer model' })).toBeVisible();
-  await menu.getByRole('button', { name: 'Model: Claude Haiku (Recommended)' }).click();
+  await menu.getByRole('button', { name: 'Model: Claude Haiku' }).click();
   await expect(menu.getByRole('radiogroup', { name: 'Answer model' })).toBeHidden();
 
   await expect(menu.getByRole('slider', { name: 'Overlay opacity' })).toBeVisible();
@@ -1757,7 +1757,7 @@ function barControls(clickThrough: boolean): readonly BarControl[] {
     { role: 'button', name: /^Recording, /, tip: 'Stop recording · Ctrl+Alt+R' },
     { role: 'switch', name: 'Auto answer', tip: 'Auto answer: Off' },
     // ADR-0094: the model chip.
-    { role: 'button', name: 'Model: Haiku', tip: 'Model: Claude Haiku (Recommended)' },
+    { role: 'button', name: 'Model: Haiku', tip: 'Model: Claude Haiku' },
     ...(clickThrough ? [CLICK_THROUGH_CONTROL] : []),
     { role: 'img', name: 'Drag here to move', tip: 'Drag to move · Ctrl+Shift+Arrows' },
     { role: 'button', name: 'Shrink to an icon', tip: 'Shrink to an icon' },
@@ -2274,24 +2274,30 @@ test('ADR-0094: the model chip sits next to Auto and gives way without pushing o
   await watched.context.close();
 });
 
-test('ADR-0094: the chip and ⋮ open the model choice; Smart off shows its tooltip; the toast stays in the window', async () => {
+test('ADR-0094: the chip and ⋮ open the model choice; an off row shows its tooltip; the toast stays in the window', async () => {
   for (const position of ['top-center', 'bottom-left'] as const) {
-    const watched = await openDesktopOverlay(DESKTOP_OVERLAY.default, `&position=${position}`);
+    // ADR-0195: the server has the GPT key, and the call is on the default, GPT-6 Luna.
+    const watched = await openDesktopOverlay(
+      DESKTOP_OVERLAY.default,
+      `&position=${position}&gpt=on&model=gpt-6-luna`,
+    );
     const { page } = watched;
     const up = position === 'bottom-left';
     const bar = page.getByRole('toolbar', { name: 'Overlay controls' });
     const barBox = (await bar.boundingBox())!;
 
     // The chip's tooltip names the model, inside the window.
-    await bar.getByRole('button', { name: 'Model: Haiku' }).hover();
-    await expect(page.getByRole('tooltip')).toHaveText('Model: Claude Haiku (Recommended)');
+    await bar.getByRole('button', { name: 'Model: Luna' }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Model: GPT-6 Luna (Recommended)');
 
     // The chip's popover: under the chip (above it on the bottom row), the current model checked.
-    await bar.getByRole('button', { name: 'Model: Haiku' }).click();
+    await bar.getByRole('button', { name: 'Model: Luna' }).click();
     const popover = page.getByRole('group', { name: 'Model' });
     await expect(popover.getByRole('radio', { checked: true })).toHaveAccessibleName(
-      'Claude Haiku (Recommended)',
+      'GPT-6 Luna (Recommended)',
     );
+    // ADR-0195: the GPT live models only.
+    await expect(popover.getByRole('radio')).toHaveCount(3);
     const placed = await insideWindow(page, '[data-menu="model"]');
     expect(placed.inside, `${position}: the popover is inside the window`).toBe(true);
     if (up) expect(placed.bottom).toBeLessThanOrEqual(Math.round(barBox.y));
@@ -2299,12 +2305,12 @@ test('ADR-0094: the chip and ⋮ open the model choice; Smart off shows its tool
     if (SHOT_DIR)
       await page.screenshot({ path: path.join(SHOT_DIR, `overlay-model-chip-${position}.png`) });
 
-    // Picking Smart sends the command; once the live page has switched, the toast shows inside the window.
-    await popover.getByRole('radio', { name: 'Claude Sonnet' }).click();
-    expect(await watched.log()).toContainEqual({ type: 'model', model: 'smart' });
-    const toast = page.getByRole('status').filter({ hasText: 'Claude Sonnet on' });
-    await expect(toast).toHaveText('Claude Sonnet on');
-    await expect(bar.getByRole('button', { name: 'Model: Sonnet' })).toBeVisible();
+    // Picking another model sends the command; once the live page has switched, the toast shows inside the window.
+    await popover.getByRole('radio', { name: 'GPT-5.6 Sol' }).click();
+    expect(await watched.log()).toContainEqual({ type: 'model', model: 'gpt-5.6-sol' });
+    const toast = page.getByRole('status').filter({ hasText: 'GPT-5.6 Sol on' });
+    await expect(toast).toHaveText('GPT-5.6 Sol on');
+    await expect(bar.getByRole('button', { name: 'Model: 5.6 Sol' })).toBeVisible();
     expect((await insideWindow(page, '[data-toast="model"]')).inside, `${position}: toast`).toBe(
       true,
     );
@@ -2318,13 +2324,13 @@ test('ADR-0094: the chip and ⋮ open the model choice; Smart off shows its tool
     // It hides by itself after 3 s.
     await expect(toast).toHaveCount(0, { timeout: 5_000 });
 
-    // The ⋮ menu's Model row shows the same choice, Smart now checked.
+    // The ⋮ menu's Model row shows the same choice, GPT-5.6 Sol now checked.
     await page.getByRole('button', { name: 'Overlay menu' }).click();
     const settings = page.getByRole('group', { name: 'Overlay settings' });
     // The Model row opens its choices in place (17 Nov 2026).
-    await settings.getByRole('button', { name: 'Model: Claude Sonnet' }).click();
+    await settings.getByRole('button', { name: 'Model: GPT-5.6 Sol' }).click();
     const row = settings.getByRole('radiogroup', { name: 'Answer model' });
-    await expect(row.getByRole('radio', { checked: true })).toHaveAccessibleName('Claude Sonnet');
+    await expect(row.getByRole('radio', { checked: true })).toHaveAccessibleName('GPT-5.6 Sol');
     await row.scrollIntoViewIfNeeded();
     if (SHOT_DIR)
       await page.screenshot({ path: path.join(SHOT_DIR, `overlay-model-menu-${position}.png`) });
@@ -2332,34 +2338,35 @@ test('ADR-0094: the chip and ⋮ open the model choice; Smart off shows its tool
     await watched.context.close();
   }
 
-  // An admin has turned Smart off: it is disabled in both places, with the tooltip drawn in the page.
+  // ADR-0195: Claude Sonnet is in no list; a row that is off (here the rollout's Gemini row, turned off) is
+  // disabled in both places, with the tooltip drawn in the page.
   const watched = await openDesktopOverlay(
     DESKTOP_OVERLAY.default,
-    '&position=top-center&smart=off',
+    '&position=top-center&gpt=on&model=gpt-6-luna&more=on',
   );
   const { page } = watched;
   const bar = page.getByRole('toolbar', { name: 'Overlay controls' });
-  await bar.getByRole('button', { name: 'Model: Haiku' }).click();
+  await bar.getByRole('button', { name: 'Model: Luna' }).click();
   const smart = page
     .getByRole('group', { name: 'Model' })
-    .getByRole('radio', { name: 'Claude Sonnet' });
+    .getByRole('radio', { name: 'Gemini 3.5 Flash Lite' });
   await expect(smart).toHaveAttribute('aria-disabled', 'true');
   await smart.hover();
   await expect(page.getByRole('tooltip')).toHaveText('Turned off by your admin');
   expect((await insideWindow(page, '[role="tooltip"]')).inside).toBe(true);
   if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'overlay-model-admin-off.png') });
   await smart.click({ force: true });
-  expect(await watched.log()).not.toContainEqual({ type: 'model', model: 'smart' });
+  expect(await watched.log()).not.toContainEqual({ type: 'model', model: 'gemini-lite' });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Overlay menu' }).click();
   // The Model row opens its choices in place (17 Nov 2026).
   await page
     .getByRole('group', { name: 'Overlay settings' })
-    .getByRole('button', { name: 'Model: Claude Haiku (Recommended)' })
+    .getByRole('button', { name: 'Model: GPT-6 Luna (Recommended)' })
     .click();
   const menuSmart = page
     .getByRole('radiogroup', { name: 'Answer model' })
-    .getByRole('radio', { name: 'Claude Sonnet' });
+    .getByRole('radio', { name: 'Gemini 3.5 Flash Lite' });
   await expect(menuSmart).toHaveAttribute('aria-disabled', 'true');
   await menuSmart.hover();
   await expect(page.getByRole('tooltip')).toHaveText('Turned off by your admin');

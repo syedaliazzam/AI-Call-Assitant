@@ -1,7 +1,7 @@
 /**
  * File: apps/web/src/server/openaiLive.ts
  * Purpose: The ONLY place live answers talk to OpenAI (ADR-0191: the GPT live choices, for the accounts in the
- *          rollout). Streams a live answer through OpenAI's Chat Completions API from the same prompt the Claude
+ *          rollout; ADR-0192, ADR-0195: every account, the only live-answer models). Streams a live answer through OpenAI's Chat Completions API from the same prompt the Claude
  *          answers use (locked contract, global prompt, user preferences, end reminder, the web search's results),
  *          turned into OpenAI messages, screenshots included; and warms OpenAI's prompt cache for a call.
  * Used by: app/api/answer/route.ts (through withFirstTokenFallback() in server/providerStream.ts)
@@ -14,8 +14,8 @@
  * reads this one (tests/unit/server/openaiKey.test.ts). The caller passes the live key (env.ts getOpenAILiveEnv()).
  *
  * Plain fetch with the shared server-sent-events reader, so OpenAI needs no extra dependency (as Groq and
- * Gemini). Latency settings: each choice's own reasoning setting (GPT_LIVE_SETTINGS; both choices use 'none',
- * the lowest they take), streaming on, and prompt_cache_key set to a hash of the account id so an account's
+ * Gemini). Latency settings: each choice's own reasoning setting and first-text wait (GPT_LIVE_SETTINGS: the
+ * lowest reasoning each takes), streaming on, and prompt_cache_key set to a hash of the account id so an account's
  * warm-ups and answers reach the same prompt cache. `store: false` keeps the requests out of OpenAI's stored completions.
  * Nothing here logs prompt or answer text; errors carry an HTTP status only.
  */
@@ -23,7 +23,7 @@ import 'server-only';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AnswerUsage, GptLiveModel } from '@kite/shared';
 import type { ReplyResult } from './claude';
-import { postJson, readSseJson, toStopReason } from './providerStream';
+import { FIRST_TOKEN_MS, postJson, readSseJson, toStopReason } from './providerStream';
 
 /** OpenAI's Chat Completions endpoint. */
 export const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions';
@@ -37,7 +37,15 @@ export interface GptLiveSetting {
   model: string;
   /** The reasoning setting. */
   reasoning: OpenAIReasoning;
+  /**
+   * ADR-0195: how long it has to send its first text before Claude Haiku answers instead (ms): FIRST_TOKEN_MS (4 s)
+   * for a fast model, about twice its measured p95 first word for a slower one.
+   */
+  firstTokenMs: number;
 }
+
+/** ADR-0195: the wait for a slower GPT model (GPT-6.1 Sol: first word p50 2.2 s, p95 3.6 s on 16 Dec 2026). */
+export const SLOW_GPT_FIRST_TOKEN_MS = 8_000;
 
 /**
  * ADR-0191: each GPT live choice's exact model and reasoning setting. Fixed here rather than read from
@@ -48,8 +56,17 @@ export interface GptLiveSetting {
  * first text before Claude Haiku answers instead (providerStream.ts).
  */
 export const GPT_LIVE_SETTINGS: Readonly<Record<GptLiveModel, GptLiveSetting>> = {
-  'gpt-6-luna': { model: 'gpt-6-luna', reasoning: 'none' },
-  'gpt-5.6-sol': { model: 'gpt-5.6-sol', reasoning: 'none' },
+  // ADR-0195, measured 16 Dec 2026 (R1–R18 ×2): the slowest first words were 1.1 s (GPT-6 Luna) and 2.2 s
+  // (GPT-5.6 Sol), so the 4 s wait leaves about twice that.
+  'gpt-6-luna': { model: 'gpt-6-luna', reasoning: 'none', firstTokenMs: FIRST_TOKEN_MS },
+  'gpt-5.6-sol': { model: 'gpt-5.6-sol', reasoning: 'none', firstTokenMs: FIRST_TOKEN_MS },
+  // ADR-0195: GPT-6.1 Sol refuses 'none' (HTTP 400); 'low' is the lowest it takes. Its p95 first word (3.6 s) sits
+  // at the 4 s cutoff (1 of 36 runs fell back), so it waits 8 s.
+  'gpt-6.1-sol': {
+    model: 'gpt-6.1-sol',
+    reasoning: 'low',
+    firstTokenMs: SLOW_GPT_FIRST_TOKEN_MS,
+  },
 };
 
 /**

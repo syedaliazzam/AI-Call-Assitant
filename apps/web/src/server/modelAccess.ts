@@ -19,7 +19,7 @@
  *               (Gemini); ADR-0104 (Gemini 3.6 Flash retired); ADR-0163 (the GPT models retired)
  */
 import 'server-only';
-import { isRetiredModel, providerOf, type AnswerModel } from '@kite/shared';
+import { liveAnswerModel, type AnswerModel } from '@kite/shared';
 import { eq } from 'drizzle-orm';
 import { db } from './db';
 import { getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from './env';
@@ -264,41 +264,19 @@ export interface ModelAllowance {
 }
 
 /**
- * ADR-0099: the model a session's request really uses: any model that is off (an admin's switch, no key, or,
- * for Gemini, not in the rollout) falls back to the fast one (Claude Haiku), so the call keeps working. ADR-0104: a
- * retired model (Gemini 3.6 Flash; ADR-0163: the GPT models) always does. ADR-0191: a GPT live choice that is off
- * (ADR-0192: no key on the server) does too.
+ * The model a session's live request really uses. ADR-0195: the GPT live models only, while the server has their
+ * key: an offered GPT model stays itself, and anything else (Claude Haiku, Claude Sonnet, Groq, a retired model,
+ * or no model at all) is answered by the default GPT model (GPT_LIVE_DEFAULT). Without the key, everything is
+ * Claude Haiku. A Gemini model stays itself for an account in the Gemini rollout (ADR-0099, ADR-0102). The admin's
+ * Smart and Groq switches no longer matter here: neither is offered for live answers.
  *
- * @param requested The model the session asked for.
- * @param allowed   Which models are on.
+ * @param requested The model the session asked for ('fast' when it named none).
+ * @param allowed   Which models are on (smart and groq are kept for older callers and ignored).
  * @returns The model to use.
  * Called from: POST in app/api/answer/route.ts; tests
  */
 export function allowedModel(requested: AnswerModel, allowed: ModelAllowance): AnswerModel {
-  const provider = providerOf(requested);
-  // ADR-0104: no longer offered; an older session or page may still ask for it.
-  if (isRetiredModel(requested)) return 'fast';
-  if (requested === 'smart' && !allowed.smart) return 'fast';
-  if (provider === 'groq' && !allowed.groq) return 'fast';
-  if (provider === 'gemini' && !allowed.gemini) return 'fast';
-  // ADR-0191: the retired GPT ids returned above; this is the GPT live choices.
-  if (provider === 'openai' && allowed.openai !== true) return 'fast';
-  return requested;
-}
-
-/**
- * The model a session's request really uses: the deeper one, or Groq, falls back to the fast one when it is
- * off. The Ask AI page does not choose a model per session, so this does not apply to it.
- *
- * @param requested The model the session asked for.
- * @param enabled   Whether the deeper model is on.
- * @param groq      Whether Groq is on (ADR-0095; default false, so an older caller never gets Groq).
- * @returns The model to use.
- * Called from: tests (the answer route uses allowedModel(), ADR-0099)
- */
-export function allowedTier(requested: AnswerModel, enabled: boolean, groq = false): AnswerModel {
-  // ADR-0099: the Gemini models are never on through this older form.
-  return allowedModel(requested, { smart: enabled, groq, gemini: false });
+  return liveAnswerModel(requested, { openai: allowed.openai === true, gemini: allowed.gemini });
 }
 
 /**

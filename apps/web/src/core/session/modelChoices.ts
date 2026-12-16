@@ -7,18 +7,28 @@
  *          ADR-0163: the GPT models retired). Every account sees it; the Gemini row only the accounts
  *          in the Gemini rollout (KITE_ANSWER_MODELS_USERS). Also which choices are off for this account (an
  *          admin's switch, no server key). ADR-0191: the GPT live choices after Claude Sonnet; ADR-0192: in every
- *          account's list while the server has their key (and left out of every list without it).
+ *          account's list while the server has their key (and left out of every list without it). ADR-0195: the
+ *          GPT live models are the only live-answer choices while the server has their key (GPT-6 Luna
+ *          Recommended, the default); without it, Claude Haiku only. A saved choice the list does not offer is
+ *          read as the default (chosenModel()).
  * Used by: src/features/session-setup/labels.ts, src/features/session-setup/PreferencesStep.tsx,
  *          src/features/settings/Settings.tsx, src/features/review/SessionReview.tsx,
  *          src/features/live/overlay/ModelChoice.tsx, src/features/live/LiveAnswers.tsx
- * Depends on: @kite/shared (AnswerModel, providerOf), ./modelAccess.ts (AnswerModelAccess)
+ * Depends on: @kite/shared (AnswerModel, providerOf, liveAnswerModel), ./modelAccess.ts (AnswerModelAccess)
  * Architecture: docs/decisions/ADR-0099-gemini-and-openai-answer-models.md;
+ *               docs/decisions/ADR-0195-gpt-live-models-only.md;
  *               docs/decisions/ADR-0163-gpt-retired-from-the-call-assistant.md;
  *               docs/decisions/ADR-0104-gemini-flash-lite-stays-in-rollout.md; ADR-0094; ADR-0095
  *
  * No React here (core/): plain data and pure functions.
  */
-import { isHiddenModel, isRetiredModel, providerOf, type AnswerModel } from '@kite/shared';
+import {
+  isHiddenModel,
+  isRetiredModel,
+  liveAnswerModel,
+  providerOf,
+  type AnswerModel,
+} from '@kite/shared';
 import type { AnswerModelAccess } from './modelAccess';
 
 /** One model choice. */
@@ -54,60 +64,80 @@ function entry(value: AnswerModel, name: string, title: string, tag = ''): Model
  * the Gemini rollout; see STANDARD_MODEL_CHOICES). ADR-0104: Gemini 3.6 Flash, and ADR-0163: the GPT models, are
  * retired and not listed (a session still set to one is named and answered as Claude Haiku); "Recommended" is on Claude Haiku, the default, which the
  * 18 Nov 2026 measurement found quickest, cheapest and best-scoring (it was on Gemini 3.5 Flash Lite, the
- * candidate measured).
+ * candidate measured). ADR-0195: this is now the table that names every model (the chip, the review, the latency
+ * page); the lists come from modelChoices(). "Recommended" is on GPT-6 Luna, the default (16 Dec 2026), and
+ * Claude Sonnet is in no list.
  */
 export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gemini-lite', 'Flash Lite', 'Gemini 3.5 Flash Lite'),
-  entry('fast', 'Haiku', 'Claude Haiku', 'Recommended'),
+  entry('fast', 'Haiku', 'Claude Haiku'),
   entry('smart', 'Sonnet', 'Claude Sonnet'),
-  // ADR-0191: the GPT live choices (each is one model with reasoning 'none'); ADR-0192: every account, while
-  // the server has their key (modelChoices()).
-  entry('gpt-6-luna', 'Luna', 'GPT-6 Luna'),
+  // ADR-0191: the GPT live choices; ADR-0192: every account, while the server has their key (modelChoices()).
+  // ADR-0195: GPT-6.1 Sol added (reasoning 'low', the lowest it takes).
+  entry('gpt-6-luna', 'Luna', 'GPT-6 Luna', 'Recommended'),
   entry('gpt-5.6-sol', '5.6 Sol', 'GPT-5.6 Sol'),
+  entry('gpt-6.1-sol', '6.1 Sol', 'GPT-6.1 Sol'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
   // still set to it is named and answered as Claude Haiku until it is moved (retireModels.ts).
 ];
 
 /**
- * ADR-0102: the choices for every account outside the Gemini rollout: the same list, words and order without
- * the Gemini rows (ADR-0163: Claude Haiku, Claude Sonnet; ADR-0192: and the GPT live choices).
- */
-export const STANDARD_MODEL_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
-  (choice) => providerOf(choice.value) !== 'gemini',
-);
-
-/**
- * Whether a choice is one of the GPT live choices (ADR-0191).
+ * Finds one entry of the table.
  *
- * @param choice The entry.
- * @returns True for a GPT live choice.
- * Called from: modelChoices()
+ * @param value The stored value.
+ * @returns Its entry.
+ * Called from: the lists below
  */
-function isGptChoice(choice: ModelChoiceEntry): boolean {
-  return providerOf(choice.value) === 'openai';
+function choiceOf(value: AnswerModel): ModelChoiceEntry {
+  return ROLLOUT_MODEL_CHOICES.find((choice) => choice.value === value)!;
 }
 
-/** ADR-0192: the two lists without the GPT live choices, for when the server has no key for them. */
-const ROLLOUT_WITHOUT_GPT = ROLLOUT_MODEL_CHOICES.filter((choice) => !isGptChoice(choice));
-const STANDARD_WITHOUT_GPT = STANDARD_MODEL_CHOICES.filter((choice) => !isGptChoice(choice));
+/** Claude Haiku's entry: the name of any value not in the table. */
+const HAIKU_CHOICE: ModelChoiceEntry = choiceOf('fast');
 
-/** Claude Haiku's entry: the default model, and the name of any value not in the list. */
-const HAIKU_CHOICE: ModelChoiceEntry = ROLLOUT_MODEL_CHOICES.find(
-  (choice) => choice.value === 'fast',
-)!;
+/** ADR-0102: the Gemini rows, only for an account in the Gemini rollout. */
+const GEMINI_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
+  (choice) => providerOf(choice.value) === 'gemini',
+);
+
+/** ADR-0195: the live-answer choices while the server has the GPT key: the GPT live models only. */
+export const GPT_LIVE_CHOICES: readonly ModelChoiceEntry[] = ROLLOUT_MODEL_CHOICES.filter(
+  (choice) => providerOf(choice.value) === 'openai',
+);
+
+/** ADR-0195: the choice without the GPT key: Claude Haiku only. */
+export const NO_GPT_CHOICES: readonly ModelChoiceEntry[] = [HAIKU_CHOICE];
 
 /**
- * The list this account sees.
+ * The list this account sees (ADR-0195).
  *
- * @param moreModels True for an account in the Gemini rollout (ModelAccessResponse.moreModels).
- * @param gptLive    ADR-0192: true when the server has the GPT live choices' key (ModelAccessResponse.gptLive);
- *                   false (also until the server has answered) leaves them out.
- * @returns The whole list, or (ADR-0102) the list without the Gemini rows; without the GPT rows unless gptLive.
+ * @param moreModels True for an account in the Gemini rollout (ModelAccessResponse.moreModels): the Gemini row
+ *                   comes first.
+ * @param gptLive    True when the server has the GPT live models' key (ModelAccessResponse.gptLive): the GPT
+ *                   models; false (also until the server has answered): Claude Haiku only.
+ * @returns The list.
  * Called from: PreferencesStep.tsx, Settings.tsx, ModelChoice.tsx (through labels.ts for the first two)
  */
 export function modelChoices(moreModels: boolean, gptLive = false): readonly ModelChoiceEntry[] {
-  if (moreModels) return gptLive ? ROLLOUT_MODEL_CHOICES : ROLLOUT_WITHOUT_GPT;
-  return gptLive ? STANDARD_MODEL_CHOICES : STANDARD_WITHOUT_GPT;
+  const live = gptLive ? GPT_LIVE_CHOICES : NO_GPT_CHOICES;
+  return moreModels ? [...GEMINI_CHOICES, ...live] : live;
+}
+
+/**
+ * ADR-0195: the model a saved choice stands for, read when it is shown or sent (nothing stored changes): an
+ * offered GPT model, or the rollout's Gemini model, stays itself; anything else is GPT-6 Luna while the server
+ * has the GPT key, Claude Haiku without it. The server makes the same choice on every answer (allowedModel()).
+ *
+ * @param saved  The stored model.
+ * @param access What the server said (only openai and gemini are read).
+ * @returns The model shown as chosen.
+ * Called from: LiveAnswers.tsx, PreferencesStep.tsx, Settings.tsx; tests
+ */
+export function chosenModel(
+  saved: AnswerModel,
+  access: Pick<AnswerModelAccess, 'openai' | 'gemini'>,
+): AnswerModel {
+  return liveAnswerModel(saved, { openai: access.openai, gemini: access.gemini });
 }
 
 /**

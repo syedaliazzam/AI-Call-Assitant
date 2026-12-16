@@ -35,6 +35,7 @@ import {
 } from '@/features/session-setup/labels';
 import { fetchCompassAccess } from '@/core/compass/client';
 import { answerModelAccess } from '@/core/session/modelAccess';
+import { chosenModel } from '@/core/session/modelChoices';
 import { getPlatform } from '@/platform';
 import { PRIVATE_LABEL, privateHint, privateNote, usePrivate } from '@/features/privacy/usePrivate';
 import { Button } from '@/ui/Button';
@@ -129,6 +130,9 @@ export function Settings({ isAdmin }: SettingsProps) {
   const [moreModels, setMoreModels] = useState(false);
   // ADR-0192: true once the server says the GPT live choices may be chosen (the list then shows them).
   const [gptLive, setGptLive] = useState(false);
+  // ADR-0195: true once the server says this account may use the Gemini models (a saved Gemini default then
+  // shows as itself).
+  const [gemini, setGemini] = useState(false);
   // ADR-0101: in a browser, where the voice shortcut works (null on the desktop app).
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   // ADR-0167: true once the server says this account may use Compass.
@@ -150,6 +154,7 @@ export function Settings({ isAdmin }: SettingsProps) {
       if (cancelled) return;
       setMoreModels(access.moreModels);
       setGptLive(access.openai);
+      setGemini(access.gemini);
       // ADR-0101: read after the page is on screen (the platform is a browser thing).
       setVoiceHint(getPlatform().voiceShortcutHint());
     });
@@ -231,7 +236,8 @@ export function Settings({ isAdmin }: SettingsProps) {
             <Select
               label="Model"
               options={modelOptions(moreModels, gptLive)}
-              value={defaults.model}
+              // ADR-0195: a saved default the list no longer offers shows as GPT-6 Luna.
+              value={chosenModel(defaults.model, { openai: gptLive, gemini })}
               onChange={(model) => change({ model })}
             />
             <div className="grid gap-5 sm:grid-cols-3">

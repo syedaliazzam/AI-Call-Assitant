@@ -27,6 +27,8 @@
 import { useEffect, useState } from 'react';
 import {
   CLAUDE_UNAVAILABLE_MESSAGES,
+  isGptLiveModel,
+  type AnswerModel,
   type OverlayPreset,
   type OverlayResizeStep,
 } from '@kite/shared';
@@ -443,7 +445,9 @@ function CompactHarness({
         log.push(command);
         if (
           command.type === 'model' &&
-          (command.model === 'fast' || state.smartAllowed !== false)
+          !(command.model === 'smart' && state.smartAllowed === false) &&
+          // ADR-0195: the rollout's Gemini row is off unless the page says it may be used.
+          !(command.model === 'gemini-lite' && !state.geminiAllowed)
         ) {
           setModel(command.model);
         }
@@ -599,7 +603,8 @@ function statusParams(status: string | null): Partial<CompactState> {
  * that started 33 seconds ago (desktop 1.5.0, ADR-0068); ?rec=off: the Rec pill, not recording;
  * ?auto=on: auto answer on; ?status=…: a message on the status bar (ADR-0082, statusParams()). ADR-0094:
  * the model is Fast unless ?model=smart (?model=none: an older live page, no model choice); ?smart=off: an
- * admin has turned Smart off.
+ * admin has turned Smart off. ADR-0195: ?gpt=on: the server has the GPT key (the GPT live models listed), and
+ * ?model= may name one of them; ?more=on: the account is in the Gemini rollout, with Gemini off.
  *
  * @param base The state to start from.
  * @returns The state to show.
@@ -615,7 +620,13 @@ function withOverlayParams(base: CompactState): CompactState {
     ...(params.get('model') === 'none'
       ? {}
       : {
-          model: params.get('model') === 'smart' ? ('smart' as const) : ('fast' as const),
+          model: isGptLiveModel((params.get('model') ?? '') as AnswerModel)
+            ? (params.get('model') as AnswerModel)
+            : params.get('model') === 'smart'
+              ? ('smart' as const)
+              : ('fast' as const),
+          ...(params.get('gpt') === 'on' ? { gptAllowed: true } : {}),
+          ...(params.get('more') === 'on' ? { moreModels: true, geminiAllowed: false } : {}),
           smartAllowed: params.get('smart') !== 'off',
           // ADR-0095: Fastest (Groq) may be chosen unless ?groq=off.
           groqAllowed: params.get('groq') !== 'off',

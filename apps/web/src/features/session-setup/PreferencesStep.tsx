@@ -29,7 +29,7 @@ import {
   DEFAULT_MODEL_ACCESS,
   type AnswerModelAccess,
 } from '@/core/session/modelAccess';
-import { modelOff } from '@/core/session/modelChoices';
+import { chosenModel, modelOff } from '@/core/session/modelChoices';
 import { ANSWER_LANGUAGES, type AnswerModel } from '@/core/storage/types';
 import { parseAddressList } from '@/core/drive/addresses';
 import { Button } from '@/ui/Button';
@@ -202,7 +202,8 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
                   // ADR-0099: any choice that is off for this account (modelOff()).
                   ...(modelOff(option.value, access) ? { disabled: true, tag: 'Turned off' } : {}),
                 }))}
-                value={preferences.model}
+                // ADR-0195: a saved choice the list no longer offers shows as the default (GPT-6 Luna).
+                value={chosenModel(preferences.model, access)}
                 onChange={(model) => onChange({ preferences: { ...preferences, model } })}
               />
             </div>

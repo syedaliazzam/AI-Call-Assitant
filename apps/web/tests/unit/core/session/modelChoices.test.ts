@@ -5,58 +5,81 @@
  * Claude Haiku, always off); "Recommended" is on Claude Haiku (ADR-0104); every model has one name for every account; and a choice
  * is off when its switch, key or rollout says so. ADR-0121: Groq is hidden: in no list, named as Claude Haiku,
  * always off. ADR-0191, ADR-0192: the GPT live choices follow Claude Sonnet in every account's list while the server
- * has their key, and are in no list without it; Claude Haiku stays first among them and the Recommended one.
+ * has their key, and are in no list without it. ADR-0195: while the key is set they are the only live-answer choices
+ * (GPT-6 Luna Recommended); Claude Haiku only without it; chosenModel() reads any other saved choice as the
+ * default.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MODEL_ACCESS } from '@/core/session/modelAccess';
 import {
+  chosenModel,
+  GPT_LIVE_CHOICES,
   modelChoices,
   modelEntry,
   modelOff,
+  NO_GPT_CHOICES,
   ROLLOUT_MODEL_CHOICES,
-  STANDARD_MODEL_CHOICES,
 } from '@/core/session/modelChoices';
 
-describe('modelChoices', () => {
-  it('shows everyone outside the Gemini rollout the same list without the Gemini rows (ADR-0102)', () => {
-    expect(modelChoices(false, true)).toBe(STANDARD_MODEL_CHOICES);
-    // ADR-0192: the GPT live choices for every account while the server has their key.
-    expect(STANDARD_MODEL_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
-      ['fast', 'Claude Haiku (Recommended)'],
-      ['smart', 'Claude Sonnet'],
-      ['gpt-6-luna', 'GPT-6 Luna'],
+describe('modelChoices (ADR-0195)', () => {
+  it('offers the GPT live models only while the server has their key, GPT-6 Luna first and Recommended', () => {
+    expect(modelChoices(false, true)).toBe(GPT_LIVE_CHOICES);
+    expect(GPT_LIVE_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
+      ['gpt-6-luna', 'GPT-6 Luna (Recommended)'],
       ['gpt-5.6-sol', 'GPT-5.6 Sol'],
+      ['gpt-6.1-sol', 'GPT-6.1 Sol'],
     ]);
   });
 
-  it('ADR-0192: leaves the GPT live choices out of every list without their key (and until the server says)', () => {
-    expect(modelChoices(false).map((choice) => choice.value)).toEqual(['fast', 'smart']);
-    expect(modelChoices(false, false).map((choice) => choice.value)).toEqual(['fast', 'smart']);
+  it('offers Claude Haiku only without the key (and until the server says)', () => {
+    expect(modelChoices(false)).toBe(NO_GPT_CHOICES);
+    expect(modelChoices(false, false).map((choice) => choice.value)).toEqual(['fast']);
     expect(modelChoices(true, false).map((choice) => choice.value)).toEqual([
       'gemini-lite',
       'fast',
-      'smart',
     ]);
   });
 
-  it('ADR-0192: keeps Claude Haiku the Recommended choice, and Gemini for the rollout only', () => {
-    for (const list of [modelChoices(false, true), modelChoices(true, true)]) {
-      expect(list.filter((choice) => choice.tag === 'Recommended').map((c) => c.value)).toEqual([
-        'fast',
-      ]);
+  it('puts the Gemini row first for the rollout only, and never lists Claude Sonnet', () => {
+    expect(modelChoices(true, true).map((choice) => choice.value)).toEqual([
+      'gemini-lite',
+      'gpt-6-luna',
+      'gpt-5.6-sol',
+      'gpt-6.1-sol',
+    ]);
+    for (const list of [modelChoices(false, true), modelChoices(true, true), modelChoices(true)]) {
+      expect(list.some((choice) => choice.value === 'smart')).toBe(false);
     }
-    expect(modelChoices(false, true).some((choice) => choice.value === 'gemini-lite')).toBe(false);
   });
 
-  it("lists the rollout's models in order, without the retired ones (ADR-0104, ADR-0163, ADR-0191)", () => {
-    expect(modelChoices(true, true)).toBe(ROLLOUT_MODEL_CHOICES);
+  it('keeps every model in the naming table, in order, without the retired ones', () => {
     expect(ROLLOUT_MODEL_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([
       ['gemini-lite', 'Gemini 3.5 Flash Lite'],
-      ['fast', 'Claude Haiku (Recommended)'],
+      ['fast', 'Claude Haiku'],
       ['smart', 'Claude Sonnet'],
-      ['gpt-6-luna', 'GPT-6 Luna'],
+      ['gpt-6-luna', 'GPT-6 Luna (Recommended)'],
       ['gpt-5.6-sol', 'GPT-5.6 Sol'],
+      ['gpt-6.1-sol', 'GPT-6.1 Sol'],
     ]);
+  });
+});
+
+describe('chosenModel (ADR-0195)', () => {
+  it('reads a saved Claude or removed choice as GPT-6 Luna while the key is set, and keeps an offered one', () => {
+    const access = { openai: true, gemini: false };
+    expect(chosenModel('fast', access)).toBe('gpt-6-luna');
+    expect(chosenModel('smart', access)).toBe('gpt-6-luna');
+    expect(chosenModel('gpt-luna', access)).toBe('gpt-6-luna');
+    expect(chosenModel('gpt-6.1-sol', access)).toBe('gpt-6.1-sol');
+    expect(chosenModel('gemini-lite', access)).toBe('gpt-6-luna');
+    expect(chosenModel('gemini-lite', { ...access, gemini: true })).toBe('gemini-lite');
+  });
+
+  it('reads everything as Claude Haiku without the key', () => {
+    const access = { openai: false, gemini: false };
+    expect(chosenModel('gpt-6-luna', access)).toBe('fast');
+    expect(chosenModel('smart', access)).toBe('fast');
+    expect(chosenModel('fast', access)).toBe('fast');
   });
 });
 

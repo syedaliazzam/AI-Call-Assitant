@@ -21,6 +21,7 @@ import { buildKeyterms } from '../stt/sessionHotwords';
 import {
   DEFAULT_CODING_LANGUAGE,
   cleanPersonName,
+  isGptLiveModel,
   parseKeyTerms,
   providerOf,
   type AnswerModel,
@@ -177,14 +178,15 @@ function warmKey(
  * ADR-0094 and ADR-0099: which prompt cache a model's answers read, so a switch during a call warms only when the
  * cache changes. Fast and Groq share Claude Haiku's (ADR-0095: a Groq session's screenshots and fallback use
  * Haiku); Smart has its own; each Gemini model has its own (with Claude Haiku as its fallback). ADR-0163: a
- * retired GPT model is answered by Claude Haiku, so it shares Fast's.
+ * retired GPT model is answered by Claude Haiku, so it shares Fast's. ADR-0195: each GPT live model has its own
+ * (OpenAI's cache, per model), so switching to one warms it.
  *
  * @param model The session's model.
- * @returns 'fast', 'smart', or the Gemini model itself.
+ * @returns 'fast', 'smart', or the Gemini or GPT live model itself.
  * Called from: useLiveAnswers.ts (the model switch's warm-up); tests
  */
 export function warmGroup(model: AnswerModel): AnswerModel {
-  if (providerOf(model) === 'gemini') return model;
+  if (providerOf(model) === 'gemini' || isGptLiveModel(model)) return model;
   return model === 'smart' ? 'smart' : 'fast';
 }
 

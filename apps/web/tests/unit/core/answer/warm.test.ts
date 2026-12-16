@@ -5,7 +5,8 @@
  * 'warm' with the session's model tier (and the conversation chunks for the idle re-warm),
  * resolves with the usage, resolves null on failure
  * (never throws), and logs only the id, times and token counts. ADR-0067: the CV goes first,
- * marked kind 'resume' (sortDocuments()). All text is invented.
+ * marked kind 'resume' (sortDocuments()). ADR-0195: each GPT live model is a warm group of its own. All text
+ * is invented.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnswerDone, AnswerHandlers, streamAnswer } from '@/core/answer/answerClient';
@@ -246,6 +247,10 @@ describe('ADR-0099: the Gemini models', () => {
     expect(warmGroup('smart')).toBe('smart');
     expect(warmGroup('gemini-lite')).toBe('gemini-lite');
     expect(warmGroup('gpt-luna')).toBe('fast');
+    // ADR-0195: each GPT live model warms its own cache.
+    expect(warmGroup('gpt-6-luna')).toBe('gpt-6-luna');
+    expect(warmGroup('gpt-5.6-sol')).toBe('gpt-5.6-sol');
+    expect(warmGroup('gpt-6.1-sol')).toBe('gpt-6.1-sol');
   });
 
   it("sends the call's id with the warm-up; the page-open and call warm-ups stay one", async () => {
