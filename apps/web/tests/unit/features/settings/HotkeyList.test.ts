@@ -54,19 +54,17 @@ describe('the Mac / Windows switch (ADR-0128)', () => {
     expect(hotkeyLabel(rowKeys(answer(windows), null, false), false)).toBe('Ctrl+↵');
   });
 
-  it('shows a Mac 1.8.0 app’s previous / next and zoom keys (⌃ ⌥), not the new ones', () => {
+  it('shows a Mac 1.8.0 app’s previous / next keys (⌃ ⌥), not the new ones', () => {
     const rows = hotkeyRowsFor(true, true);
     const row = (action: string) =>
       rows.find((candidate) => (candidate.actions as readonly string[]).includes(action))!;
     const mac180: HotkeyStatus[] = [
       { action: 'prev', accelerator: 'Control+Alt+Left', registered: true },
       { action: 'next', accelerator: 'Control+Alt+Right', registered: true },
-      { action: 'zoom-in', accelerator: 'Control+Alt+=', registered: true },
-      { action: 'zoom-out', accelerator: 'Control+Alt+-', registered: true },
-      { action: 'zoom-reset', accelerator: 'Control+Alt+0', registered: true },
     ];
     expect(hotkeyLabel(rowKeys(row('prev'), mac180, true), true)).toBe('⌃ ⌥ ← / →');
-    expect(hotkeyLabel(rowKeys(row('zoom-in'), mac180, true), true)).toBe('⌃ ⌥ = / - / 0');
+    // ADR-0198: the zoom row is gone, whatever an app that has not updated still holds.
+    expect(rows.map((one) => one.id)).not.toContain('zoom');
   });
 });
 
@@ -257,7 +255,7 @@ describe('where each shortcut works (ADR-0110, amended 25 Nov 2026)', () => {
       expect(rowWhere(rowOf(action), true), action).toBe('Any app');
     }
     // The ones the page handles work in a browser tab while it has the keyboard.
-    for (const action of ['answer', 'chat', 'clear', 'prev', 'zoom-in', 'script-bar', 'ask-kite']) {
+    for (const action of ['answer', 'chat', 'clear', 'prev', 'script-bar', 'ask-kite']) {
       expect(rowWhere(rowOf(action), false), action).toBe('Paramount AI in front');
       expect(rowWhere(rowOf(action), true), action).toBe('Any app');
     }

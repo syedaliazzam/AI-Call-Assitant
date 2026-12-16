@@ -11,7 +11,7 @@
  *          one, and Settings can check them all before a call (`kite:check-hotkeys`). Click-through
  *          (v1.3.2, ADR-0061: Ctrl+Alt+X) goes to the page like the script bar. 1.6.4 (ADR-0082): the
  *          screenshot and voice question (Ctrl+Alt+Enter), Clear answers, Clear transcript, previous / next
- *          answer and the zoom keys are held for the whole call too, and Escape only while a voice question
+ *          answer are held for the whole call too, and Escape only while a voice question
  *          listens. On macOS main.ts passes the Mac keys (globalHotkeys(true)): ⌘ for Ctrl from Mac 1.8.3
  *          (ADR-0139; ⌃ in 1.8.1 and 1.8.2). ADR-0139: on a Mac, Ask AI's key is held only during a call too
  *          (askKiteDuringCallOnly), so outside a call the app holds no key at all and every ⌘ key is the other

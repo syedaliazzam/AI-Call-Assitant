@@ -55,7 +55,7 @@ export function neededPanelHeight(shown: number, hidden: number, minHeight: numb
 
 /** The content height held for one answer (see holdHeight()). */
 export interface HeldHeight {
-  /** What the height is held for: the answer, the open panels, the zoom, text size and width. */
+  /** What the height is held for: the answer, the open panels, text size and width. */
   key: string;
   /** The tallest content height seen for it, in DIPs. */
   height: number;
@@ -63,8 +63,8 @@ export interface HeldHeight {
 
 /**
  * Keeps the window from jumping up and down while an answer streams (ADR-0105): for the same answer (and
- * the same panels, zoom, text size and width) the content height only grows. A new answer, or anything
- * else in the key changing (the person resized or zoomed), starts again from what it needs, so a shorter
+ * the same panels, text size and width) the content height only grows. A new answer, or anything
+ * else in the key changing (the person resized), starts again from what it needs, so a shorter
  * answer shrinks the window back.
  *
  * @param previous What was held, or null.
@@ -89,7 +89,6 @@ export function holdHeight(
  * @param input.answerId   The answer shown, or null/undefined when none (or the answer panel is closed).
  * @param input.transcript Whether the transcript panel is open too.
  * @param input.up         True on the bottom row.
- * @param input.zoom       The UI zoom.
  * @param input.fontScale  The answer text size.
  * @param input.width      The page's width, in CSS px (a resize by the person starts again).
  * @param input.share      ADR-0124: the panels' dragged share of the bars' width, if any (a drag of the
@@ -107,8 +106,6 @@ export function answerHoldKey(input: {
   transcript: boolean;
   /** True on the bottom row. */
   up: boolean;
-  /** The UI zoom. */
-  zoom: number;
   /** The answer text size. */
   fontScale: number;
   /** The page's width, in CSS px. */
@@ -121,7 +118,6 @@ export function answerHoldKey(input: {
     input.answerId,
     input.transcript ? 't' : '-',
     input.up ? 'up' : 'down',
-    input.zoom,
     input.fontScale,
     Math.round(input.width),
     ...(input.share === undefined ? [] : [input.share ?? 'auto']),

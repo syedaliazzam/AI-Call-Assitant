@@ -1,13 +1,12 @@
 /**
  * Tests for the ADR-0082 call changes outside the overlay's components:
  * - apps/web/src/platform/keymap.ts: Ctrl+Backspace is Clear answers, Ctrl+Shift+Backspace Clear transcript,
- *   Ctrl+= / Ctrl+- / Ctrl+0 the zoom keys (not while typing), and a plain Escape cancels a voice question;
+ *   and a plain Escape cancels a voice question (ADR-0198: the zoom keys are gone);
  * - apps/web/src/core/voice/dictation.ts: a voice question always listens with a target whose words are kept
  *   out of the transcript (never a "You" line, never a reply);
  * - apps/web/src/core/audio/channelSilence.ts: the other side is never called silent while its words keep
  *   arriving, even with its meter under the silent level (the 14 Nov speakers-on call), and words never
  *   raise the microphone warning;
- * - apps/web/src/core/storage/appearancePrefs.ts: the zoom keys step the ⋮ menu's Zoom within its range;
  * - apps/web/src/features/live/useLiveAnswers.ts: Clear answers hides every answer asked until then;
  * - apps/web/src/features/live/overlay/RecordControls.tsx: the Rec pill starts at once only with consent
  *   ticked at Connect, and only when off;
@@ -27,7 +26,6 @@ vi.mock('@/platform', () => ({
 }));
 const { answersAfterClear } = await import('@/features/live/useLiveAnswers');
 const { pressRecPill } = await import('@/features/live/overlay/RecordControls');
-const { getZoom, setZoom, stepZoom, ZOOM_RANGE } = await import('@/core/storage/appearancePrefs');
 
 /**
  * A key press with Ctrl held (Windows).
@@ -50,16 +48,13 @@ function ctrl(key: string, fields: Partial<KeyPress> = {}): KeyPress {
 }
 
 describe('the call keys (ADR-0082)', () => {
-  it('clear the answers, clear the transcript, zoom, and ask by voice (ADR-0162 keys)', () => {
+  it('clear the answers, clear the transcript, and ask by voice (ADR-0162 keys)', () => {
     expect(hotkeyFor(ctrl('Backspace', { altKey: true }), false)).toBe('clear');
     expect(hotkeyFor(ctrl('Backspace', { shiftKey: true }), false)).toBe('clear-transcript');
-    expect(hotkeyFor(ctrl(']', { altKey: true }), false)).toBe('zoom-in');
-    expect(hotkeyFor(ctrl('[', { altKey: true }), false)).toBe('zoom-out');
-    expect(hotkeyFor(ctrl(';', { altKey: true }), false)).toBe('zoom-reset');
     expect(hotkeyFor(ctrl(' ', { shiftKey: true }), false)).toBe('chat');
     expect(hotkeyFor(ctrl('Enter', { altKey: true }), false)).toBe('screenshot-send');
     const box = { tagName: 'INPUT' } as unknown as EventTarget;
-    expect(hotkeyFor(ctrl(']', { altKey: true, target: box }), false)).toBeNull();
+    expect(hotkeyFor(ctrl('Backspace', { altKey: true, target: box }), false)).toBeNull();
   });
 
   it('only a plain Escape cancels a voice question', () => {
@@ -109,26 +104,6 @@ describe('no false "can\'t hear the other side" (ADR-0082)', () => {
       silence.heard('them', at);
       expect(silence.silent(at)).toBeNull();
     }
-  });
-});
-
-describe('the zoom keys (ADR-0082)', () => {
-  it('step the Zoom setting within its range, and Ctrl+0 resets it', () => {
-    const values = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => void values.set(key, value),
-      removeItem: (key: string) => void values.delete(key),
-    });
-    setZoom(1);
-    expect(stepZoom('zoom-in')).toBe(1.1);
-    expect(getZoom()).toBe(1.1);
-    for (let i = 0; i < 10; i += 1) stepZoom('zoom-in');
-    expect(getZoom()).toBe(ZOOM_RANGE.max);
-    expect(stepZoom('zoom-reset')).toBe(ZOOM_RANGE.default);
-    for (let i = 0; i < 10; i += 1) stepZoom('zoom-out');
-    expect(getZoom()).toBe(ZOOM_RANGE.min);
-    vi.unstubAllGlobals();
   });
 });
 

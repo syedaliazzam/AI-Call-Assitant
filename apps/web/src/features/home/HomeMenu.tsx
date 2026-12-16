@@ -1,7 +1,7 @@
 /**
  * File: apps/web/src/features/home/HomeMenu.tsx
  * Purpose: The home panel's ⋮ menu (spec S12): the email, Dashboard ↗, Voice profile ("Soon"), Get help ↗,
- *          Private (screen-share protection), Meeting detect ("Soon"), Zoom, Theme and Log out. ADR-0186: the
+ *          Private (screen-share protection), Meeting detect ("Soon"), Theme and Log out (ADR-0198: no Zoom). ADR-0186: the
  *          desktop app's full version ("Paramount AI 1.7.25") and, in an app that reports its updater, "Check for
  *          updates" (the result shows in the panel's update notice).
  * Used by: src/features/home/HomePanel.tsx
@@ -14,19 +14,13 @@
 import { useRouter } from 'next/navigation';
 import { useState, useSyncExternalStore } from 'react';
 import { signOut } from '@/core/auth/authClient';
-import {
-  clampStep,
-  setTheme,
-  setZoom,
-  ZOOM_RANGE,
-  type ThemeChoice,
-} from '@/core/storage/appearancePrefs';
+import { setTheme, type ThemeChoice } from '@/core/storage/appearancePrefs';
 import { PRIVATE_LABEL, privateHint, privateNote, usePrivate } from '@/features/privacy/usePrivate';
 import { openDashboard } from '@/features/sync/dashboardLink';
 import { requestUpdateCheck } from '@/features/updates/useDesktopUpdate';
 import { getDesktopInfo, getPlatform } from '@/platform';
 import { Info, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, User, Waves } from 'lucide-react';
-import { MenuAction, MenuBlock, MenuStepper, MenuSwitch, MenuTheme } from '@/ui/PanelMenu';
+import { MenuAction, MenuBlock, MenuSwitch, MenuTheme } from '@/ui/PanelMenu';
 import { useIsMac } from '@/ui/useIsMac';
 
 /** The rows' icons. */
@@ -59,8 +53,6 @@ export interface HomeMenuProps {
   email: string;
   /** The theme chosen. */
   theme: ThemeChoice;
-  /** The UI scale. */
-  zoom: number;
   /** Closes the menu (after an action that leaves it). */
   onClose: () => void;
   /** True in the launcher (ADR-0051): Dashboard and Get help open the web app in the browser. */
@@ -74,7 +66,7 @@ export interface HomeMenuProps {
  * @returns The menu.
  * Rendered by: HomePanel.tsx
  */
-export function HomeMenu({ email, theme, zoom, onClose, launcher = false }: HomeMenuProps) {
+export function HomeMenu({ email, theme, onClose, launcher = false }: HomeMenuProps) {
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   const { state: protection, change: changeProtection } = usePrivate();
@@ -138,15 +130,6 @@ export function HomeMenu({ email, theme, zoom, onClose, launcher = false }: Home
           soon
           checked={false}
           onChange={() => undefined}
-        />
-        <MenuStepper
-          label="Zoom"
-          value={`${Math.round(zoom * 100)}%`}
-          canMore={zoom < ZOOM_RANGE.max}
-          canLess={zoom > ZOOM_RANGE.min}
-          onMore={() => setZoom(clampStep(zoom + ZOOM_RANGE.step, ZOOM_RANGE))}
-          onLess={() => setZoom(clampStep(zoom - ZOOM_RANGE.step, ZOOM_RANGE))}
-          onReset={() => setZoom(ZOOM_RANGE.default)}
         />
         <MenuTheme value={theme} onChange={(choice) => setTheme(choice, 'dashboard')} />
         {/* ADR-0186: the running version, in full, and Check for updates. */}

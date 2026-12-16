@@ -355,9 +355,9 @@ test('the panel menu: rows 40 tall, steppers, "Soon" rows and the theme group', 
   const dashboard = page.getByRole('button', { name: 'Dashboard' });
   expect((await dashboard.boundingBox())!.height).toBe(40);
   await dashboard.click();
-  await page.getByRole('button', { name: 'Zoom: more' }).click();
-  await page.getByRole('button', { name: 'Zoom: less' }).click();
-  await page.getByRole('button', { name: 'Zoom: reset' }).click();
+  await page.getByRole('button', { name: 'Text size: more' }).click();
+  await page.getByRole('button', { name: 'Text size: less' }).click();
+  await page.getByRole('button', { name: 'Text size: reset' }).click();
   expect(await logged()).toEqual(expect.arrayContaining(['dashboard', 'more', 'less', 'reset']));
   await expect(page.getByRole('button', { name: /Voice profile/ })).toBeDisabled();
   await expect(page.getByRole('switch', { name: 'Meeting detect' })).toHaveCount(0);

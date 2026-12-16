@@ -78,8 +78,6 @@ import {
   slideFrames,
   snapBounds,
   JUMP_SLIDE_MS,
-  minWidthAt,
-  zoomedWidth,
   type OverlayDragWatcher,
 } from '../../src/windows';
 
@@ -688,20 +686,17 @@ describe('placement, snapping and resizing (v1.0.2, ADR-0035)', () => {
 
   it('layoutHeight: with panels open and no remembered height, up to the panels default (1.6.4)', () => {
     // Half of a 1040-tall work area, for each set of panels.
-    expect(layoutHeight('answer', 0, undefined, 1000, 1, 520)).toBe(520);
-    expect(layoutHeight('transcript', 0, undefined, 1000, 1, 520)).toBe(520);
-    expect(layoutHeight('both', 0, undefined, 1000, 1, 520)).toBe(520);
-    // Never below the panels' smallest height (at the page's scale).
-    expect(layoutHeight('both', 0, undefined, 1000, 1, 300)).toBe(OVERLAY_LAYOUT_MIN_HEIGHTS.both);
-    expect(layoutHeight('answer', 0, undefined, 1000, 1.5, 300)).toBe(
-      OVERLAY_LAYOUT_MIN_HEIGHTS.answer * 1.5,
-    );
+    expect(layoutHeight('answer', 0, undefined, 1000, 520)).toBe(520);
+    expect(layoutHeight('transcript', 0, undefined, 1000, 520)).toBe(520);
+    expect(layoutHeight('both', 0, undefined, 1000, 520)).toBe(520);
+    // Never below the panels' smallest height.
+    expect(layoutHeight('both', 0, undefined, 1000, 300)).toBe(OVERLAY_LAYOUT_MIN_HEIGHTS.both);
     // A height the user chose stays; a menu still needs its room; the room below still limits it.
-    expect(layoutHeight('answer', 0, 330, 1000, 1, 520)).toBe(330);
-    expect(layoutHeight('answer', 700, undefined, 1000, 1, 520)).toBe(700);
-    expect(layoutHeight('answer', 0, undefined, 400, 1, 520)).toBe(400);
+    expect(layoutHeight('answer', 0, 330, 1000, 520)).toBe(330);
+    expect(layoutHeight('answer', 700, undefined, 1000, 520)).toBe(700);
+    expect(layoutHeight('answer', 0, undefined, 400, 520)).toBe(400);
     // Bars only: the exact bar height, whatever the panels default.
-    expect(layoutHeight('bars', 0, undefined, 1000, 1, 520)).toBe(OVERLAY_LAYOUT_HEIGHTS.bars);
+    expect(layoutHeight('bars', 0, undefined, 1000, 520)).toBe(OVERLAY_LAYOUT_HEIGHTS.bars);
     // No panels default (as before 1.6.4): the fixed layout heights.
     expect(layoutHeight('answer', 0, undefined, 1000)).toBe(OVERLAY_LAYOUT_HEIGHTS.answer);
   });
@@ -1419,8 +1414,8 @@ describe('v1.3.2: the window is exactly its visible box', () => {
     expect(fittedHeight(540, 900, 0)).toBe(540);
     // An open menu needs more room than the content.
     expect(fittedHeight(540, 200, 420)).toBe(420);
-    // Never shorter than the bars' own minimum, at the page's scale.
-    expect(fittedHeight(540, 40, 0, 1.5)).toBe(162);
+    // Never shorter than the bars' own minimum.
+    expect(fittedHeight(540, 40, 0)).toBe(OVERLAY_LAYOUT_MIN_HEIGHTS.bars);
   });
 
   it('accepts a content height only when it is a finite height within reason', () => {
@@ -1458,8 +1453,6 @@ describe('1.7.1 (ADR-0105): the answer grows the window up to 70 % of the work a
     expect(answerMaxHeight({ height: 826 })).toBe(ANSWER_TYPICAL_HEIGHT);
     // 1080p at 150 % (688): the typical answer would be 90 %; it stops at 80 % (550).
     expect(answerMaxHeight({ height: 688 })).toBe(550);
-    // At 130 % zoom a typical answer needs 801: under 80 % of 1040 (832), so 801.
-    expect(answerMaxHeight({ height: 1040 }, 1.3)).toBe(801);
     // A tall screen: 70 % wins.
     expect(answerMaxHeight({ height: 1400 })).toBe(980);
   });
@@ -1576,93 +1569,28 @@ describe('v1.3.2: the keyboard goes back to the app behind', () => {
   });
 });
 
-describe('1.6.5 (ADR-0085): the zoom scales the window; Private before the overlay shows', () => {
-  it('minWidthAt: 440 CSS px of page at every zoom, within the work area', () => {
-    expect(minWidthAt(1)).toBe(440);
-    expect(minWidthAt(1.3)).toBe(572);
-    expect(minWidthAt(0.8)).toBe(352);
-    // A 500-wide work area: no wider than it less the 16 DIP margins (but never under 440).
-    expect(minWidthAt(1.3, { width: 500 })).toBe(468);
-  });
-
-  it('zoomedWidth: grows and shrinks about the anchor of its position, inside the work area', () => {
-    const top = { y: 16, height: 520 };
-    // Centre: the centre stays.
-    expect(zoomedWidth({ x: 576, width: 768, ...top }, 1, 1.3, PRIMARY, 'top-center')).toEqual({
-      x: 461,
-      width: 998,
-    });
-    expect(zoomedWidth({ x: 576, width: 768, ...top }, 1, 0.8, PRIMARY, 'bottom-center')).toEqual({
-      x: 653,
-      width: 614,
-    });
-    // Left: the left edge stays. Right: the right edge stays.
-    expect(zoomedWidth({ x: 16, width: 768, ...top }, 1, 1.3, PRIMARY, 'top-left')).toEqual({
-      x: 16,
-      width: 998,
-    });
-    expect(zoomedWidth({ x: 1136, width: 768, ...top }, 1, 1.3, PRIMARY, 'bottom-right')).toEqual({
-      x: 1904 - 998,
-      width: 998,
-    });
-    // And back: the same size again.
-    expect(zoomedWidth({ x: 461, width: 998, ...top }, 1.3, 1, PRIMARY, 'top-center')).toEqual({
-      x: 576,
-      width: 768,
-    });
-    // Too wide for the work area: it stops at the area less the margins (1888), about its centre (200 +
-    // 750 = 950), still wholly on the work area.
-    expect(zoomedWidth({ x: 200, width: 1500, ...top }, 1, 1.3, PRIMARY, 'top-center')).toEqual({
-      x: 6,
-      width: 1888,
-    });
-    // Never under the zoomed minimum.
-    expect(zoomedWidth({ x: 16, width: 440, ...top }, 1, 0.8, PRIMARY, 'top-left').width).toBe(352);
-    expect(zoomedWidth({ x: 16, width: 352, ...top }, 0.8, 1.3, PRIMARY, 'top-left').width).toBe(
-      572,
-    );
-  });
-
-  it('a new zoom from the page resizes the open window, and the width is remembered at 100 %', () => {
+describe('1.6.5 (ADR-0085): Private before the overlay shows', () => {
+  it('ADR-0198: a scale from an older page changes nothing: the window keeps its width and its minimum', () => {
     const { compact, store } = setup(SIZED);
     compact.open('s1');
     const window = FakeWindow.created.at(-1)!;
     window.bounds = { x: 576, y: 16, width: 768, height: 300 };
-    const layout = { transcript: true, answer: true, popupHeight: 0, contentHeight: 300 };
-    compact.setLayout({ ...layout, scale: 1 });
-    expect(window.bounds.width).toBe(768);
-    // 130 %: wider about the top centre; the height follows the page's content (390 = 300 × 1.3).
-    compact.setLayout({ ...layout, scale: 1.3, contentHeight: 390 });
-    expect(window.bounds).toMatchObject({ x: 461, y: 16, width: 998, height: 390 });
-    // The minimum width follows the zoom (440 CSS px of page).
-    expect(window.setMinimumSize).toHaveBeenLastCalledWith(572, expect.any(Number));
-    // Closing saves the width at 100 %.
+    const older = {
+      transcript: true,
+      answer: true,
+      popupHeight: 0,
+      contentHeight: 390,
+      scale: 1.3,
+    };
+    expect(isOverlayLayout(older)).toBe(true);
+    compact.setLayout(older);
+    expect(window.bounds).toMatchObject({ x: 576, y: 16, width: 768, height: 390 });
+    expect(window.setMinimumSize).toHaveBeenLastCalledWith(
+      COMPACT_MIN_SIZE.width,
+      expect.any(Number),
+    );
     compact.close();
     expect(store.read().compactBounds?.width).toBe(768);
-    // The next call opens at that width, and the page's zoom makes it 998 again.
-    compact.open('s1');
-    const next = FakeWindow.created.at(-1)!;
-    expect(next.options).toMatchObject({ width: 768 });
-    next.bounds = { x: 576, y: 16, width: 768, height: 300 };
-    compact.setLayout({ ...layout, scale: 1.3, contentHeight: 390 });
-    expect(next.bounds).toMatchObject({ x: 461, width: 998 });
-    // Back to 100 %: the exact size again.
-    compact.setLayout({ ...layout, scale: 1, contentHeight: 300 });
-    expect(next.bounds).toMatchObject({ x: 576, width: 768, height: 300 });
-  });
-
-  it('on the bottom row the bottom edge and, at the right, the right edge stay', () => {
-    const { compact } = setup(SIZED);
-    compact.open('s1');
-    const window = FakeWindow.created.at(-1)!;
-    window.bounds = { x: 1136, y: 1040 - 16 - 300, width: 768, height: 300 };
-    compact.goTo('bottom-right');
-    const layout = { transcript: true, answer: true, popupHeight: 0, contentHeight: 300 };
-    compact.setLayout({ ...layout, scale: 1 });
-    compact.setLayout({ ...layout, scale: 1.3, contentHeight: 390 });
-    expect(window.bounds.x + window.bounds.width).toBe(1904);
-    expect(window.bounds.y + window.bounds.height).toBe(1040 - 16);
-    expect(window.bounds.width).toBe(998);
   });
 
   it('opening the overlay turns Private on for every window first, even after a call that left it off', () => {

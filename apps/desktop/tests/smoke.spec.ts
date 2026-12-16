@@ -21,6 +21,9 @@
  * another origin (in a frame) is denied. UI U4: on Windows, the icon Windows shows for the Kite
  * window (title bar and taskbar) is the company logo mark (saved when KITE_SCREENSHOT_DIR is set).
  *
+ * ADR-0198: the zoom keys and Ctrl with the wheel change nothing in the panel, the main window or the overlay, and a
+ * stored zoom level goes back to 100 % when a page opens.
+ *
  * The app runs with KITE_TEST_NO_EXTERNAL_OPEN=1, so this test never launches a real browser.
  */
 import { GLOBAL_HOTKEYS } from '@kite/shared';
@@ -523,6 +526,69 @@ test('compact window: opens on top without focus at /compact/[id], and closes on
 
   await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
   await expect.poll(windowCount).toBe(baseWindows);
+});
+
+test('no window zooms: the launch panel, the main window and the overlay stay at 100 % (ADR-0198)', async () => {
+  const opened = app.waitForEvent('window');
+  await page.evaluate(() => window.kiteDesktop!.openCompactView!('smoke-zoom'));
+  await (await opened).waitForLoadState();
+  /**
+   * Every window's page and its zoom, in percent.
+   *
+   * @returns Path and zoom of each window.
+   */
+  const zooms = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((window) => ({
+        path: new URL(window.webContents.getURL()).pathname,
+        percent: Math.round(window.webContents.getZoomFactor() * 100),
+      })),
+    );
+  const before = await zooms();
+  expect(before.map((one) => one.path)).toEqual(
+    expect.arrayContaining(['/home', '/', '/compact/smoke-zoom']),
+  );
+  // Ctrl (⌘ on a Mac) with +, =, −, the number pad's keys and the wheel, in every window. 0 comes last, so that a
+  // working zoom would not be hidden by its own reset: the zoom is read after each window's other keys.
+  const modifier = process.platform === 'darwin' ? 'meta' : 'control';
+  for (const keys of [
+    ['=', 'Plus', 'numadd'],
+    ['-', 'numsub'],
+    ['0', 'num0'],
+  ]) {
+    await app.evaluate(
+      async ({ BrowserWindow }, press) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          for (const keyCode of press.keys) {
+            for (const type of ['keyDown', 'keyUp'] as const) {
+              window.webContents.sendInputEvent({ type, keyCode, modifiers: [press.modifier] });
+            }
+          }
+          window.webContents.sendInputEvent({
+            type: 'mouseWheel',
+            x: 50,
+            y: 50,
+            deltaX: 0,
+            deltaY: 120,
+            modifiers: [press.modifier],
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      },
+      { keys, modifier: modifier as 'control' | 'meta' },
+    );
+    for (const one of await zooms()) expect(one.percent, `${one.path} ${keys[0]}`).toBe(100);
+  }
+  // A level an earlier version stored for the site is undone when a page opens.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.setZoomLevel(2);
+  });
+  await page.reload();
+  await expect
+    .poll(async () => (await zooms()).map((one) => one.percent))
+    .toEqual(before.map(() => 100));
+  await page.evaluate(() => window.kiteDesktop!.closeCompactView!());
+  await expect.poll(windowCount).toBe(before.length - 1);
 });
 
 test('Private covers every window: panel, main, overlay and side window, each by a capture (ADR-0042)', async () => {

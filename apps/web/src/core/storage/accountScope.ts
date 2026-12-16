@@ -12,7 +12,7 @@
  *            previous account survives;
  *          - reports when another window of this profile signed in as a different account, so this
  *            window reloads too.
- *          Device settings (theme, zoom, overlay position and opacity, microphone, device id) are
+ *          Device settings (theme, overlay position and opacity, microphone, device id) are
  *          about the computer, not the account, and stay as they are.
  * Used by: src/features/sync/SyncScope.tsx; src/core/live/callTimings.ts (per-account timing log);
  *          src/core/sync/engine.ts (the account header); src/core/sync/client.ts (preferences

@@ -366,7 +366,6 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
       transcript: layout?.transcript === true,
       answer: layout?.answer === true,
       popupHeight: Number(layout?.popupHeight),
-      scale: Number(layout?.scale ?? 1),
       // v1.3.2: only a number crosses; absent stays absent (the shell then keeps the layout height).
       ...(layout?.contentHeight === undefined
         ? {}

@@ -63,7 +63,6 @@ describe('the clash warning (ADR-0161)', () => {
       'screenshot',
       'chat',
       'screenshot-send',
-      'zoom-in',
       'script-bar',
       'click-through',
       'record',

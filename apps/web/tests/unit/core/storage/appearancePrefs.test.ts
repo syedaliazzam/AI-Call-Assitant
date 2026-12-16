@@ -1,8 +1,8 @@
 /**
  * Tests for apps/web/src/core/storage/appearancePrefs.ts (v1.1.0, ADR-0041): the two themes (dashboard
- * light and call dark by default, v1.3.0), UI scale and overlay text size: defaults, limits, what a
- * broken stored value gives, blocked storage, the boot script, and telling listeners in this window and
- * other windows.
+ * light and call dark by default, v1.3.0) and overlay text size: defaults, limits, what a broken stored value
+ * gives, blocked storage, the boot script, and telling listeners in this window and other windows. ADR-0198: a UI zoom
+ * stored by an earlier version is forgotten.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -10,17 +10,14 @@ import {
   clampStep,
   FONT_SCALE_KEY,
   FONT_SCALE_RANGE,
+  forgetStoredZoom,
   getFontScale,
   getTheme,
-  getZoom,
   resolveTheme,
   setFontScale,
   setTheme,
-  setZoom,
   subscribeAppearance,
   THEME_KEY,
-  ZOOM_KEY,
-  ZOOM_RANGE,
 } from '@/core/storage/appearancePrefs';
 import {
   applyResolvedTheme,
@@ -80,30 +77,49 @@ describe('theme', () => {
   });
 });
 
-describe('UI scale and overlay text size', () => {
-  it('default to 1', () => {
+describe('overlay text size', () => {
+  it('defaults to 1', () => {
     vi.stubGlobal('localStorage', fakeStorage());
-    expect(getZoom()).toBe(1);
     expect(getFontScale()).toBe(1);
   });
 
-  it('stay within their limits, however they got there', () => {
+  it('stays within its limits, however it got there', () => {
     const storage = fakeStorage();
     vi.stubGlobal('localStorage', storage);
-    setZoom(9);
-    expect(getZoom()).toBe(ZOOM_RANGE.max);
     setFontScale(0.1);
     expect(getFontScale()).toBe(FONT_SCALE_RANGE.min);
-    storage.setItem(ZOOM_KEY, '0.1');
-    expect(getZoom()).toBe(ZOOM_RANGE.min);
+    storage.setItem(FONT_SCALE_KEY, '9');
+    expect(getFontScale()).toBe(FONT_SCALE_RANGE.max);
     storage.setItem(FONT_SCALE_KEY, 'not a number');
     expect(getFontScale()).toBe(FONT_SCALE_RANGE.default);
   });
 
-  it('never drift over repeated steps', () => {
-    let zoom = 1;
-    for (let i = 0; i < 3; i += 1) zoom = clampStep(zoom + ZOOM_RANGE.step, ZOOM_RANGE);
-    expect(zoom).toBe(1.3);
+  it('never drifts over repeated steps', () => {
+    let scale = 1;
+    for (let i = 0; i < 3; i += 1)
+      scale = clampStep(scale + FONT_SCALE_RANGE.step, FONT_SCALE_RANGE);
+    expect(scale).toBe(1.3);
+  });
+});
+
+describe('the UI zoom of earlier versions (ADR-0198)', () => {
+  it('is forgotten, and nothing else is', () => {
+    const storage = fakeStorage();
+    vi.stubGlobal('localStorage', storage);
+    storage.setItem('kite.uiZoom', '1.3');
+    setFontScale(1.2);
+    forgetStoredZoom();
+    expect(storage.getItem('kite.uiZoom')).toBeNull();
+    expect(getFontScale()).toBe(1.2);
+  });
+
+  it('does not throw when storage is blocked', () => {
+    vi.stubGlobal('localStorage', {
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(() => forgetStoredZoom()).not.toThrow();
   });
 });
 
@@ -119,7 +135,6 @@ describe('storage and listeners', () => {
     });
     expect(getTheme('dashboard')).toBe('light');
     expect(getTheme('call')).toBe('dark');
-    expect(getZoom()).toBe(1);
     expect(() => setTheme('dark', 'dashboard')).not.toThrow();
   });
 
@@ -129,7 +144,7 @@ describe('storage and listeners', () => {
     vi.stubGlobal('window', events);
     const listener = vi.fn();
     const stop = subscribeAppearance(listener);
-    setZoom(1.1);
+    setFontScale(1.1);
     expect(listener).toHaveBeenCalledTimes(1);
 
     /**
@@ -148,7 +163,7 @@ describe('storage and listeners', () => {
     expect(listener).toHaveBeenCalledTimes(3);
 
     stop();
-    setZoom(1);
+    setFontScale(1);
     fromElsewhere(THEME_KEY);
     expect(listener).toHaveBeenCalledTimes(3);
   });

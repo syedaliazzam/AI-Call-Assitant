@@ -85,7 +85,7 @@ export const TranscriptStrip = memo(function TranscriptStrip({
   onRenameVoice,
 }: TranscriptStripProps) {
   const groups = useMemo(() => groupLines(lines, { terms }), [lines, terms]);
-  const { fontScale } = useAppearance('call', false);
+  const { fontScale } = useAppearance('call');
   const answeredIds = useMemo(
     () => (answeredSpans ? answeredGroupIds(groups, answeredSpans) : undefined),
     [groups, answeredSpans],

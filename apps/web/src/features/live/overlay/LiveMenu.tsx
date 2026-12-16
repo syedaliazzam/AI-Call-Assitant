@@ -1,7 +1,7 @@
 /**
  * File: apps/web/src/features/live/overlay/LiveMenu.tsx
  * Purpose: The ⋮ menu during a call (spec S16): the email, Dashboard ↗, Get help ↗, Private, Display ›
- *          (Zoom, Theme, Opacity and Answer text size, in DisplaySheet.tsx since 17 Nov 2026, so the menu stays
+ *          (Theme, Opacity and Answer text size, in DisplaySheet.tsx since 17 Nov 2026, so the menu stays
  *          one complete card on a laptop screen), Auto answer, Answer preferences and Edit session, then
  *          Open call window and Reset position. ADR-0094: a Model row (Fast / Smart, the current one checked;
  *          Smart disabled with "Turned off by your admin" when an admin has turned it off). An entry shows only where it can work: a browser's
@@ -143,7 +143,7 @@ export interface LiveMenuProps {
   onProtection?: ((on: boolean) => void) | undefined;
   /** The signed-in person's email, once known. */
   email?: string | null | undefined;
-  /** Opens the Display sheet (Zoom, Theme, Opacity, Answer text size: DisplaySheet.tsx). */
+  /** Opens the Display sheet (Theme, Opacity, Answer text size: DisplaySheet.tsx). */
   onDisplay: () => void;
   /** Current overlay background opacity; absent in a solid browser window. */
   opacity?: number | undefined;
@@ -230,7 +230,7 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
       aria-label="Overlay settings"
       data-menu="overlay"
       // The window grows to fit it; it scrolls rather than being cut off on a short screen.
-      className="k-overlay-menu absolute right-1.5 top-[calc(100%+6px)] z-30 flex max-h-[calc(100vh/var(--k-zoom,1)-3.75rem)] w-[21.5rem] flex-col gap-1.5 overflow-y-auto rounded-menu border border-ui-border p-1.5 shadow-modal [-webkit-app-region:no-drag]"
+      className="k-overlay-menu absolute right-1.5 top-[calc(100%+6px)] z-30 flex max-h-[calc(100vh-3.75rem)] w-[21.5rem] flex-col gap-1.5 overflow-y-auto rounded-menu border border-ui-border p-1.5 shadow-modal [-webkit-app-region:no-drag]"
     >
       <MenuBlock>
         {props.email && (
@@ -264,7 +264,7 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
         <MenuAction
           label="Display"
           icon={<MonitorCog {...ICON} />}
-          info="Zoom, theme and answer text size."
+          info="Theme, control style and answer text size."
           onSelect={props.onDisplay}
         />
         {props.opacity !== undefined && props.onOpacity && (

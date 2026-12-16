@@ -81,9 +81,6 @@ describe('Kite shortcuts', () => {
       next: 'CommandOrControl+Right',
       clear: 'CommandOrControl+Backspace',
       'clear-transcript': 'CommandOrControl+Shift+Backspace',
-      'zoom-in': 'CommandOrControl+Alt+]',
-      'zoom-out': 'CommandOrControl+Alt+[',
-      'zoom-reset': 'CommandOrControl+Alt+;',
       record: 'CommandOrControl+Alt+R',
       'click-through': 'CommandOrControl+Alt+X',
       'overlay-toggle': 'CommandOrControl+Alt+Y',
@@ -91,9 +88,12 @@ describe('Kite shortcuts', () => {
     for (const [action, keys] of Object.entries(FOCUSED_HOTKEYS)) {
       expect(DEFAULT_GLOBAL_HOTKEYS[action as keyof typeof FOCUSED_HOTKEYS]).toBe(keys);
     }
-    expect(HOTKEY_ACTIONS).toEqual(
-      expect.arrayContaining(['zoom-in', 'zoom-out', 'zoom-reset', 'voice-cancel']),
-    );
+    expect(HOTKEY_ACTIONS).toContain('voice-cancel');
+    // ADR-0198: no shortcut zooms, by name or by key.
+    expect([...HOTKEY_ACTIONS, ...GLOBAL_HOTKEYS].join(' ')).not.toMatch(/zoom/);
+    expect(HOTKEY_ROWS.map((row) => row.id)).not.toContain('zoom');
+    for (const keys of Object.values(DEFAULT_GLOBAL_HOTKEYS))
+      expect(keys).not.toMatch(/[=\-\][;0]$/);
     expect(hotkeyAccelerator('voice-cancel')).toBe('Escape');
     // ADR-0123: Ctrl+Shift+Space answers the user's own last spoken question (it listened for one before).
     expect(HOTKEY_ROWS.find((row) => row.actions.includes('chat'))).toMatchObject({
@@ -201,7 +201,6 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     expect(mac.map((row) => row.id)).toEqual(HOTKEY_ROWS.map((row) => row.id));
     const row = (action: string) => mac.find((one) => one.actions.includes(action as never))!;
     expect(row('prev').keysOverride).toBe('Command+Left / Right');
-    expect(row('zoom-in').keysOverride).toBe('Command+Alt+] / [ / ;');
     expect(row('overlay-row-top').keysOverride).toBe('Command+Shift+Arrows');
     expect(row('overlay-up').keysOverride).toBe('Command+Alt+Shift+Arrows');
     expect(row('answer').accelerator).toBe('Command+Enter');
@@ -216,7 +215,6 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     const windows = (action: string) =>
       HOTKEY_ROWS.find((one) => one.actions.includes(action as never))!;
     expect(windows('prev').keysOverride).toBe('CommandOrControl+Left / Right');
-    expect(windows('zoom-in').keysOverride).toBe('CommandOrControl+Alt+] / [ / ;');
     expect(windows('overlay-row-top').keysOverride).toBe('CommandOrControl+Shift+Arrows');
   });
 
@@ -312,9 +310,6 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     clear: ['CommandOrControl+Backspace', 'Command+Backspace'],
     prev: ['CommandOrControl+Left', 'Command+Left'],
     next: ['CommandOrControl+Right', 'Command+Right'],
-    'zoom-in': ['CommandOrControl+Alt+]', 'Command+Alt+]'],
-    'zoom-out': ['CommandOrControl+Alt+[', 'Command+Alt+['],
-    'zoom-reset': ['CommandOrControl+Alt+;', 'Command+Alt+;'],
     'overlay-toggle': ['CommandOrControl+Alt+Y', 'Command+Alt+Y'],
     'script-bar': ['CommandOrControl+Alt+S', 'Command+Alt+S'],
     compass: ['CommandOrControl+Alt+C', 'Command+Alt+C'],
@@ -341,11 +336,11 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     expect(TRANSCRIPT_HOTKEY).toBe('CommandOrControl+Alt+T');
   });
 
-  it('is the table from before ADR-0161 but for three groups (ADR-0174: move is back)', () => {
+  it('is the table from before ADR-0161 (ADR-0174: move is back; ADR-0198: no zoom)', () => {
     const changed = GLOBAL_HOTKEYS.filter(
       (action) => DEFAULT_GLOBAL_HOTKEYS[action] !== HOTKEYS_BEFORE_0161[action],
     );
-    expect([...changed].sort()).toEqual(['zoom-in', 'zoom-out', 'zoom-reset'].sort());
+    expect(changed).toEqual([]);
     expect(ASK_KITE_HOTKEY).toBe(HOTKEYS_BEFORE_0161['ask-kite']);
   });
 
@@ -458,24 +453,15 @@ describe('the key table, Windows and Mac (ADR-0162, ADR-0174)', () => {
     expect(was(false)).toEqual({
       'prev-next': 'Ctrl+Alt+← / →',
       clear: 'Ctrl+Alt+⌫',
-      zoom: 'Ctrl+= / - / 0',
     });
     expect(was(true)).toEqual({
       'prev-next': '⌘ ⌥ ← / →',
       clear: '⌘ ⌥ ⌫',
-      zoom: '⌘ = / - / 0',
     });
   });
 
   it('knows which shortcuts the page also handles (they still work with Paramount AI in front)', () => {
-    for (const action of [
-      'answer',
-      'clear',
-      'prev',
-      'zoom-in',
-      'script-bar',
-      'ask-kite',
-    ] as const) {
+    for (const action of ['answer', 'clear', 'prev', 'script-bar', 'ask-kite'] as const) {
       expect(worksInPage(action), action).toBe(true);
     }
     for (const action of [

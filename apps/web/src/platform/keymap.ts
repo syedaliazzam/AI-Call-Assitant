@@ -9,8 +9,8 @@
  *
  * The modifier is Ctrl, and on a Mac Command (⌘) from Mac 1.8.3 (ADR-0139, as ParakeetAI; ⌃ in Mac 1.8.1 and 1.8.2,
  * ADR-0110 amended 27 Nov 2026). The in-page keys are listened for only while a call's page is open (and Ask AI on
- * signed-in pages). ADR-0161: the keys are read from the shared table (hotkeyAccelerator()), punctuation by its place
- * on the keyboard, as the desktop app's global shortcuts are. While the user types in a text box no shortcut is taken,
+ * signed-in pages). ADR-0161: the keys are read from the shared table (hotkeyAccelerator()), as the desktop app's
+ * global shortcuts are. While the user types in a text box no shortcut is taken,
  * except two that edit nothing and are meant for use from the chat box itself (v1.2.0, spec S14): "Answer your own
  * question" (Ctrl+Shift+Space), and the screenshot and voice question (Ctrl+Alt+Enter).
  */
@@ -38,8 +38,8 @@ export interface KeyPress {
   /** Where the key was pressed (checked for text boxes). */
   target: EventTarget | null;
   /**
-   * The key's place on the keyboard ('Equal', 'ArrowLeft', 'KeyK'), when known. ADR-0110: on a Mac,
-   * Option changes the character (⌥= types "≠"), so the Mac keys are matched by place.
+   * The key's place on the keyboard ('ArrowLeft', 'KeyK'), when known. ADR-0110: on a Mac,
+   * Option changes the character (⌥K types "˚"), so the Mac keys are matched by place.
    */
   code?: string;
   /**
@@ -67,18 +67,11 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** ADR-0161: the punctuation the Mac reads from a key's place while Option is held. */
-const MAC_MARKS: Readonly<Record<string, string>> = {
-  Semicolon: ';',
-  BracketLeft: '[',
-  BracketRight: ']',
-};
-
 /**
  * ADR-0139 (Mac 1.8.3): on a Mac the keys are the Windows keys with Command (⌘) for Ctrl, so a press is read as
  * Windows reads it with ⌘ in Ctrl's place (and Control in the Windows key's, so ⌃ with ⌘ is not a shortcut), except
- * that Option changes the character (⌥K types "˚", ⌥= types "≠"): with Option held, a letter, digit or punctuation
- * mark is read from the key's place (e.code).
+ * that Option changes the character (⌥K types "˚"): with Option held, a letter or digit is read from the key's
+ * place (e.code).
  *
  * @param press The key press.
  * @returns The same press as Windows would see it: ⌘ as Ctrl, the key read from its place when Option is held.
@@ -87,9 +80,7 @@ const MAC_MARKS: Readonly<Record<string, string>> = {
 function macPress(press: KeyPress): KeyPress {
   const place = press.code ?? '';
   const fromPlace =
-    /^Key([A-Z])$/.exec(place)?.[1]?.toLowerCase() ??
-    /^Digit([0-9])$/.exec(place)?.[1] ??
-    (place === 'Equal' ? '=' : place === 'Minus' ? '-' : MAC_MARKS[place]);
+    /^Key([A-Z])$/.exec(place)?.[1]?.toLowerCase() ?? /^Digit([0-9])$/.exec(place)?.[1];
   // Copied field by field: a KeyboardEvent's fields are getters, which a spread would not copy.
   return {
     key: press.altKey && fromPlace !== undefined ? fromPlace : press.key,
@@ -114,22 +105,10 @@ const PAGE_KEYS = [
   'clear-transcript',
   'prev',
   'next',
-  'zoom-in',
-  'zoom-out',
-  'zoom-reset',
   'script-bar',
   'compass',
   'ask-kite',
 ] as const satisfies readonly (HotkeyAction & KeycapHotkey)[];
-
-/** The place (e.code) of each punctuation key the table uses, and the character Shift types on a US keyboard. */
-const PUNCTUATION: Readonly<Record<string, { code: string; shifted: string }>> = {
-  '=': { code: 'Equal', shifted: '+' },
-  '-': { code: 'Minus', shifted: '_' },
-  ';': { code: 'Semicolon', shifted: ':' },
-  '[': { code: 'BracketLeft', shifted: '{' },
-  ']': { code: 'BracketRight', shifted: '}' },
-};
 
 /** ADR-0174: how the browser names the arrow keys an accelerator writes as Left and Right (previous / next). */
 const ARROWS: Readonly<Record<string, string>> = { Left: 'ArrowLeft', Right: 'ArrowRight' };
@@ -140,13 +119,6 @@ const LEGACY_FOCUSED: Readonly<Partial<Record<FocusedHotkey, string>>> = {
   'clear-transcript': 'CommandOrControl+Alt+Shift+Backspace',
   prev: 'CommandOrControl+Alt+Left',
   next: 'CommandOrControl+Alt+Right',
-};
-
-/** Ctrl+/Command zoom aliases retained alongside the desktop accelerator during migration. */
-const ZOOM_ALIASES: Readonly<Partial<Record<HotkeyAction, string>>> = {
-  'zoom-in': 'CommandOrControl+=',
-  'zoom-out': 'CommandOrControl+-',
-  'zoom-reset': 'CommandOrControl+0',
 };
 
 /**
@@ -162,16 +134,9 @@ function isCombination(press: KeyPress, accelerator: string): boolean {
   if (!press.ctrlKey || press.metaKey) return false;
   const parts = accelerator.split('+');
   const key = parts.at(-1)!;
-  const mark = PUNCTUATION[key];
-  const shiftedPunctuation = Boolean(mark && press.shiftKey && press.key === mark.shifted);
-  if (
-    press.altKey !== parts.includes('Alt') ||
-    (press.shiftKey !== parts.includes('Shift') && !shiftedPunctuation)
-  ) {
+  if (press.altKey !== parts.includes('Alt') || press.shiftKey !== parts.includes('Shift')) {
     return false;
   }
-  // Punctuation by its place, so Shift and other layouts change nothing; by character where the place is unknown.
-  if (mark) return press.code ? press.code === mark.code : [key, mark.shifted].includes(press.key);
   // Where Ctrl+Alt is AltGr, e.key is the letter it types ("ś" on a Polish layout), so typing that letter in the
   // page is never taken as a shortcut.
   return press.key.toLowerCase() === (key === 'Space' ? ' ' : (ARROWS[key] ?? key).toLowerCase());
@@ -195,9 +160,7 @@ export function hotkeyFor(pressed: KeyPress, mac: boolean): HotkeyAction | null 
     PAGE_KEYS.find(
       (one) =>
         isCombination(press, hotkeyAccelerator(one)) ||
-        (one in LEGACY_FOCUSED &&
-          isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')) ||
-        (one in ZOOM_ALIASES && isCombination(press, ZOOM_ALIASES[one] ?? '')),
+        (one in LEGACY_FOCUSED && isCombination(press, LEGACY_FOCUSED[one as FocusedHotkey] ?? '')),
     ) ?? null;
   if (!action || !isTyping(pressed.target)) return action;
   return action === 'chat' || action === 'screenshot-send' ? action : null;

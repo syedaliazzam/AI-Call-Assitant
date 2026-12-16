@@ -78,9 +78,6 @@ const MAC_180 = report(
     clear: 'Control+Alt+Backspace',
     prev: 'Control+Alt+Left',
     next: 'Control+Alt+Right',
-    'zoom-in': 'Control+Alt+=',
-    'zoom-out': 'Control+Alt+-',
-    'zoom-reset': 'Control+Alt+0',
     'overlay-toggle': 'Control+Alt+H',
     'overlay-spot-left': 'Control+Command+Left',
     'overlay-spot-right': 'Control+Command+Right',
@@ -193,13 +190,11 @@ describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
     expect(rowWords(false, 'prev', null)).toBe('Ctrl+← / →');
     expect(rowWords(true, 'overlay-row-top', null)).toBe('⌘ ⇧ Arrows');
     expect(rowWords(false, 'overlay-row-top', null)).toBe('Ctrl+Shift+Arrows');
-    expect(rowWords(true, 'zoom-in', null)).toBe('⌘ ⌥ ] / [ / ;');
   });
 
   it('ADR-0161: shows a Windows 1.7.8 or Mac 1.8.4 app’s earlier keys until it updates', () => {
     expect(rowWords(false, 'answer', WINDOWS_175)).toBe('Ctrl+↵');
     expect(rowWords(false, 'prev', WINDOWS_175)).toBe('Ctrl+← / →');
-    expect(rowWords(false, 'zoom-in', WINDOWS_175)).toBe('Ctrl+= / - / 0');
     expect(rowWords(false, 'overlay-row-top', WINDOWS_175)).toBe('Ctrl+Shift+Arrows');
     expect(rowWords(false, 'overlay-up', WINDOWS_175)).toBe('Ctrl+Alt+Shift+Arrows');
     expect(rowWords(true, 'prev', MAC_183)).toBe('⌘ ← / →');
@@ -222,16 +217,8 @@ describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
     expect(rowWords(false, 'answer', WINDOWS_0162)).toBe('Ctrl+↵');
   });
 
-  it('shows only the keys an app reports: one from before the other zoom keys', () => {
-    const old: HotkeyStatus[] = [
-      { action: 'zoom-in', accelerator: 'CommandOrControl+=', registered: true },
-    ];
-    expect(rowWords(false, 'zoom-in', old)).toBe('Ctrl+=');
-  });
-
   it('shows a Mac 1.8.0 app’s group rows with its own modifiers (they showed the new keys before)', () => {
     expect(rowWords(true, 'prev', MAC_180)).toBe('⌃ ⌥ ← / →');
-    expect(rowWords(true, 'zoom-in', MAC_180)).toBe('⌃ ⌥ = / - / 0');
     expect(rowWords(true, 'overlay-row-top', MAC_180)).toBe('⌃ ⌘ Arrows');
     // 1.8.0 kept the Windows nudge keys, which are ⌘ on a Mac.
     expect(rowWords(true, 'overlay-up', MAC_180)).toBe('⌘ ⌥ ⇧ Arrows');
@@ -241,7 +228,6 @@ describe('heldRowKeys (ADR-0128, ADR-0095 generalised)', () => {
 
   it('ADR-0139: shows a Mac 1.8.2 app’s group rows with ⌃ (the table says ⌘)', () => {
     expect(rowWords(true, 'prev', MAC_182)).toBe('⌃ ← / →');
-    expect(rowWords(true, 'zoom-in', MAC_182)).toBe('⌃ = / - / 0');
     expect(rowWords(true, 'overlay-row-top', MAC_182)).toBe('⌃ ⇧ Arrows');
     expect(rowWords(true, 'overlay-up', MAC_182)).toBe('⌃ ⌥ ⇧ Arrows');
     expect(rowWords(true, 'clear-transcript', MAC_182)).toBe('⌃ ⇧ ⌫');

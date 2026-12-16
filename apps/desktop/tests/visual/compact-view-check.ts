@@ -1,7 +1,7 @@
 /**
  * File: apps/desktop/tests/visual/compact-view-check.ts
  * Purpose: ADR-0085 check of the compact view in a real desktop shell (dev build) against the overlay
- *          rig: a simulated call, then for each state (default size, zoom 80 % and 130 %, the bottom row,
+ *          rig: a simulated call, then for each state (default size, the bottom row,
  *          the narrowest window) it measures the overlay window and its page (window bounds, page height
  *          against the window, a page scrollbar, panels side by side or stacked, the Transcript switch
  *          and ⋮ / Exit whole) and saves a picture of the page (page.screenshot: the page only, never the
@@ -14,7 +14,7 @@
  * Used by: the developer before a release (it needs a screen: the shell's windows appear on it)
  * Depends on: @playwright/test (_electron), the overlay rig (apps/web/tests/visual/overlay-rig.ts),
  *             window-affinity.ps1 (Windows)
- * Architecture: ADR-0085 (compact view: side by side, zoom scales the window, Private first)
+ * Architecture: ADR-0085 (compact view: side by side, Private first)
  *
  * Temporary profile; update checks off; the real pointer moves only for the tooltip check (from this
  * process, console hidden) and is put back. All text is invented; nothing read from the page is printed
@@ -104,8 +104,6 @@ interface ScrollSizes {
 
 /** What one state of the overlay measures. */
 interface PageMeasure {
-  /** The page's zoom (CSS zoom on <html>). */
-  zoom: number;
   /** window.innerWidth / innerHeight (CSS px, as the page sees them). */
   inner: Extent;
   /** <html>'s scroll height and client height: more scroll than client means a scrollbar. */
@@ -182,7 +180,6 @@ async function measurePage(overlay: Page): Promise<PageMeasure> {
     }
     const fit = document.querySelector('[data-fit-step]')?.getAttribute('data-fit-step');
     return {
-      zoom: Number(html.style.zoom || 1),
       inner: { width: window.innerWidth, height: window.innerHeight },
       scroll: {
         height: html.scrollHeight,
@@ -237,20 +234,6 @@ async function windowPlace(app: ElectronApplication) {
 }
 
 /**
- * Sets the UI zoom the way ⋮ Zoom and Ctrl+= do (the shared setting; every window follows).
- *
- * @param call The call's page (another window: the overlay gets the storage event).
- * @param zoom The zoom (0.8–1.3).
- */
-async function setZoom(call: Page, zoom: number): Promise<void> {
-  await call.evaluate((value) => {
-    if (value === 1) localStorage.removeItem('kite.uiZoom');
-    else localStorage.setItem('kite.uiZoom', String(value));
-  }, zoom);
-  await wait(1_400);
-}
-
-/**
  * Measures one state and saves its picture.
  *
  * @param app     The shell.
@@ -269,7 +252,7 @@ async function snap(app: ElectronApplication, overlay: Page, name: string) {
     bounds.y + bounds.height <= area.y + area.height;
   results[name] = { ...page, window: bounds, workArea: area, onScreen };
   console.info(
-    `INFO  ${name}: window ${bounds.width}x${bounds.height} at ${bounds.x},${bounds.y}; page ${page.inner.width}x${page.inner.height} zoom ${page.zoom}; ` +
+    `INFO  ${name}: window ${bounds.width}x${bounds.height} at ${bounds.x},${bounds.y}; page ${page.inner.width}x${page.inner.height}; ` +
       `scroll ${page.scroll.height}/${page.scroll.client} (w ${page.scroll.width}/${page.scroll.clientWidth}); root ${page.rootHeight}; ` +
       `fit step ${page.fitStep}; Transcript ${page.transcriptSwitch}; ⋮/Exit ${page.barWhole ? 'whole' : 'cut'}; panels ${page.panels}; ` +
       `language controls ${page.languageControls}; titles ${page.titles}; k-desktop ${page.desktopClass}; ` +
@@ -336,7 +319,6 @@ async function screenPoint(app: ElectronApplication, overlay: Page, label: strin
     .boundingBox({ timeout: 2_000 })
     .catch(() => null);
   if (!box) return null;
-  const zoom = await overlay.evaluate(() => Number(document.documentElement.style.zoom || 1));
   return app.evaluate(
     ({ BrowserWindow, screen }, middle) => {
       const win = BrowserWindow.getAllWindows().find((w) =>
@@ -348,8 +330,7 @@ async function screenPoint(app: ElectronApplication, overlay: Page, label: strin
         y: Math.round(bounds.y + middle.y),
       });
     },
-    // Playwright's boxes are in the page's CSS px; under CSS zoom on <html> they are already scaled.
-    { x: box.x + box.width / 2, y: box.y + box.height / 2, zoom },
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
   );
 }
 
@@ -459,65 +440,12 @@ async function main(): Promise<void> {
       base.hiddenInPanels.every((hidden) => hidden <= 1),
       base.hiddenInPanels.join('/'),
     );
-    for (const zoom of [0.8, 1.3]) {
-      await setZoom(call, zoom);
-      const seen = await snap(app, overlay, `top-center-${Math.round(zoom * 100)}`);
-      const ratio = seen.bounds.width / base.bounds.width;
-      check(
-        `zoom ${zoom * 100} %: window width follows (×${zoom})`,
-        Math.abs(ratio - zoom) < 0.03,
-        `×${ratio.toFixed(2)}`,
-      );
-      check(`zoom ${zoom * 100} %: no page scrollbar`, !seen.scrolls, String(seen.scrolls));
-      check(`zoom ${zoom * 100} %: same layout`, seen.panels === base.panels, seen.panels);
-      check(
-        `zoom ${zoom * 100} %: Transcript switch whole`,
-        seen.transcriptSwitch === 'whole',
-        seen.transcriptSwitch,
-      );
-      check(`zoom ${zoom * 100} %: ⋮ and Exit whole`, seen.barWhole, String(seen.barWhole));
-      check(`zoom ${zoom * 100} %: window on screen`, seen.onScreen, String(seen.onScreen));
-      check(
-        `zoom ${zoom * 100} %: the window fits the panels (no text hidden in them)`,
-        seen.hiddenInPanels.every((hidden) => hidden <= 1),
-        seen.hiddenInPanels.join('/'),
-      );
-      const centre = seen.bounds.x + seen.bounds.width / 2;
-      const baseCentre = base.bounds.x + base.bounds.width / 2;
-      check(
-        `zoom ${zoom * 100} %: top centre stays put`,
-        Math.abs(centre - baseCentre) <= 2 && Math.abs(seen.bounds.y - base.bounds.y) <= 2,
-        `centre ${Math.round(centre - baseCentre)}, top ${seen.bounds.y - base.bounds.y}`,
-      );
-    }
-    await setZoom(call, 1);
-    const back = await windowPlace(app);
-    check(
-      'zoom reset: back to the same size',
-      Math.abs(back.bounds.width - base.bounds.width) <= 2,
-      `${back.bounds.width} vs ${base.bounds.width}`,
-    );
-    // The bottom row: at 100 %, and bottom-right at 130 %.
+    // The bottom row.
     await overlay.evaluate(() => window.kiteDesktop!.setOverlayPosition!('bottom-center'));
     await wait(1_000);
     const bottom = await snap(app, overlay, 'bottom-center-100');
     check('bottom: panels side by side', bottom.panels === 'side', bottom.panels);
-    await overlay.evaluate(() => window.kiteDesktop!.setOverlayPosition!('bottom-right'));
-    await wait(1_000);
-    const br = await windowPlace(app);
-    await setZoom(call, 1.3);
-    const br130 = await snap(app, overlay, 'bottom-right-130');
-    const right = (b: { x: number; width: number }) => b.x + b.width;
-    const lower = (b: { y: number; height: number }) => b.y + b.height;
-    check(
-      'bottom-right 130 %: bottom-right corner stays put',
-      Math.abs(right(br130.bounds) - right(br.bounds)) <= 2 &&
-        Math.abs(lower(br130.bounds) - lower(br.bounds)) <= 24,
-      `right ${right(br130.bounds) - right(br.bounds)}, bottom ${lower(br130.bounds) - lower(br.bounds)}`,
-    );
-    check('bottom-right 130 %: on screen', br130.onScreen, String(br130.onScreen));
-    await setZoom(call, 1);
-    // The narrowest window (a drag to the minimum), at 100 % and 130 %.
+    // The narrowest window (a drag to the minimum).
     await overlay.evaluate(() => window.kiteDesktop!.setOverlayPosition!('top-center'));
     await wait(1_000);
     await app.evaluate(({ BrowserWindow }) => {
@@ -536,16 +464,6 @@ async function main(): Promise<void> {
     );
     check('narrowest 100 %: ⋮ and Exit whole', narrow.barWhole, String(narrow.barWhole));
     check('narrowest 100 %: no page scrollbar', !narrow.scrolls, String(narrow.scrolls));
-    await setZoom(call, 1.3);
-    const narrow130 = await snap(app, overlay, 'narrowest-130');
-    check(
-      'narrowest 130 %: Transcript switch whole',
-      narrow130.transcriptSwitch === 'whole',
-      narrow130.transcriptSwitch,
-    );
-    check('narrowest 130 %: ⋮ and Exit whole', narrow130.barWhole, String(narrow130.barWhole));
-    check('narrowest 130 %: no page scrollbar', !narrow130.scrolls, String(narrow130.scrolls));
-    await setZoom(call, 1);
     // Private, in the shell's own terms: Private on (as the page turns it on at call start), then every
     // visible OS window of the shell, at rest and with the real pointer on a button with a tooltip.
     await overlay.evaluate(() => window.kiteDesktop!.setShareProtection!(true));

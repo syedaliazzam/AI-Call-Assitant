@@ -32,8 +32,6 @@ export interface DesktopFrameProps {
   theme: ThemeChoice;
   /** The theme painted. */
   resolved: ResolvedTheme;
-  /** The UI scale (the ⋮ menu). */
-  zoom: number;
   /** The card(s) under the header. */
   children: ReactNode;
 }
@@ -45,7 +43,7 @@ export interface DesktopFrameProps {
  * @returns The header, the page and the toast.
  * Rendered by: Launcher.tsx
  */
-export function DesktopFrame({ email, theme, resolved, zoom, children }: DesktopFrameProps) {
+export function DesktopFrame({ email, theme, resolved, children }: DesktopFrameProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // A press anywhere else, or Escape, closes the menu.
@@ -109,13 +107,7 @@ export function DesktopFrame({ email, theme, resolved, zoom, children }: Desktop
           <CloseIcon />
         </button>
         {menuOpen && (
-          <HomeMenu
-            email={email}
-            theme={theme}
-            zoom={zoom}
-            onClose={() => setMenuOpen(false)}
-            launcher
-          />
+          <HomeMenu email={email} theme={theme} onClose={() => setMenuOpen(false)} launcher />
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>

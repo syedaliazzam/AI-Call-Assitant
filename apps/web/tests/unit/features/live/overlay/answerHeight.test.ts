@@ -44,7 +44,7 @@ describe('neededPanelHeight', () => {
 
 describe('holdHeight: grow-only while the same answer shows', () => {
   const key = (answerId: string | null, width = 768) =>
-    answerHoldKey({ answerId, transcript: false, up: false, zoom: 1, fontScale: 1, width });
+    answerHoldKey({ answerId, transcript: false, up: false, fontScale: 1, width });
 
   it('only grows while an answer streams, then a new shorter answer shrinks it back', () => {
     let held = holdHeight(null, key('a1'), 488);
@@ -60,23 +60,13 @@ describe('holdHeight: grow-only while the same answer shows', () => {
     expect(held?.height).toBe(488);
   });
 
-  it('starts again when the person resizes, zooms or changes the text size', () => {
+  it('starts again when the person resizes or changes the text size', () => {
     const held = holdHeight(null, key('a1', 768), 616);
     expect(holdHeight(held, key('a1', 960), 480)?.height).toBe(480);
-    const zoomed = answerHoldKey({
-      answerId: 'a1',
-      transcript: false,
-      up: false,
-      zoom: 1.3,
-      fontScale: 1,
-      width: 768,
-    });
-    expect(holdHeight(held, zoomed, 600)?.height).toBe(600);
     const bigger = answerHoldKey({
       answerId: 'a1',
       transcript: false,
       up: false,
-      zoom: 1,
       fontScale: 1.2,
       width: 768,
     });
@@ -87,7 +77,6 @@ describe('holdHeight: grow-only while the same answer shows', () => {
         answerId: 'a1',
         transcript: true,
         up: false,
-        zoom: 1,
         fontScale: 1,
         width: 768,
       }),
@@ -97,7 +86,6 @@ describe('holdHeight: grow-only while the same answer shows', () => {
         answerId: 'a1',
         transcript: false,
         up: true,
-        zoom: 1,
         fontScale: 1,
         width: 768,
       }),
@@ -111,7 +99,6 @@ describe('holdHeight: grow-only while the same answer shows', () => {
         answerId: undefined,
         transcript: true,
         up: false,
-        zoom: 1,
         fontScale: 1,
         width: 1,
       }),
@@ -127,12 +114,11 @@ describe('answerHoldKey: the dragged share (ADR-0124)', () => {
       answerId: 'a1',
       transcript: false,
       up: false,
-      zoom: 1,
       fontScale: 1,
       width: 640,
     };
-    expect(answerHoldKey(base)).toBe('a1|-|down|1|1|640');
-    expect(answerHoldKey({ ...base, share: null })).toBe('a1|-|down|1|1|640|auto');
+    expect(answerHoldKey(base)).toBe('a1|-|down|1|640');
+    expect(answerHoldKey({ ...base, share: null })).toBe('a1|-|down|1|640|auto');
     expect(answerHoldKey({ ...base, share: 0.5 })).not.toBe(answerHoldKey({ ...base, share: 0.6 }));
   });
 });
