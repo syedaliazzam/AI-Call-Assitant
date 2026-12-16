@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import type { Rectangle } from 'electron';
 import { snapZones } from '../../src/snapZones';
 
 /** This checkout's apps/desktop. */
@@ -34,6 +35,15 @@ const TARGETS = ['top-left', 'top-right', 'bottom-left', 'bottom-center', 'botto
 
 /** Where bar 1 is held. */
 const GRABS = ['left end', 'middle', 'right end'] as const;
+
+/** How far from the window's sides bar 1 is held, in DIPs: a press on the very edge resizes the window (Windows). */
+const EDGE_CLEAR = 16;
+
+/**
+ * How far the pointer is moved when it starts on the zone it is meant to drop on, in DIPs: more than the 48 a drag has
+ * to bring the overlay closer to count (TOWARDS_MIN in src/snapZones.ts).
+ */
+const TOWARDS = 100;
 
 /** How long the pointer rests early in the drag, in ms: longer than any timer that used to end a Mac drag. */
 const REST_MS = 700;
@@ -140,37 +150,67 @@ async function windowPlace(app: ElectronApplication) {
 }
 
 /**
- * A point of bar 1 that drags the window (no button there).
+ * A point of bar 1 that drags the window (no button there), clear of the window's sides.
  *
  * @param overlay The overlay's page.
  * @param grab    Which part of the bar.
  * @returns The point, in the page.
  */
 async function grabPoint(overlay: Page, grab: (typeof GRABS)[number]): Promise<Point> {
-  return overlay.evaluate((which) => {
-    const bar = document.querySelector('[aria-label="Overlay controls"]')!.getBoundingClientRect();
-    const y = bar.top + bar.height / 2;
-    const free: number[] = [];
-    for (let x = bar.left + 3; x < bar.right - 3; x += 1) {
-      let at: Element | null = document.elementFromPoint(x, y);
-      let region = '';
-      while (at && !region) {
-        const own = getComputedStyle(at).getPropertyValue('-webkit-app-region');
-        if (own === 'drag' || own === 'no-drag') region = own;
-        at = at.parentElement;
+  return overlay.evaluate(
+    ({ which, clear }) => {
+      const bar = document
+        .querySelector('[aria-label="Overlay controls"]')!
+        .getBoundingClientRect();
+      const y = bar.top + bar.height / 2;
+      const free: number[] = [];
+      const right = Math.min(bar.right, window.innerWidth - clear);
+      for (let x = Math.max(bar.left, clear); x < right; x += 1) {
+        let at: Element | null = document.elementFromPoint(x, y);
+        let region = '';
+        while (at && !region) {
+          const own = getComputedStyle(at).getPropertyValue('-webkit-app-region');
+          if (own === 'drag' || own === 'no-drag') region = own;
+          at = at.parentElement;
+        }
+        if (region === 'drag') free.push(x);
       }
-      if (region === 'drag') free.push(x);
-    }
-    const centre = bar.left + bar.width / 2;
-    const middle = free.reduce(
-      (best, x) => (Math.abs(x - centre) < Math.abs(best - centre) ? x : best),
-      free[0]!,
-    );
-    return {
-      x: which === 'left end' ? free[0]! : which === 'right end' ? free.at(-1)! : middle,
-      y,
-    };
-  }, grab);
+      const centre = bar.left + bar.width / 2;
+      const middle = free.reduce(
+        (best, x) => (Math.abs(x - centre) < Math.abs(best - centre) ? x : best),
+        free[0]!,
+      );
+      return {
+        x: which === 'left end' ? free[0]! : which === 'right end' ? free.at(-1)! : middle,
+        y,
+      };
+    },
+    { which: grab, clear: EDGE_CLEAR },
+  );
+}
+
+/**
+ * Where a drag ends: the middle of the target's zone, or, when the drag starts on that zone already, further towards
+ * its side of the screen, as a person pulls the overlay there.
+ *
+ * @param target The position.
+ * @param zone   Its zone, in DIPs.
+ * @param from   Where the drag starts, in DIPs.
+ * @returns The point, in whole DIPs.
+ */
+function dropPoint(target: string, zone: Rectangle, from: Point): Point {
+  const middle = { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 };
+  const inside =
+    from.x >= zone.x &&
+    from.x < zone.x + zone.width &&
+    from.y >= zone.y &&
+    from.y < zone.y + zone.height;
+  const x = !inside
+    ? middle.x
+    : target.endsWith('left')
+      ? Math.max(zone.x + 8, Math.min(middle.x, from.x - TOWARDS))
+      : Math.min(zone.x + zone.width - 8, Math.max(middle.x, from.x + TOWARDS));
+  return { x: Math.round(x), y: Math.round(middle.y) };
 }
 
 /**
@@ -210,19 +250,14 @@ async function main(): Promise<number> {
         const zone = snapZones(area, bounds.width, bounds.height).find(
           (one) => one.preset === target,
         )!.rect;
+        const start = { x: Math.round(bounds.x + spot.x), y: Math.round(bounds.y + spot.y) };
         // Windows takes the mouse in screen pixels, a Mac in DIPs.
         const [from, to] = await app.evaluate(
           ({ screen }, points) =>
             points.map((point) =>
               process.platform === 'win32' ? screen.dipToScreenPoint(point) : point,
             ),
-          [
-            { x: Math.round(bounds.x + spot.x), y: Math.round(bounds.y + spot.y) },
-            {
-              x: Math.round(zone.x + zone.width / 2),
-              y: Math.round(zone.y + zone.height / 2),
-            },
-          ],
+          [start, dropPoint(target, zone, start)],
         );
         const said = drag(from!, to!, pid);
         await wait(900);
