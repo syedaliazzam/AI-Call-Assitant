@@ -5,8 +5,10 @@
  * box (the sent text never becomes the call window's draft); every line of a reply is shown, numbered lines as a
  * list in place, and a cut reply says so. ADR-0182: Shift+Enter keeps writing, Esc closes after copying the draft,
  * chips send their question, the no-transcript banner follows the state, and the a11y roles (C-20) are there.
- * ADR-0196: the input bar's model selector (shown only with a model callback) lists the three Claude models, starts
- * on Opus or the state's model, shows a pick at once and sends it, and is off while Compass is off.
+ * ADR-0196: the input bar's model picker (CompassModelPicker.tsx, shown only with a model callback) is an icon
+ * button named after the model (Opus, or the state's), whose menu lists the three Claude models with the current one
+ * checked, works with the keyboard, shows a pick at once and sends it, and is off while Compass is off. The choice
+ * being saved per account is covered in tests/unit/features/live/useCompassChat.test.tsx and compassPrefs.test.ts.
  * Rendered in happy-dom. Invented content only.
  *
  * @vitest-environment happy-dom
@@ -27,6 +29,8 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
+  // happy-dom has no popover API; the model button's tooltip uses it on focus.
+  HTMLElement.prototype.showPopover ??= () => undefined;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -283,43 +287,116 @@ describe('the model selector (ADR-0196)', () => {
   }
 
   /**
-   * The selector.
+   * The picker's button.
    *
-   * @returns The selector, or null when it is not shown.
+   * @returns The button, or null when it is not shown.
    */
-  const selector = () =>
-    host.querySelector<HTMLSelectElement>('select[aria-label="Compass model"]');
+  const picker = () => host.querySelector<HTMLButtonElement>('button[data-compass-model]');
+
+  /**
+   * The open menu's rows.
+   *
+   * @returns The rows, none while it is closed.
+   */
+  const rows = () => [
+    ...host.querySelectorAll<HTMLButtonElement>('[data-menu="compass-model"] [role="radio"]'),
+  ];
+
+  /**
+   * Presses a key on the element with the focus.
+   *
+   * @param key The key.
+   */
+  const pressKey = (key: string) =>
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    });
 
   it('is not shown without a model callback (an older call window)', () => {
     render(BASE);
-    expect(selector()).toBeNull();
+    expect(picker()).toBeNull();
   });
 
-  it('lists Opus, Sonnet and Haiku 5.5, Opus by default, the state model when it has one', () => {
+  it('is an icon button named after the model in use: Opus by default, else the state model', () => {
     renderWithModel(BASE);
-    expect([...selector()!.options].map((option) => option.textContent)).toEqual([
-      'Opus 5.5',
-      'Sonnet 5.5',
-      'Haiku 5.5',
-    ]);
-    expect(selector()!.value).toBe('opus');
+    expect(picker()!.textContent).toBe('');
+    expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Opus 5.5');
+    expect(picker()!.getAttribute('aria-expanded')).toBe('false');
+    expect(rows()).toHaveLength(0);
     renderWithModel({ ...BASE, model: 'sonnet' });
-    expect(selector()!.value).toBe('sonnet');
+    expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Sonnet 5.5');
   });
 
-  it('shows a pick at once and sends it to the call window', () => {
+  it('opens the models, newest Opus first, with the current one checked and focused', () => {
+    renderWithModel({ ...BASE, model: 'sonnet' });
+    act(() => picker()!.click());
+    expect(picker()!.getAttribute('aria-expanded')).toBe('true');
+    expect(rows().map((row) => row.textContent)).toEqual(['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5']);
+    expect(rows().map((row) => row.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
+    // The check mark is drawn on the current one only.
+    expect(rows().map((row) => row.querySelector('svg') !== null)).toEqual([false, true, false]);
+    expect(document.activeElement).toBe(rows()[1]);
+  });
+
+  it('shows a pick at once, sends it to the call window, closes and goes back to the question box', () => {
     const onModel = renderWithModel(BASE);
-    const box = selector()!;
+    act(() => picker()!.click());
+    act(() => rows()[2]!.click());
+    expect(onModel).toHaveBeenCalledExactlyOnceWith('haiku');
+    expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Haiku 5.5');
+    expect(rows()).toHaveLength(0);
+    expect(document.activeElement).toBe(host.querySelector('textarea'));
+  });
+
+  it('picking the current model sends nothing', () => {
+    const onModel = renderWithModel(BASE);
+    act(() => picker()!.click());
+    act(() => rows()[0]!.click());
+    expect(onModel).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('moves with the arrow keys, Home and End; Esc closes the menu, not the panel', () => {
+    renderWithModel(BASE);
+    act(() => picker()!.click());
+    pressKey('ArrowDown');
+    expect(document.activeElement).toBe(rows()[1]);
+    pressKey('End');
+    expect(document.activeElement).toBe(rows()[2]);
+    pressKey('ArrowDown');
+    expect(document.activeElement).toBe(rows()[0]);
+    pressKey('ArrowUp');
+    expect(document.activeElement).toBe(rows()[2]);
+    pressKey('Home');
+    expect(document.activeElement).toBe(rows()[0]);
+    pressKey('Escape');
+    expect(rows()).toHaveLength(0);
+    expect(document.activeElement).toBe(picker());
+    expect(host.querySelector('[aria-label="Compass private coach"]')).not.toBeNull();
+  });
+
+  it('closes on a press outside it', () => {
+    renderWithModel(BASE);
+    act(() => picker()!.click());
     act(() => {
-      box.value = 'haiku';
-      box.dispatchEvent(new Event('change', { bubbles: true }));
+      host.querySelector('header')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
-    expect(onModel).toHaveBeenCalledWith('haiku');
-    expect(selector()!.value).toBe('haiku');
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('keeps the keyboard in the overlay, so the menu is not closed by the window losing focus', () => {
+    renderWithModel(BASE);
+    expect(picker()!.closest('[data-keeps-focus]')).not.toBeNull();
   });
 
   it('is off while Compass is off', () => {
     renderWithModel({ ...BASE, enabled: false });
-    expect(selector()!.disabled).toBe(true);
+    expect(picker()!.disabled).toBe(true);
   });
 });

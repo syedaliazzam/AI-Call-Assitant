@@ -5,10 +5,12 @@
  *          own sentence and code, with Retry only where asking again can help; every line of a reply is shown.
  *          ADR-0182 (C-20): the messages are a polite live log, the failure an alert, the box has a label and every
  *          control a visible keyboard focus ring. ADR-0187: the header shows the call status (dot, level and reason)
- *          under its title, in the same 44 px header. ADR-0196: a small selector in the input bar picks the
- *          side chat's Claude model (Opus 5.5 by default), from the next question.
+ *          under its title, in the same 44 px header. ADR-0196: a small icon button in the input bar
+ *          (./CompassModelPicker.tsx) picks the side chat's Claude model (Opus 5.5 by default), from the next
+ *          question.
  * Used by: src/features/live/CompactView.tsx
- * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, ./CompassStatusPill.tsx (useStatusNow)
+ * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, ./CompassStatusPill.tsx (useStatusNow),
+ *             ./CompassModelPicker.tsx
  * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196
  */
 'use client';
@@ -16,16 +18,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   COMPASS_CHAT_DEFAULT_MODEL,
-  COMPASS_CHAT_MODEL_LABELS,
-  COMPASS_CHAT_MODELS,
   COMPASS_LIMITS,
-  isCompassChatModel,
   type CompassChatFailure,
   type CompassChatModel,
   type CompassChatMessage,
   type CompassChatState,
 } from '@kite/shared';
 import { callStatusLook, callStatusView } from '@/core/compass/callStatus';
+import { CompassModelPicker } from './CompassModelPicker';
 import { useStatusNow } from './CompassStatusPill';
 
 const CHIPS = [
@@ -333,8 +333,9 @@ export function CompassChatPanel({
           </button>
         )}
       </div>
-      <div className="shrink-0 border-t border-ui-border p-2">
-        <div className="mb-2 flex gap-1 overflow-x-auto">
+      {/* At the panel's smallest size the question box gives up some height, so Ask and the model button stay whole. */}
+      <div className="flex min-h-0 flex-col border-t border-ui-border p-2">
+        <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
           {CHIPS.map(([label, question]) => (
             <button
               key={label}
@@ -348,6 +349,7 @@ export function CompassChatPanel({
           ))}
         </div>
         <form
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             sendDraft();
@@ -377,9 +379,9 @@ export function CompassChatPanel({
             maxLength={COMPASS_LIMITS.chatQuestion}
             disabled={!state.enabled || state.status === 'streaming'}
             placeholder="Ask Compass privately…"
-            className="h-14 w-full resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none focus-visible:[box-shadow:var(--k-focus)]"
+            className="h-14 min-h-9 w-full shrink resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none focus-visible:[box-shadow:var(--k-focus)]"
           />
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-2.5 flex shrink-0 items-center gap-2">
             <button
               type="submit"
               disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
@@ -389,25 +391,15 @@ export function CompassChatPanel({
             </button>
             {onModel && (
               // ADR-0196: the side chat's Claude model, from the next question (a reply in progress keeps its own).
-              <select
-                aria-label="Compass model"
-                data-compass-model=""
-                value={shownModel}
+              <CompassModelPicker
+                model={shownModel}
                 disabled={!state.enabled}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (!isCompassChatModel(next)) return;
+                onSelect={(next) => {
                   setPicked(next);
                   onModel(next);
                 }}
-                className={`ml-auto rounded border border-ui-border bg-ui-overlay-button px-1.5 py-1 text-xs text-ui-muted disabled:opacity-40 ${FOCUS}`}
-              >
-                {COMPASS_CHAT_MODELS.map((model) => (
-                  <option key={model} value={model}>
-                    {COMPASS_CHAT_MODEL_LABELS[model]}
-                  </option>
-                ))}
-              </select>
+                onPicked={() => input.current?.focus()}
+              />
             )}
           </div>
         </form>

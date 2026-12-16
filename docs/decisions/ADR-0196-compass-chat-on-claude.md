@@ -103,6 +103,13 @@ started at 600 tokens; it was cut once in 12, so it was raised to 800 and measur
    the channel command `{ type: 'compass-chat', action: 'model', model }`; it applies from the next question (a reply
    in progress keeps its model). The state message carries `model`, so every open window shows the same choice.
    The selector is off while Compass is off.
+   **Amended 16 Dec 2026 (architecture 4.109.1):** the `<select>` is now a small ✦ icon button that looks and works
+   like bar 1's live-answer picker (ADR-0094): `overlay/CompassModelPicker.tsx`. It opens a compact menu upward,
+   inside the panel, with the same three choices in the same order and a ✓ on the current one; a tooltip names the
+   model; the arrow keys, Home, End, Enter, Space and Esc work. The panel's bottom-right resize handle covered the
+   corner of the `<select>` (12 % of it, its arrow included), and at the panel's smallest height the bottom row was
+   cut off: the button stands clear of the handle, and the question box now gives up height first. The choice, the
+   command, the storage key, the default and everything on the server are unchanged.
 5. **The choice is remembered per account**: localStorage `kite.compassModel`, an account-tied key
    (`accountScope.ts` removes it when another account signs in), synced in the account's preferences record (an
    encrypted blob; no new column, no migration).
