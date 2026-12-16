@@ -4,10 +4,11 @@
  *          and the shape of the provider's whole replies. Messages name fields only, never the submitted text.
  * Used by: src/server/compass/http.ts, app/api/compass/*; tests
  * Depends on: zod, @kite/shared (limits)
- * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md
+ * Architecture: docs/decisions/ADR-0164-compass-architecture-and-context.md; ADR-0196 (the chat's model)
  */
 import 'server-only';
 import {
+  COMPASS_CHAT_MODELS,
   COMPASS_LIMITS,
   COMPASS_MODES,
   COMPASS_SIGNAL_KINDS,
@@ -226,6 +227,8 @@ const liveSchema = z
 const chatSchema = z
   .object({
     callId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    // ADR-0196: the side chat's Claude model; only the offered choices (absent: the default, Opus).
+    model: z.enum(COMPASS_CHAT_MODELS).optional(),
     brief: z
       .object({
         meetingType: meetingTypeSchema,

@@ -10,8 +10,10 @@
  *          uses (ADR-0067); jsonBatch(), many JSON requests as one Message Batch at half price (the
  *          evaluations' graders only, 30 Nov 2026); searchDigest(), ADR-0188's web search step for a
  *          time-sensitive live question (Anthropic's web search tool, the question sentence alone; a trusted or
- *          an open site filter, ADR-0190).
- * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts
+ *          an open site filter, ADR-0190). ADR-0196: streamReply() also streams Compass's side-chat replies, with
+ *          their own thinking and effort settings.
+ * Used by: app/api/answer/route.ts, src/server/prompt.ts (cachedBlock); app/api/notes/route.ts;
+ *          src/server/compass/claudeChat.ts (ADR-0196)
  *          (Day 5); scripts/verify-warm.ts, scripts/verify-answer-cache.ts,
  *          scripts/eval-answers.ts (developer-only)
  * Depends on: @anthropic-ai/sdk, src/server/env.ts (ANTHROPIC_API_KEY), src/server/searchDomains.ts (ADR-0190)
@@ -101,6 +103,13 @@ export interface StreamReplyInput {
   /** Which tier that model is; picks the thinking setting (default 'fast'). */
   tier?: ModelTier;
   /**
+   * ADR-0196: a thinking setting of its own, in place of the tier's (Compass's side chat: each Claude model's lowest;
+   * Opus 5.5 cannot turn thinking off). Absent for every answer, so their requests are unchanged.
+   */
+  thinking?: Anthropic.ThinkingConfigParam;
+  /** ADR-0196: output_config.effort (Compass's side chat on Opus 5.5: 'low'). Absent: not sent. */
+  effort?: NonNullable<Anthropic.OutputConfig['effort']>;
+  /**
    * System prompt: a string (sent as one cached block) or ready-made blocks from buildPrompt()
    * (each carrying its own cache breakpoint). Keep it identical between requests.
    */
@@ -173,7 +182,9 @@ export async function* streamReply(
       max_tokens: input.maxTokens,
       system: typeof input.system === 'string' ? [cachedBlock(input.system)] : input.system,
       messages: input.messages,
-      thinking: thinkingFor(input.tier ?? 'fast'),
+      thinking: input.thinking ?? thinkingFor(input.tier ?? 'fast'),
+      // ADR-0196: only when asked for, so the answers' requests keep their exact bytes.
+      ...(input.effort ? { output_config: { effort: input.effort } } : {}),
     },
     { signal: input.signal },
   );

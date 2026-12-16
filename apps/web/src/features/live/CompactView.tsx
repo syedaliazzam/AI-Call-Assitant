@@ -1782,6 +1782,10 @@ export function CompactView(props: CompactViewProps) {
                           onRetry={() =>
                             props.onCompassChat?.({ type: 'compass-chat', action: 'retry' })
                           }
+                          // ADR-0196: the input bar's model selector.
+                          onModel={(model) =>
+                            props.onCompassChat?.({ type: 'compass-chat', action: 'model', model })
+                          }
                         />
                         <PanelResizeGrips onResize={(step) => resizePanel('transcript', step)} />
                       </div>

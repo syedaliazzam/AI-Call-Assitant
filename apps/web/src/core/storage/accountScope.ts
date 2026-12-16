@@ -30,7 +30,7 @@ import { CHAT_TARGET_KEY_PREFIX, CODING_LANGUAGE_KEY } from './answerPrefs';
 import { AUTO_ANSWER_KEY } from './autoAnswer';
 import { COMPANY_SUGGESTIONS_KEY } from './companyPrefs';
 import { COMPASS_HABITS_KEY } from './compassHabits';
-import { COMPASS_AUTO_KEY } from './compassPrefs';
+import { COMPASS_AUTO_KEY, COMPASS_MODEL_KEY } from './compassPrefs';
 import { RECONNECT_CLOSED_KEY } from './driveNoticePrefs';
 import { MEETINGS_LAST_CALL_KEY } from './meetingsPrefs';
 import { SPEAKER_LABELS_KEY } from './speakerLabelsPrefs';
@@ -73,6 +73,8 @@ export const ACCOUNT_TIED_KEYS: readonly string[] = [
   COMPASS_AUTO_KEY,
   // ADR-0170: what this account tends to change in Compass plans.
   COMPASS_HABITS_KEY,
+  // ADR-0196: the Compass side chat's Claude model.
+  COMPASS_MODEL_KEY,
 ];
 
 /**

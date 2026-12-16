@@ -2,7 +2,8 @@
  * Tests for apps/web/src/server/claude.ts, with the Anthropic SDK's messages.stream() and
  * messages.create() faked: streamReply() sends a cached system block (or the given blocks) with
  * thinking off for the tier, yields only text, returns usage with null cache counts as 0, and
- * aborts the Claude request when the caller stops early; warmCache() sends max_tokens 0 without
+ * aborts the Claude request when the caller stops early; ADR-0196: a caller's thinking setting is
+ * sent as given and its effort as output_config (none without one); warmCache() sends max_tokens 0 without
  * streaming, with the answers' thinking setting, and returns the cache usage; thinkingFor() turns
  * thinking off in the way each model accepts; jsonReply() asks for structured output with the
  * given schema and the tier's thinking setting, parses the reply, and throws NO_JSON without text;
@@ -158,6 +159,30 @@ describe('streamReply with prompt blocks', () => {
     const [params] = streamMock.mock.calls[0]!;
     expect(params.system).toBe(system);
     expect(params.thinking).toEqual({ type: 'between_tools' });
+  });
+});
+
+describe('streamReply with a thinking and effort override (ADR-0196)', () => {
+  it("sends the caller's thinking setting and its effort as output_config", async () => {
+    streamMock.mockReturnValue(fakeMessageStream());
+    await collect(
+      streamReply({
+        ...INPUT,
+        model: 'claude-opus-5-5',
+        thinking: { type: 'adaptive' },
+        effort: 'low',
+      }),
+    );
+    const [params] = streamMock.mock.calls[0]!;
+    expect(params.thinking).toEqual({ type: 'adaptive' });
+    expect(params.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('sends no output_config without an effort (the answers keep their bytes)', async () => {
+    streamMock.mockReturnValue(fakeMessageStream());
+    await collect(streamReply({ ...INPUT, thinking: { type: 'disabled' } }));
+    const [params] = streamMock.mock.calls[0]!;
+    expect('output_config' in params).toBe(false);
   });
 });
 

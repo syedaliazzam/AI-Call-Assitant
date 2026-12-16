@@ -226,6 +226,8 @@ describe('the key lists', () => {
       'kite.compassAuto',
       // ADR-0170: what the account tends to change in Compass plans (core/storage/compassHabits.ts).
       'kite.compassHabits',
+      // ADR-0196: the Compass side chat's Claude model (core/storage/compassPrefs.ts).
+      'kite.compassModel',
     ]);
     expect(ACCOUNT_TIED_SESSION_KEYS).toContain(RECONNECT_CLOSED_KEY);
   });

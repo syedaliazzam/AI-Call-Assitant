@@ -25,7 +25,7 @@ export function onAccountPrefChange(next: (() => void) | null): void {
 /**
  * Reports that an account preference changed here. Does nothing without account sync.
  *
- * Called from: setCompanySuggestionsOn(), setAutoAnswer(), setCodingLanguage()
+ * Called from: setCompanySuggestionsOn(), setAutoAnswer(), setCodingLanguage(); ADR-0196: setCompassModel()
  */
 export function accountPrefChanged(): void {
   listener?.();

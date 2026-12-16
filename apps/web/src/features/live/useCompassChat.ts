@@ -7,8 +7,11 @@
  *          (ADR-0182: with the CV, the speakers' names and, in practice, the assistant's answers as the other side).
  *          ADR-0187: each reply's call status is kept (memory only, with when it arrived), with the early and practice
  *          flags the pill needs; refreshStatus() asks a status-only question whose reply text is never shown.
+ *          ADR-0196: the Claude model picked in the chat input bar (setModel(), remembered per account) goes with
+ *          every request.
  * Used by: src/features/live/LiveAnswers.tsx
  * Depends on: src/core/compass/client.ts, src/core/compass/chatRequest.ts, src/core/compass/callStatus.ts,
+ *             src/core/storage/compassPrefs.ts (the model),
  *             src/core/transcript/transcript.ts, src/core/transcript/practice.ts
  * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187
  */
@@ -17,6 +20,7 @@
 import {
   COMPASS_STATUS_QUESTION,
   type CompassChatMessage,
+  type CompassChatModel,
   type CompassChatState,
   type CompassStatus,
 } from '@kite/shared';
@@ -30,6 +34,7 @@ import {
 import { buildChatRequest } from '@/core/compass/chatRequest';
 import type { AssistantAnswer } from '@/core/compass/lines';
 import { fetchCompassAccess, streamCompassChat } from '@/core/compass/client';
+import { getCompassModel, setCompassModel } from '@/core/storage/compassPrefs';
 import type { Session } from '@/core/storage/types';
 import { heardOnlyUser } from '@/core/transcript/practice';
 import type { Transcript } from '@/core/transcript/transcript';
@@ -57,6 +62,11 @@ export interface CompassChatControls {
    * and never joins the chat. Ignored while any reply streams or a refresh runs, or when Compass is off.
    */
   refreshStatus: () => void;
+  /**
+   * ADR-0196: picks the side chat's Claude model (the chat input bar's selector). It applies from the next question
+   * (a reply in progress finishes on its model) and is remembered for this account.
+   */
+  setModel: (model: CompassChatModel) => void;
 }
 
 /**
@@ -104,6 +114,9 @@ export function useCompassChat({
   access?: typeof fetchCompassAccess;
 }): CompassChatControls {
   const [inner, setInner] = useState<CompassChatState>(EMPTY);
+  // ADR-0196: the side chat's Claude model, remembered per account (Opus until the user picks another).
+  const [model, setModelState] = useState<CompassChatModel>(() => getCompassModel());
+  const modelNow = useRef(model);
   // The state as it is now, for actions that arrive between renders (commands from the overlay window).
   const current = useRef<CompassChatState>(EMPTY);
   const abort = useRef<AbortController | null>(null);
@@ -216,6 +229,7 @@ export function useCompassChat({
         resume: now.resume,
         voiceNames: now.voiceNames,
         answers: now.answers,
+        model: modelNow.current,
       });
       update((state) => ({
         ...state,
@@ -328,6 +342,7 @@ export function useCompassChat({
       resume: now.resume,
       voiceNames: now.voiceNames,
       answers: now.answers,
+      model: modelNow.current,
     });
     update((next) => ({ ...next, statusPending: true }));
     // The reply's text is never shown: only its status is used.
@@ -342,13 +357,20 @@ export function useCompassChat({
     });
   }, [stream, update]);
 
+  const setModel = useCallback((next: CompassChatModel) => {
+    modelNow.current = next;
+    setModelState(next);
+    setCompassModel(next);
+  }, []);
+
   return {
-    state: { ...inner, noTranscript, early, practice },
+    state: { ...inner, noTranscript, early, practice, model },
     send,
     close,
     setDraft,
     clear,
     retry,
     refreshStatus,
+    setModel,
   };
 }

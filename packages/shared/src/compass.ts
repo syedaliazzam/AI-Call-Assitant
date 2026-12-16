@@ -689,10 +689,44 @@ export interface CompassChatBrief {
   resume?: string;
 }
 
+/**
+ * ADR-0196: the Claude models the Compass side chat offers, in the selector's order. Measured on 16 Dec 2026: of
+ * Opus 5.1 to 5.5, Sonnet 5.5 and Haiku 5.5, the team's key lists Opus 5.5, Sonnet 5.5 and Haiku 5.5. The ids are
+ * stable names; the server maps each to its Claude model (src/server/compass/claudeChat.ts).
+ */
+export const COMPASS_CHAT_MODELS = ['opus', 'sonnet', 'haiku'] as const;
+
+/** ADR-0196: one Compass side-chat model choice. */
+export type CompassChatModel = (typeof COMPASS_CHAT_MODELS)[number];
+
+/** ADR-0196: the choice before the user picks one, and for a request that names none: the newest Opus. */
+export const COMPASS_CHAT_DEFAULT_MODEL: CompassChatModel = 'opus';
+
+/** ADR-0196: each choice's words in the chat input bar's selector. */
+export const COMPASS_CHAT_MODEL_LABELS: Readonly<Record<CompassChatModel, string>> = {
+  opus: 'Opus 5.5',
+  sonnet: 'Sonnet 5.5',
+  haiku: 'Haiku 5.5',
+};
+
+/**
+ * ADR-0196: whether a value is one of the Compass side-chat model choices.
+ *
+ * @param value Anything (a request field, a stored preference, an overlay command).
+ * @returns True for 'opus', 'sonnet' or 'haiku'.
+ * Called from: apps/web/src/server/compass/validate.ts, apps/web/src/core/storage/compassPrefs.ts,
+ *              apps/web/src/core/live/liveChannel.ts; tests
+ */
+export function isCompassChatModel(value: unknown): value is CompassChatModel {
+  return (COMPASS_CHAT_MODELS as readonly unknown[]).includes(value);
+}
+
 /** Body of POST /api/compass/chat. */
 export interface CompassChatRequest {
   /** The call id, used as the provider cache key. */
   callId: string;
+  /** ADR-0196: the Claude model the user picked; absent means COMPASS_CHAT_DEFAULT_MODEL. */
+  model?: CompassChatModel;
   /** The stored call details. */
   brief: CompassChatBrief;
   /** The full visible transcript supplied for this turn. */
@@ -730,6 +764,8 @@ export interface CompassChatState {
   early?: boolean;
   /** ADR-0187: true in practice (nobody but the user heard; the assistant's answers play the other side). */
   practice?: boolean;
+  /** ADR-0196: the Claude model the side chat asks (the input bar's selector); absent from an older call window. */
+  model?: CompassChatModel;
 }
 
 /**

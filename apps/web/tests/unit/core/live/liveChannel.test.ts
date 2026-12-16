@@ -5,7 +5,8 @@
  * are dropped (an empty or over-long chat question, an unknown type); close() stops delivery.
  * Desktop 1.5.0 (ADR-0068): the recording commands in their shapes. ADR-0178: the edit, present and saved-answer
  * commands in their shapes. ADR-0187: the Compass 'status' command, and a manual Compass state's call status must be
- * valid (with its time) or the state is dropped.
+ * valid (with its time) or the state is dropped. ADR-0196: the Compass 'model' command only with an offered model, and a
+ * state's model must be one of them or absent.
  * All text is invented.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -396,5 +397,27 @@ describe('the Compass call status (ADR-0187)', () => {
     expect(isCompassChatState({ ...CHAT, callStatus: { ...status, updatedAt: 'now' } })).toBe(
       false,
     );
+  });
+});
+
+describe('the Compass model (ADR-0196)', () => {
+  /** A manual Compass state. */
+  const CHAT = { enabled: true, status: 'idle', messages: [], draft: '' };
+
+  it('takes the model command only with an offered model', () => {
+    for (const model of ['opus', 'sonnet', 'haiku']) {
+      expect(isCommand({ type: 'compass-chat', action: 'model', model })).toBe(true);
+    }
+    expect(isCommand({ type: 'compass-chat', action: 'model' })).toBe(false);
+    expect(isCommand({ type: 'compass-chat', action: 'model', model: 'claude-opus-5-5' })).toBe(
+      false,
+    );
+    expect(isCommand({ type: 'compass-chat', action: 'model', model: 3 })).toBe(false);
+  });
+
+  it('takes a state with an offered model or none, and drops another', () => {
+    expect(isCompassChatState({ ...CHAT, model: 'sonnet' })).toBe(true);
+    expect(isCompassChatState(CHAT)).toBe(true);
+    expect(isCompassChatState({ ...CHAT, model: 'gpt-5.6-luna' })).toBe(false);
   });
 });
