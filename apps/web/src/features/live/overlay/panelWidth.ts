@@ -98,8 +98,7 @@ export function widthAfterDrag(input: {
 
 /**
  * The share of the bars' width to store after a sideways drag of the corner grip (widthAfterDrag(), then
- * as a share, kept inside OVERLAY_PANELS_WIDTH). The widths are measured in the page's client coordinates,
- * so the share needs no correction for the UI zoom.
+ * as a share, kept inside OVERLAY_PANELS_WIDTH). The widths are measured in the page's client coordinates.
  *
  * @param input See widthAfterDrag(); `max` is the bars' width.
  * @returns The share, or null when the bars have no width (nothing laid out yet).

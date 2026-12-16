@@ -15,7 +15,8 @@
  *             tray icon, 1.7.2, ADR-0106), src/macPermissions.ts (the macOS permissions, 1.8.0, ADR-0111),
  *             src/shellLog.ts (the shell's own log file, Mac 1.8.4 / Windows 1.7.7, ADR-0149),
  *             src/appUserModel.ts (the Windows app ID and the Start-menu repair, Windows 1.7.8, ADR-0150),
- *             src/crashGuard.ts (main-process errors and page crash recovery, ADR-0185)
+ *             src/crashGuard.ts (main-process errors and page crash recovery, ADR-0185), src/pageZoom.ts (every
+ *             window stays at 100 %, ADR-0198), src/macMenu.ts and src/windowsMenu.ts (the application menus)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §7.3 (main.ts), §8.3; ADR-0185, ADR-0186
  *
  * The windows (v1.1.0): the home panel between calls; the main window for the dashboard, the wizard,
@@ -128,7 +129,9 @@ import { installMacPermissions, logMacPermissions, type MacPermissionDeps } from
 import { appIconPath } from './icon';
 import { endCallOnClose, runBelowNormal } from './priority';
 import { createProtection, installProtection, type Protection } from './protection';
-import { macMenuTemplate, resetPageZoomOnLoad } from './macMenu';
+import { macMenuTemplate } from './macMenu';
+import { windowsMenuTemplate } from './windowsMenu';
+import { lockZoomEverywhere } from './pageZoom';
 import { watchMouseRelease } from './mouseRelease';
 import { hideByOpacity, installScreenshot } from './screenshot';
 import { createSnapZones } from './snapZones';
@@ -851,6 +854,8 @@ function start(): void {
     now: () => Date.now(),
   });
 
+  // ADR-0198: no window zooms, on any system (the keys, the wheel, pinching, or a level stored by an older version).
+  lockZoomEverywhere(app);
   // Lock every web contents the app ever creates, not only the main window's.
   app.on('web-contents-created', (_event, contents) => {
     lockNavigation(contents, config.allowedOrigin);
@@ -860,8 +865,6 @@ function start(): void {
         recovery.loadFailed(contents, errorCode, url, isMainFrame),
       );
     }
-    // ADR-0120: on a Mac, no Chromium page zoom (the menu has none any more; a level left from a test build is undone).
-    if (process.platform === 'darwin') resetPageZoomOnLoad(contents);
   });
   app.on('before-quit', (event) => {
     // 1.7.2 (ADR-0106): with Drive work left, an exit (the tray's Quit, Cmd+Q, the last window closing)
@@ -927,12 +930,14 @@ function start(): void {
     powerMonitor.on('unlock-screen', () => shellLog?.log('unlock-screen', { callActive }));
     allowOnlyOurPermissions(session.defaultSession, config.allowedOrigin);
     // 1.8.0 (ADR-0111): on a Mac the app menu's shortcuts reach every window, the overlay too; this menu has
-    // no reload, close, minimise or developer tools. Windows keeps Electron's default.
+    // no reload, close, minimise or developer tools. ADR-0198: Windows has Electron's default without its zoom items.
     if (process.platform === 'darwin') {
       // Mac 1.8.1: with "Check for Updates…" under About.
       Menu.setApplicationMenu(
         Menu.buildFromTemplate(macMenuTemplate(APP_NAME, () => void checkForUpdatesNow())),
       );
+    } else {
+      Menu.setApplicationMenu(Menu.buildFromTemplate(windowsMenuTemplate()));
     }
     // v1.3.1 (ADR-0059): the streaming speech model ships in the installer. Its exact addresses are
     // answered from the bundle (checked against SHA-256 first); anything missing or damaged still

@@ -1230,7 +1230,7 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
     'Dashboard',
     'Get help',
     'Private',
-    // Zoom, Theme and Answer text size are in Display; Opacity is at the menu root.
+    // Theme and Answer text size are in Display (ADR-0198: no Zoom); Opacity is at the menu root.
     'Display',
     // ADR-0085: no Answer language in the compact view.
     // ADR-0094: the Model row (its group, and one row naming the model; its choices open in place).
@@ -1252,14 +1252,15 @@ test('S16: the ⋮ menu in order; Answer preferences as a sheet that fits the ov
   await expect(menu.getByRole('radiogroup', { name: 'Answer model' })).toBeHidden();
 
   await expect(menu.getByRole('slider', { name: 'Overlay opacity' })).toBeVisible();
-  // Display: Zoom, Theme and Answer text size, with Back to the menu.
+  // Display: Theme and Answer text size, with Back to the menu.
   await menu.getByRole('button', { name: 'Display', exact: true }).click();
   const display = page.getByRole('group', { name: 'Display' });
-  for (const name of ['Zoom', 'Theme', 'Answer text size']) {
+  for (const name of ['Theme', 'Answer text size']) {
     await expect(
       display.getByRole(name === 'Theme' ? 'radiogroup' : 'group', { name }),
     ).toBeVisible();
   }
+  await expect(display.getByRole('group', { name: 'Zoom' })).toHaveCount(0);
   const textSize = display.getByRole('group', { name: 'Answer text size' }).locator('span').first();
   expect(
     await textSize.evaluate((label) => label.scrollWidth <= label.clientWidth),
@@ -1905,7 +1906,7 @@ test('1.6.3: tooltips with Click-through on, in the light theme, over a dark pag
   await watched.context.close();
 });
 
-test('ADR-0082: the default window keeps the "AA" and "W" labels in every state; bar 1 fits up to 130 % zoom', async () => {
+test('ADR-0082: the default window keeps the "AA" and "W" labels in every state, and bar 1 fits', async () => {
   const watched = await openDesktopOverlay(DESKTOP_OVERLAY.default, '&position=top-center');
   const { page } = watched;
   const bar = page.getByRole('toolbar', { name: 'Overlay controls' });
@@ -1919,37 +1920,23 @@ test('ADR-0082: the default window keeps the "AA" and "W" labels in every state;
   ]) {
     await page.goto(overlayUrl(`&position=top-center${extra}`));
     await bar.waitFor();
-    // The UI scale (Settings → Zoom, 80–130 %) is CSS zoom on the page (useAppearance.ts).
-    for (const zoom of [1, 1.1, 1.2, 1.3]) {
-      await page.evaluate((z) => {
-        document.documentElement.style.zoom = String(z);
-      }, zoom);
-      const name = `${extra} at ${zoom * 100} %`;
-      await expect
-        .poll(() => barFit(page), { message: name })
-        .toMatchObject({ barFits: true, leftFits: true, exitInside: true, menuInside: true });
-      // At 100 % the words stay; zoomed in, they may give way to icons (measured), but the bar still fits.
-      // Auto answer and Click-through show their short labels "AA" and "W" (24 Nov 2026), at any width.
-      if (zoom !== 1) continue;
-      if (extra.includes('ct=on')) {
-        await expect(page.locator('[data-click-through-hint]'), name).toHaveCount(0);
-        await expect(bar.getByRole('switch', { name: 'Click-through' }), name).toBeVisible();
-        await expect(bar.getByRole('button', { name: 'Chat' }), name).toBeVisible();
-        continue;
-      }
-      await expect(bar.getByRole('switch', { name: 'Auto answer' }), name).toHaveText('AA');
-      if (extra.includes('ct=taken')) {
-        await expect(bar.getByRole('switch', { name: 'Click-through' }), name).toHaveText('W');
-      }
+    await expect
+      .poll(() => barFit(page), { message: extra })
+      .toMatchObject({ barFits: true, leftFits: true, exitInside: true, menuInside: true });
+    // Auto answer and Click-through show their short labels "AA" and "W" (24 Nov 2026), at any width.
+    if (extra.includes('ct=on')) {
+      await expect(page.locator('[data-click-through-hint]'), extra).toHaveCount(0);
+      await expect(bar.getByRole('switch', { name: 'Click-through' }), extra).toBeVisible();
+      await expect(bar.getByRole('button', { name: 'Chat' }), extra).toBeVisible();
+      continue;
+    }
+    await expect(bar.getByRole('switch', { name: 'Auto answer' }), extra).toHaveText('AA');
+    if (extra.includes('ct=taken')) {
+      await expect(bar.getByRole('switch', { name: 'Click-through' }), extra).toHaveText('W');
     }
   }
   // Narrower than the default, they do become icons (the narrowest window, everything on); Click-through
-  // is a square that still reads "W". The zoom goes back to 100 % first: in the app the window's width follows
-  // the zoom (apps/desktop/src/windows.ts zoomedWidth()), so bar 1 refits; resetting it after the resize left
-  // the fit of 130 % in place (it failed in full runs since ADR-0118).
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = '';
-  });
+  // is a square that still reads "W".
   await page.goto(overlayUrl('&position=top-center&rec=on&private=off&auto=on&ct=taken'));
   await page.setViewportSize(DESKTOP_OVERLAY.narrowest);
   await expect(bar.getByRole('switch', { name: 'Click-through' })).toHaveText('W');
@@ -2385,7 +2372,7 @@ const MAC_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 
 /**
- * ADR-0118 / ADR-0119: the overlay window widths the pictures use (DIPs, which are CSS px at 100 % zoom). The
+ * ADR-0118 / ADR-0119: the overlay window widths the pictures use (DIPs, which are CSS px). The
  * desktop app opens the overlay at 40 % of the display's work area, 640–960 (apps/desktop/src/windows.ts).
  */
 const PARITY_WIDTHS = [

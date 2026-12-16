@@ -39,18 +39,6 @@ export interface AnchoredPopup<A extends HTMLElement, P extends HTMLElement> {
 }
 
 /**
- * The page's CSS zoom. The desktop panels zoom the root element (useAppearance): measurements come back
- * in window pixels, while the popup's own top and left are multiplied by the zoom.
- *
- * @returns The zoom factor (1 when none is set).
- * Called from: the positioning effect in useAnchoredPopup()
- */
-function rootZoom(): number {
-  const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom);
-  return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-}
-
-/**
  * The open state and positioning of one anchored popup. While it is open it follows its anchor when
  * the window scrolls or resizes, and (by default) closes on a click outside.
  *
@@ -81,9 +69,8 @@ export function useAnchoredPopup<A extends HTMLElement, P extends HTMLElement>(
 
     /** Measures, and puts the popup where it fits. */
     const place = () => {
-      const zoom = rootZoom();
       const rect = anchor.getBoundingClientRect();
-      if (matchWidth) popup.style.minWidth = `${rect.width / zoom}px`;
+      if (matchWidth) popup.style.minWidth = `${rect.width}px`;
       // Measured at its natural height, so a list that fits again grows back.
       popup.style.maxHeight = '';
       const size = popup.getBoundingClientRect();
@@ -94,9 +81,9 @@ export function useAnchoredPopup<A extends HTMLElement, P extends HTMLElement>(
         placement,
         gap,
       );
-      popup.style.left = `${where.left / zoom}px`;
-      popup.style.top = `${where.top / zoom}px`;
-      popup.style.maxHeight = `${where.maxHeight / zoom}px`;
+      popup.style.left = `${where.left}px`;
+      popup.style.top = `${where.top}px`;
+      popup.style.maxHeight = `${where.maxHeight}px`;
     };
     place();
     window.addEventListener('resize', place);

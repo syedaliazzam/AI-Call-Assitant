@@ -170,7 +170,7 @@ const hasPanel = () => getPlatform().hasHomePanel();
 export function Launcher({ email, fromBrowserId, cloudStt = false }: LauncherProps) {
   const router = useRouter();
   const available = useSyncExternalStore(subscribeNever, hasPanel, () => true);
-  const { theme, resolved, zoom } = useAppearance('dashboard');
+  const { theme, resolved } = useAppearance('dashboard');
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [failed, setFailed] = useState(false);
   // ADR-0071: each card's "12 answers"; read again whenever the list changes.
@@ -279,7 +279,7 @@ export function Launcher({ email, fromBrowserId, cloudStt = false }: LauncherPro
   const toSessions = () => setView({ kind: 'sessions' });
 
   return (
-    <DesktopFrame email={email} theme={theme} resolved={resolved} zoom={zoom}>
+    <DesktopFrame email={email} theme={theme} resolved={resolved}>
       <AcceptableUseNotice />
       {view.kind === 'sessions' ? (
         <LauncherSessions

@@ -53,7 +53,6 @@ import {
   FONT_SCALE_RANGE,
   setFontScale,
   setTheme,
-  stepZoom,
   type ThemeChoice,
 } from '@/core/storage/appearancePrefs';
 import { isVoiceCancelKey } from '@/platform/keymap';
@@ -289,7 +288,7 @@ const isMac = () => getPlatform().hotkeyModifier() === '⌘';
  */
 export function LiveAnswers(props: LiveAnswersProps) {
   // Read only: the layout around this panel paints the theme (v1.1.0).
-  const appearance = useAppearance('call', false);
+  const appearance = useAppearance('call');
   // The overlay's menu can change how answers are written during a call (ADR-0029).
   const [style, setStyle] = useState(props.session.preferences.style);
   // ADR-0094: the overlay's model chip and ⋮ Model row can switch the model during a call. It follows the
@@ -1102,9 +1101,7 @@ export function LiveAnswers(props: LiveAnswersProps) {
           else if (action === 'chat') actions.current.ownQuestion('own-question-key');
           else if (action === 'screenshot-send') void voiceQuestion.current(true);
           else if (action === 'voice-cancel') cancelVoice.current();
-          else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
-            stepZoom(action);
-          } else if (action === 'clear') clearAnswers.current();
+          else if (action === 'clear') clearAnswers.current();
           else if (action === 'clear-transcript') clearTranscript.current();
           // ADR-0178: the same keys move between the saved answers while the overlay presents them.
           else if (action === 'prev') {

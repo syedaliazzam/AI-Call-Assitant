@@ -6,7 +6,7 @@
  * frame; installHotkeys() turns the shortcuts on and off over IPC for the Kite page, refuses
  * any other sender, and logs only the taken accelerators; overlay shortcuts go to the shell,
  * and check() finds conflicts without keeping anything. 1.6.4 (ADR-0082): the screenshot and voice
- * question, Clear answers, Clear transcript, previous / next answer and the zoom keys are held during a
+ * question, Clear answers, Clear transcript, previous / next answer are held during a
  * call and released at End; setChatSend() only reports Ctrl+Alt+Enter; Escape is held only while a voice
  * question listens during a call (setVoiceCancel and its IPC channel). ADR-0139 (Mac 1.8.3): with the Mac keys,
  * installHotkeys() holds ⌘ keys only, and on a Mac nothing at all outside a call (Ask AI joins the call's keys):
@@ -358,9 +358,6 @@ describe('the call keys added in 1.6.4 (ADR-0082)', () => {
     'CommandOrControl+Shift+Backspace',
     'CommandOrControl+Alt+Left',
     'CommandOrControl+Alt+Right',
-    'CommandOrControl+Alt+]',
-    'CommandOrControl+Alt+[',
-    'CommandOrControl+Alt+;',
   ];
 
   it('are registered during a call, reach the page, and are released at End', () => {
@@ -378,9 +375,6 @@ describe('the call keys added in 1.6.4 (ADR-0082)', () => {
       ['clear-transcript'],
       ['prev'],
       ['next'],
-      ['zoom-in'],
-      ['zoom-out'],
-      ['zoom-reset'],
     ]);
     hotkeys.disable();
     for (const keys of ADDED) {
@@ -686,13 +680,11 @@ describe('the Mac keys (ADR-0139, Mac 1.8.3)', () => {
     for (const key of callbacks.keys()) expect(key, key).not.toMatch(/Control/);
     press('Command+Alt+Left');
     press('Command+Alt+Backspace');
-    press('Command+Alt+]');
     press('Command+Enter');
     press('Command+Alt+K');
     expect(sendToPage.mock.calls.map((call) => call[1])).toEqual([
       'prev',
       'clear',
-      'zoom-in',
       'answer',
       'ask-kite',
     ]);

@@ -26,7 +26,7 @@ The desktop app has no dashboard of its own: creating, editing and reviewing ses
 2. **Connect Call Session** opens straight away: the audio source (system audio), **Everyone on the call has agreed to be recorded** (tick it if you may record this call; see **Recording a meeting**), three tips (Zoom's setting, checking Private, a mock interview to practise on), then **Connect**. The first time, it downloads the speech model (about 204 MB) once.
 3. The bars appear on top of your meeting; the app's window steps aside.
 
-- **⋮** has your email, **Dashboard**, **Get help**, **Private** (see below), **Display** (Zoom, Theme and Opacity) and **Log out**.
+- **⋮** has your email, **Dashboard**, **Get help**, **Private** (see below), **Display** (Theme and Opacity) and **Log out**.
 - Drag the header's move button to move the window. Paramount AI remembers where you left it.
 
 ## Before a call: create a session
@@ -79,7 +79,7 @@ There are no Answer or Screenshot buttons on the bars: use **Ctrl+Enter**, **Ctr
 
 **The transcript bar** (bar 2) stays on screen for the whole call: the **level button**, the latest words as short phrases in one line (newest on the right; **Listening…** until someone speaks), **Clear** (**Ctrl+Shift+Backspace**), transcript open/close, answer open/close, and close-both buttons. When something needs you, its message shows with its button in a slim line under the bar, only while it applies: **Can't hear the other side · Choose audio source**, **Can't hear your microphone · Choose microphone**, **Speakers echoing — use headphones · OK**, **Listening… (Esc cancels) · Cancel**, **Still in a call? · Yes**. The words stay on the bar meanwhile.
 
-The bars are only as wide as their buttons need (narrower only when the window is). On a left or right position the bars and the panels line up on that edge; in the middle they are centred. The window opens at about 40 % of your screen's width (desktop app 1.6.5; at least 640 and at most 960 px), and with panels open it grows up to about half the screen's height; drag an edge to change it, and Paramount AI remembers. **Zoom** (**Ctrl+Alt+]**, **Ctrl+Alt+[**, **Ctrl+Alt+;**, or **⋮ → Display → Zoom**, 80–130 %) makes the whole window bigger or smaller with everything in the same place: it grows from the corner or edge it sits at and never leaves the screen, and **Ctrl+Alt+;** brings back the exact size you chose. During a call the zoom keys work from any app, so pressing them in the meeting app zooms the bars. The call's language is the session's (set it in **Edit session**); the bars have no language control. If you are on a desktop app older than 1.2.0, compact collapses to bar 1 instead.
+The bars are only as wide as their buttons need (narrower only when the window is). On a left or right position the bars and the panels line up on that edge; in the middle they are centred. The window opens at about 40 % of your screen's width (desktop app 1.6.5; at least 640 and at most 960 px), and with panels open it grows up to about half the screen's height; drag an edge to change it, and Paramount AI remembers. The bars and every window are always shown at 100 %: there is no zoom (from desktop app 1.7.26 on Windows and 1.8.23 on a Mac the zoom keys do nothing). To read answers more easily, change **⋮ → Display → Answer text size**. The call's language is the session's (set it in **Edit session**); the bars have no language control. If you are on a desktop app older than 1.2.0, compact collapses to bar 1 instead.
 
 ### The transcript panel
 
@@ -103,7 +103,7 @@ With **Use Compass for this call** on in the session, the overlay has a left sid
 
 ### The ⋮ menu during a call
 
-Your email, **Dashboard** and **Get help** (in their own window, so the call keeps going), **Private**, **Display** (Zoom, Theme, a saved Opacity slider, labelled/icon-only controls and Answer text size), **Recording type** (desktop app 1.5.0: **Screen + audio** or **Audio only**, for the **Rec** pill), **Auto answer**, **Click-through** (see below), **Answer preferences**, **Edit session**, **Open call window** (the full view, for when you want everything large) and **Position** (the six places, the current one highlighted; **Reset position** in desktop apps before 1.3.0).
+Your email, **Dashboard** and **Get help** (in their own window, so the call keeps going), **Private**, **Display** (Theme, a saved Opacity slider, labelled/icon-only controls and Answer text size), **Recording type** (desktop app 1.5.0: **Screen + audio** or **Audio only**, for the **Rec** pill), **Auto answer**, **Click-through** (see below), **Answer preferences**, **Edit session**, **Open call window** (the full view, for when you want everything large) and **Position** (the six places, the current one highlighted; **Reset position** in desktop apps before 1.3.0).
 
 ### Coding questions
 

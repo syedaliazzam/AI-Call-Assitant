@@ -508,7 +508,7 @@ export const OVERLAY_PAIR_GROWTH_KEY = 'kite.overlayPairGrowth';
 
 /** ADR-0119 amended: how the page widened the overlay window for the transcript and the answer side by side. */
 export interface PairGrowth {
-  /** The window's width before it grew, CSS px of the page (the shell scales the window with the zoom). */
+  /** The window's width before it grew, CSS px of the page. */
   base: number;
   /** The width it grew to, CSS px of the page. */
   grown: number;

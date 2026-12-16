@@ -57,9 +57,6 @@ const KEYS: Record<string, string> = {
   clear: 'ctrl+backspace',
   prev: 'ctrl+left',
   next: 'ctrl+right',
-  'zoom-in': 'ctrl+=',
-  'zoom-out': 'ctrl+-',
-  'zoom-reset': 'ctrl+0',
   'overlay-toggle': 'ctrl+alt+y',
   'script-bar': 'ctrl+alt+s',
   'click-through': 'ctrl+alt+x',
@@ -461,7 +458,7 @@ test('2. first call: every key, from another app in front', async () => {
   await call.waitForTimeout(6_000);
   await one('chat');
   await call.waitForTimeout(6_000);
-  for (const action of ['prev', 'next', 'zoom-in', 'zoom-out', 'zoom-reset']) await one(action);
+  for (const action of ['prev', 'next']) await one(action);
   for (const action of ['script-bar', 'script-bar', 'click-through', 'click-through'])
     await one(action);
   // Record is checked for registration only: its consent prompt would stay open over End.

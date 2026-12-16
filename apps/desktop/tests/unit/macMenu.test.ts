@@ -3,13 +3,13 @@
  * About, Hide, Hide Others, Show All, Quit, the Edit menu (copy and paste in text boxes), full screen, and the
  * Window menu's Zoom and Bring All to Front; it has no reload, force reload, developer tools, close window or
  * minimise, whose shortcuts would reach the frameless overlay on a Mac, and (ADR-0120) no page zoom, whose
- * ⌘0 / ⌘+ / ⌘− were Chromium's own zoom and made the overlay's panels stack; a page Chromium zoomed is put
- * back to 100 % when it loads (resetPageZoomOnLoad). Mac 1.8.1: "Check for Updates…" sits under About, has no
+ * ⌘0 / ⌘+ / ⌘− were Chromium's own zoom and made the overlay's panels stack (the lock itself:
+ * pageZoom.test.ts). Mac 1.8.1: "Check for Updates…" sits under About, has no
  * shortcut, and runs the check.
  */
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { macMenuTemplate, resetPageZoomOnLoad } from '../../src/macMenu';
+import { macMenuTemplate } from '../../src/macMenu';
 
 /**
  * Every role in a menu template, submenus included.
@@ -97,45 +97,5 @@ describe('macMenuTemplate', () => {
     for (const accelerator of accelerators(template)) {
       expect(accelerator).not.toMatch(/^(CommandOrControl|Command|Cmd)\+(0|Plus|=|-|Minus)$/i);
     }
-  });
-});
-
-describe('resetPageZoomOnLoad (ADR-0120)', () => {
-  /**
-   * A fake web contents: records its load handler and its zoom.
-   *
-   * @param level The zoom level it starts at (0 is 100 %).
-   * @returns The fake and a way to fire its load.
-   */
-  function fakeContents(level: number) {
-    let onLoad: (() => void) | null = null;
-    const contents = {
-      level,
-      on: (event: string, handler: () => void) => {
-        if (event === 'did-finish-load') onLoad = handler;
-        return contents;
-      },
-      getZoomLevel: () => contents.level,
-      setZoomLevel: vi.fn((next: number) => {
-        contents.level = next;
-      }),
-    };
-    return { contents, load: () => onLoad?.() };
-  }
-
-  it('puts a page zoomed by Chromium back to 100 % when it loads', () => {
-    const { contents, load } = fakeContents(1.5);
-    resetPageZoomOnLoad(contents as never);
-    expect(contents.setZoomLevel).not.toHaveBeenCalled();
-    load();
-    expect(contents.setZoomLevel).toHaveBeenCalledWith(0);
-    expect(contents.level).toBe(0);
-  });
-
-  it('leaves a page at 100 % alone', () => {
-    const { contents, load } = fakeContents(0);
-    resetPageZoomOnLoad(contents as never);
-    load();
-    expect(contents.setZoomLevel).not.toHaveBeenCalled();
   });
 });

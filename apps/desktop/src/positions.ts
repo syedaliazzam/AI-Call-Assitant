@@ -57,7 +57,7 @@ function along(
  *
  * @param preset The position.
  * @returns Its column.
- * Called from: positionPlace(), jumpPosition(); src/windows.ts (zoomedWidth, ADR-0085); tests
+ * Called from: positionPlace(), jumpPosition(); tests
  */
 export function columnOf(preset: OverlayPreset): 'start' | 'middle' | 'end' {
   if (preset.endsWith('left')) return 'start';

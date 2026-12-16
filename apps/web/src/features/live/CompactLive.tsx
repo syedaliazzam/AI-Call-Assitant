@@ -38,7 +38,6 @@ import {
   setOverlayPanels,
   type OverlayPanels,
 } from '@/core/storage/overlayPrefs';
-import { stepZoom } from '@/core/storage/appearancePrefs';
 import { isVoiceCancelKey } from '@/platform/keymap';
 import { useAppearance } from '@/features/appearance/useAppearance';
 import { usePrivate } from '@/features/privacy/usePrivate';
@@ -246,7 +245,7 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
     return stop;
   }, [positions]);
   // The call's theme (v1.3.0: dark until chosen), not the dashboard's.
-  const { theme, resolved, zoom, fontScale } = useAppearance('call', closeOnEnd);
+  const { theme, resolved, fontScale } = useAppearance('call');
 
   useEffect(() => {
     const link = openLiveChannel(sessionId);
@@ -299,9 +298,6 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
       if (action === 'chat') channel.current?.send({ type: 'own-question' });
       else if (action === 'screenshot-send') {
         channel.current?.send({ type: 'voice', screenshot: true });
-      } else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
-        // ADR-0082: the ⋮ menu's Zoom, one step (every window follows the shared setting).
-        stepZoom(action);
       } else if (action === 'voice-cancel') channel.current?.send({ type: 'voice-cancel' });
       else if (action === 'script-bar') {
         // Ctrl+Alt+S with the overlay focused: the live page holds the switch (v1.0.2).
@@ -418,7 +414,6 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
         onPanels={changePanels}
         theme={theme}
         resolvedTheme={resolved}
-        zoom={zoom}
         fontScale={fontScale}
         levels={levels}
         compass={compass}

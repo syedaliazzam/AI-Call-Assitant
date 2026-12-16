@@ -242,7 +242,7 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
     expect(menu(older)).not.toContain('data-menu-row="model"');
   });
 
-  it('keeps Opacity in the root menu and Zoom, Theme and text size in Display', () => {
+  it('keeps Opacity in the root menu and Theme and text size in Display; no Zoom anywhere (ADR-0198)', () => {
     const html = menu(STATE);
     expect(html).toContain('Display');
     expect(html).toContain('Opacity');
@@ -250,11 +250,12 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
       expect(html).not.toContain(moved);
     }
     const sheet = renderToString(
-      <DisplaySheet theme="dark" zoom={1} fontScale={1} onBack={() => undefined} />,
+      <DisplaySheet theme="dark" fontScale={1} onBack={() => undefined} />,
     );
-    for (const row of ['Back', 'Zoom', 'aria-label="Theme"', 'Answer text size']) {
+    for (const row of ['Back', 'aria-label="Theme"', 'Answer text size']) {
       expect(sheet).toContain(row);
     }
+    expect(sheet).not.toContain('Zoom');
     expect(sheet).not.toContain('Opacity');
   });
 });

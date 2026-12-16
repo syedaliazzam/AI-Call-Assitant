@@ -51,7 +51,6 @@
  * divider between them (overlay/PanelSplit.tsx; remembered per device); below that they stack. A panel open
  * alone fills the width. (ADR-0118 removed bar 1's Transcript switch: bar 2's level and expand buttons and
  * Ctrl+Alt+T open and close the full transcript.)
- * The page is as tall as its window at every UI zoom (.k-zoom-screen), so zooming never adds a scrollbar.
  *
  * ADR-0094: bar 1's model chip and the ⋮ menu's Model row switch the answer model (Fast / Smart) for the
  * next answers; once the live page has switched, a short toast says so under bar 1 (above it on the bottom
@@ -281,8 +280,6 @@ export interface CompactViewProps {
   theme?: ThemeChoice;
   /** The theme to paint (a solid picture-in-picture window stays dark). */
   resolvedTheme?: ResolvedTheme;
-  /** The UI scale. */
-  zoom?: number;
   /** The overlay's text size. */
   fontScale?: number;
   /** Where the live levels come from. */
@@ -370,7 +367,7 @@ function initialWindowSize(
 /**
  * ADR-0113: how wide the answer panel must be to show its button strip whole, as a share of the bars'
  * width: its max-content width (the strip; the text below it is size-contained and wraps), measured with both
- * boxes in the page's client coordinates, so the share holds at any UI zoom.
+ * boxes in the page's client coordinates.
  *
  * @param panel The answer panel.
  * @param bars  The bars' column.
@@ -607,7 +604,6 @@ export function CompactView(props: CompactViewProps) {
     props.protection?.supported === true && !props.protection.on && !privateOff.visible;
   const { levels, copy } = props;
   const glass = props.glass ?? false;
-  const zoom = props.zoom ?? 1;
   const fontScale = props.fontScale ?? 1;
   const [popup, setPopup] = useState<Popup | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -755,7 +751,7 @@ export function CompactView(props: CompactViewProps) {
     if (!compassIn || !view || !(page > 0)) return;
     const scale = view.innerWidth / page;
     setWideScreen((view.screen?.availWidth ?? 0) / (scale || 1) >= COMPASS_WIDE_SCREEN);
-  }, [compassIn, zoom]);
+  }, [compassIn]);
   // What the left side shows: the strip; Compass (alone on a narrow screen, beside the transcript on a wide one); the
   // transcript with the tabs over it. Without Compass: the transcript as ever.
   const stripOpen = compassIn && compassCollapsed && !leftHidden;
@@ -975,16 +971,15 @@ export function CompactView(props: CompactViewProps) {
     onPanels({ ...panels, transcript: open });
   };
 
-  // ADR-0085: the zoom reaches <html> in CompactLive's effect (useAppearance), after this view's layout
-  // effects have measured, and the window's new size arrives later still: measure again on the next
-  // frame, and whenever what the panels hold changes size (text re-wrapping at a new zoom or width), so
-  // the window is fitted to the text as it is drawn (at 80 % and 130 % the answer panel was fitted to its
-  // 100 % wrapping and scrolled). A new measurement that gives the same height changes nothing.
-  const [zoomPass, setZoomPass] = useState(0);
+  // ADR-0085: the window's new size arrives after this view's layout effects have measured: measure again on
+  // the next frame, and whenever what the panels hold changes size (text re-wrapping at a new text size or
+  // width), so the window is fitted to the text as it is drawn. A new measurement that gives the same height
+  // changes nothing.
+  const [measurePass, setMeasurePass] = useState(0);
   useEffect(() => {
-    const frame = requestAnimationFrame(() => setZoomPass((count) => count + 1));
+    const frame = requestAnimationFrame(() => setMeasurePass((count) => count + 1));
     return () => cancelAnimationFrame(frame);
-  }, [zoom, fontScale]);
+  }, [fontScale]);
   const answerOpen = panels.answer;
   const transcriptOpen = panels.transcript;
   const shownAnswer = state?.answer?.id;
@@ -994,7 +989,7 @@ export function CompactView(props: CompactViewProps) {
     // jsdom (unit tests) has no ResizeObserver. ADR-0107: the observer of the area's own window.
     const Observer = area ? ownResizeObserver(area) : undefined;
     if (!area || !Observer) return;
-    const observer = new Observer(() => setZoomPass((count) => count + 1));
+    const observer = new Observer(() => setMeasurePass((count) => count + 1));
     for (const content of area.querySelectorAll('[data-scroll] > *')) observer.observe(content);
     return () => observer.disconnect();
     // The panels' content elements change when a panel opens or a new answer replaces the last one.
@@ -1012,10 +1007,8 @@ export function CompactView(props: CompactViewProps) {
     // ADR-0094: the model toast floats like a menu, so the window grows for it too while it shows.
     const forToast = toastElement.current ? popupExtentOf(toastElement.current, up, height) + 8 : 0;
     // Never more than the shell accepts (17 Nov 2026: a taller ⋮ menu made it refuse, and the menu was cut).
-    setNeededHeight(
-      Math.min(OVERLAY_MAX_POPUP_HEIGHT, Math.max(forPopup, forBars, forToast) * zoom),
-    );
-  }, [popup, noPanels, zoom, zoomPass, collapsed, icon, scriptBar, up, toast, chatOpen]);
+    setNeededHeight(Math.min(OVERLAY_MAX_POPUP_HEIGHT, Math.max(forPopup, forBars, forToast)));
+  }, [popup, noPanels, measurePass, collapsed, icon, scriptBar, up, toast, chatOpen]);
 
   // Desktop 1.5.0 (ADR-0068): the Rec popover sits under its pill.
   useLayoutEffect(() => {
@@ -1032,7 +1025,7 @@ export function CompactView(props: CompactViewProps) {
     const floating = popupElement.current;
     const Observer = floating ? ownResizeObserver(floating) : undefined;
     if (popup === null || !floating || !Observer) return;
-    const observer = new Observer(() => setZoomPass((count) => count + 1));
+    const observer = new Observer(() => setMeasurePass((count) => count + 1));
     for (const child of floating.children) observer.observe(child);
     return () => observer.disconnect();
   }, [popup]);
@@ -1068,9 +1061,9 @@ export function CompactView(props: CompactViewProps) {
       extentOf(piece, up, height),
     );
     const needed = Math.max(0, ...panelExtents, ...pieces) + 2;
-    const stepped = Math.ceil((needed * zoom) / CONTENT_STEP) * CONTENT_STEP;
+    const stepped = Math.ceil(needed / CONTENT_STEP) * CONTENT_STEP;
     // ADR-0105: while the same answer shows, the height only grows (no jumping as it streams); a new answer,
-    // or a new width, zoom or text size, fits again.
+    // or a new width or text size, fits again.
     const held = holdHeight(
       answerHeld.current,
       answerHoldKey({
@@ -1079,7 +1072,6 @@ export function CompactView(props: CompactViewProps) {
         // when stacked under 600 px).
         transcript: panels.transcript && stacked,
         up,
-        zoom,
         fontScale,
         // ADR-0124: the window's width and the dragged share (a resize or a drag of the corner grip fits the
         // height again), not the block's width, which opening the transcript widens (ADR-0119).
@@ -1099,8 +1091,7 @@ export function CompactView(props: CompactViewProps) {
     transcriptWindowSize,
     pairWindowSize,
     pairSplit,
-    zoom,
-    zoomPass,
+    measurePass,
     up,
     fontScale,
     collapsed,
@@ -1120,8 +1111,8 @@ export function CompactView(props: CompactViewProps) {
   // streaming answer and a re-wrap at a new width are followed), and the transcript panel uses it side by side
   // (a container query; stacked under 600 px it is ignored). Written to the style directly: no re-render.
   // ADR-0113: the share of the bars' width the answer panel's button strip needs, measured after every
-  // render that can change it (the panel opening, Stop while streaming, "1 of N", a new window width or zoom:
-  // zoomPass follows the panels' content changing size). A new value only when it moves by more than 0.5 %.
+  // render that can change it (the panel opening, Stop while streaming, "1 of N", a new window width:
+  // measurePass follows the panels' content changing size). A new value only when it moves by more than 0.5 %.
   const streamingAnswer = state?.answer?.status === 'streaming';
   const answerTotal = state?.total ?? 0;
   useLayoutEffect(() => {
@@ -1130,7 +1121,7 @@ export function CompactView(props: CompactViewProps) {
     if (!panel || !bars) return;
     const share = Math.min(1, answerMinShare(panel, bars));
     setStripShare((was) => (Math.abs(was - share) > 0.005 ? share : was));
-  }, [panels.answer, streamingAnswer, answerTotal, zoom, zoomPass, collapsed, icon, scriptBar]);
+  }, [panels.answer, streamingAnswer, answerTotal, measurePass, collapsed, icon, scriptBar]);
 
   useEffect(() => {
     onLayout.current?.({
@@ -1138,10 +1129,9 @@ export function CompactView(props: CompactViewProps) {
       transcript: sideOpen,
       answer: panels.answer,
       popupHeight: neededHeight,
-      scale: zoom,
       ...(contentHeight === undefined || noPanels ? {} : { contentHeight }),
     });
-  }, [sideOpen, panels.answer, neededHeight, zoom, contentHeight, noPanels]);
+  }, [sideOpen, panels.answer, neededHeight, contentHeight, noPanels]);
 
   // An answer starting opens its panel, without taking focus from the meeting. 1.5.2 (ADR-0070): any new
   // answer, not only one first seen while streaming: since 1.5.1 the live page sends its state at most every
@@ -1310,7 +1300,7 @@ export function CompactView(props: CompactViewProps) {
 
   if (icon && onMove) {
     return (
-      <div className={`${themeClass} k-overlay-root k-zoom-screen text-ui-text`} style={rootStyle}>
+      <div className={`${themeClass} k-overlay-root h-screen text-ui-text`} style={rootStyle}>
         <IconMode
           piece={piece}
           on={state?.audio.them ?? false}
@@ -1393,7 +1383,7 @@ export function CompactView(props: CompactViewProps) {
       // ADR-0113: the bars' column lines up by the position's column (columnAlignClass), not always centred.
       // ADR-0055 (amended 26 Nov 2026): k-pass-all while the whole overlay passes clicks (theme.css).
       data-click-through={passAll ? (keepBars ? 'bars' : 'all') : 'off'}
-      className={`${themeClass} k-overlay-root k-zoom-screen @container/overlay relative flex flex-col ${columnAlignClass(column)} ${up ? 'k-overlay-up' : ''} ${popup !== null ? 'k-popup-open' : ''} ${inertPointer ? 'k-pass-all' : ''} overflow-hidden text-[16px] text-ui-text`}
+      className={`${themeClass} k-overlay-root h-screen @container/overlay relative flex flex-col ${columnAlignClass(column)} ${up ? 'k-overlay-up' : ''} ${popup !== null ? 'k-popup-open' : ''} ${inertPointer ? 'k-pass-all' : ''} overflow-hidden text-[16px] text-ui-text`}
       style={rootStyle}
     >
       {/* ADR-0113: the bars' column: as wide as bar 1 needs (w-fit), never wider than the window; everything
@@ -1545,11 +1535,10 @@ export function CompactView(props: CompactViewProps) {
             />
           )}
           {popup === 'display' && (
-            // Zoom, Theme, Opacity and Answer text size: a sheet of their own keeps the ⋮ menu one complete card.
+            // Theme, Control style and Answer text size: a sheet of their own keeps the ⋮ menu one complete card.
             <DisplaySheet
               ref={popupElement}
               theme={props.theme ?? THEME_DEFAULTS.call}
-              zoom={zoom}
               fontScale={fontScale}
               controlStyle={props.windowSettings?.controlStyle ?? 'icons'}
               onControlStyle={props.windowSettings?.onControlStyle ?? (() => undefined)}
@@ -1733,7 +1722,6 @@ export function CompactView(props: CompactViewProps) {
                     {compassOpen && (panels.transcript || panels.answer) && (
                       <CompassDivider
                         width={compassWidth}
-                        scale={zoom}
                         onMove={setWidth}
                         onCommit={setCompassWidth}
                       />

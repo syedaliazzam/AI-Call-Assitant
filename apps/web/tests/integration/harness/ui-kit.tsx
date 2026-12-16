@@ -246,7 +246,7 @@ function Kit() {
           <MenuSwitch label="Private" info="Hides these windows." checked={on} onChange={setOn} />
           <MenuSwitch label="Meeting detect" soon checked={false} onChange={() => undefined} />
           <MenuStepper
-            label="Zoom"
+            label="Text size"
             value="100%"
             onMore={() => log.push('more')}
             onLess={() => log.push('less')}

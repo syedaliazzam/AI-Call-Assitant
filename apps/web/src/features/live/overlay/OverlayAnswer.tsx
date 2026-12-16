@@ -231,7 +231,7 @@ export function OverlayAnswer(props: OverlayAnswerProps) {
           ref={scrollArea}
           data-scroll=""
           // ADR-0085: room for the scrollbar is always kept, so the words wrap the same with or without it.
-          // Otherwise a scrollbar that appeared once (a smaller zoom) narrowed the text, which then wrapped
+          // Otherwise a scrollbar that appeared once narrowed the text, which then wrapped
           // onto one more line and kept the panel scrolling at its old height.
           // ADR-0107: a long word or link breaks onto the next line (it ran past the panel and the whole
           // answer scrolled sideways); code blocks keep their own sideways scroll.

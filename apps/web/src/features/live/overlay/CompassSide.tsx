@@ -253,7 +253,6 @@ const DIVIDER_STEP = 10;
  * The divider on Compass's right edge: drag it, or the arrow keys, between 260 and 380 px; a double-click resets it.
  *
  * @param props.width    The panel's width, CSS px.
- * @param props.scale    Screen pixels per CSS px of the page (the UI zoom).
  * @param props.onMove   Shows a new width while it moves.
  * @param props.onCommit Remembers it.
  * @returns The divider.
@@ -261,14 +260,11 @@ const DIVIDER_STEP = 10;
  */
 export function CompassDivider({
   width,
-  scale,
   onMove,
   onCommit,
 }: {
   /** The panel's width, CSS px. */
   width: number;
-  /** Screen pixels per CSS px of the page. */
-  scale: number;
   /** Shows a new width while it moves. */
   onMove: (width: number) => void;
   /** Remembers it. */
@@ -279,7 +275,7 @@ export function CompassDivider({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = from.current;
     if (!drag) return;
-    drag.last = clampCompassWidth(drag.width + (event.clientX - drag.x) / (scale || 1));
+    drag.last = clampCompassWidth(drag.width + event.clientX - drag.x);
     onMove(drag.last);
   };
   const finish = () => {

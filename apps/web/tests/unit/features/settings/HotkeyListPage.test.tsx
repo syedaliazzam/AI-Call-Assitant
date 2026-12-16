@@ -78,11 +78,11 @@ describe('Settings → Hotkeys, rendered (ADR-0139)', () => {
     // ADR-0162: a default kept on purpose says so plainly; none warns.
     expect(answer).toContain('data-meeting-clash="kept"');
     expect(html).not.toContain('data-meeting-clash="warning"');
-    // The moved ones are marked, with what they were (ADR-0174: previous / next and move; ADR-0162: the other two).
+    // The moved ones are marked, with what they were (ADR-0174: previous / next and move; ADR-0162: Clear answers).
     expect(textOf(prevNext)).toContain('Changed Was Ctrl+Alt+← / →');
     const move = /<li data-hotkey-row="move"[\s\S]*?<\/li>/.exec(html)![0];
     expect(textOf(move)).not.toContain('Changed Was');
-    expect(html.match(/data-changed/g)).toHaveLength(3);
+    expect(html.match(/data-changed/g)).toHaveLength(2);
     // ADR-0174: a note on the two rows only.
     expect(textOf(prevNext)).toContain('Ctrl+arrows normally jump by word');
     expect(textOf(move)).toContain('Ctrl+Shift + arrows select text in other apps.');

@@ -13,6 +13,7 @@
  *          earlier default and keeps a key the user chose; meetingKeys.ts holds the other apps' shortcuts.
  *          ADR-0174 (Windows 1.7.12, Mac 1.8.8): moving the overlay is back on Ctrl+Shift+arrows, and previous / next is
  *          on Ctrl+Left / Right while the visible overlay holds them; the prior Ctrl+Alt forms remain silent backups.
+ *          ADR-0198 (Windows 1.7.26, Mac 1.8.23): the overlay's zoom shortcuts are gone, with the zoom itself.
  * Used by: apps/web/src/platform (types.ts, desktop.ts, keymap.ts), apps/web/src/features/live,
  *          apps/web/src/features/settings, apps/desktop/src/hotkeys.ts, apps/desktop/src/preload.ts
  * Depends on: nothing (types and constants only)
@@ -41,8 +42,6 @@
  *   the tray's "Turn click-through off" sends it (desktop 1.8.0 on a Mac, the next Windows release).
  * - `record`: start or stop recording the meeting (desktop 1.5.0, ADR-0068). The page asks for consent
  *   before a start and confirms a stop, as the Rec pill does.
- * - `zoom-in` / `zoom-out` / `zoom-reset`: ADR-0082: the overlay's zoom (the ⋮ menu's Zoom), one step up or
- *   down, or back to 100 %.
  * - `voice-cancel`: ADR-0082: Escape while a voice question is listening: stop without sending.
  * - `transcript`: ADR-0166: the Transcript key, held by the shell only in a call with Compass (Windows 1.7.11, Mac
  *   1.8.7; setTranscriptHotkey): the overlay switches its left tab. The page's own key handling never sends it.
@@ -62,9 +61,6 @@ export type HotkeyAction =
   | 'click-through'
   | 'click-through-off'
   | 'record'
-  | 'zoom-in'
-  | 'zoom-out'
-  | 'zoom-reset'
   | 'voice-cancel'
   | 'transcript';
 
@@ -84,9 +80,6 @@ export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
   'click-through',
   'click-through-off',
   'record',
-  'zoom-in',
-  'zoom-out',
-  'zoom-reset',
   'voice-cancel',
   'transcript',
 ];
@@ -114,7 +107,7 @@ export type OverlayAction = 'overlay-toggle' | `overlay-${OverlayDirection}` | O
  * A shortcut that works from any app while a call is on. `chat` and `script-bar` go to the page like
  * Answer (the live page decides what the overlay shows); the overlay actions are done by the shell.
  * ADR-0082 (desktop 1.6.4, the developer's choice, as ParakeetAI does): Clear answers, Clear transcript,
- * previous / next answer, the zoom keys and the screenshot and voice question are held during a call too.
+ * previous / next answer and the screenshot and voice question are held during a call too.
  * ADR-0179 releases the first four conflict-prone editing/navigation keys while the overlay is hidden or an icon.
  */
 export type CallHotkey =
@@ -126,9 +119,6 @@ export type CallHotkey =
   | 'clear-transcript'
   | 'prev'
   | 'next'
-  | 'zoom-in'
-  | 'zoom-out'
-  | 'zoom-reset'
   | 'script-bar'
   | 'compass'
   | 'click-through'
@@ -196,10 +186,6 @@ export const DEFAULT_GLOBAL_HOTKEYS: Readonly<Record<CallHotkey, string>> = {
   clear: 'CommandOrControl+Backspace',
   prev: 'CommandOrControl+Left',
   next: 'CommandOrControl+Right',
-  // ADR-0162: Ctrl+= / - / 0 (⌘) zoom Teams, Zoom's chat and the browser Meet runs in.
-  'zoom-in': 'CommandOrControl+Alt+]',
-  'zoom-out': 'CommandOrControl+Alt+[',
-  'zoom-reset': 'CommandOrControl+Alt+;',
   // ADR-0127: on the French (Standard AZERTY) layout AltGr+Y types a character.
   'overlay-toggle': 'CommandOrControl+Alt+Y',
   // v1.0.2 (ADR-0035).
@@ -247,9 +233,6 @@ export const HOTKEYS_BEFORE_0161: Readonly<Record<CallHotkey | 'ask-kite', strin
   clear: 'CommandOrControl+Backspace',
   prev: 'CommandOrControl+Left',
   next: 'CommandOrControl+Right',
-  'zoom-in': 'CommandOrControl+=',
-  'zoom-out': 'CommandOrControl+-',
-  'zoom-reset': 'CommandOrControl+0',
   'overlay-toggle': 'CommandOrControl+Alt+Y',
   'script-bar': 'CommandOrControl+Alt+S',
   compass: 'CommandOrControl+Alt+C',
@@ -279,9 +262,6 @@ export const HOTKEYS_0161: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
   clear: 'CommandOrControl+Alt+Backspace',
   prev: 'CommandOrControl+Alt+,',
   next: 'CommandOrControl+Alt+.',
-  'zoom-in': 'CommandOrControl+Alt+]',
-  'zoom-out': 'CommandOrControl+Alt+[',
-  'zoom-reset': 'CommandOrControl+Alt+;',
   'overlay-toggle': 'CommandOrControl+Alt+/',
   'script-bar': 'CommandOrControl+Alt+Shift+S',
   compass: 'CommandOrControl+Alt+C',
@@ -307,9 +287,6 @@ export const HOTKEYS_0162: Readonly<Record<CallHotkey | 'ask-kite', string>> = {
   clear: 'CommandOrControl+Alt+Backspace',
   prev: 'CommandOrControl+Alt+,',
   next: 'CommandOrControl+Alt+.',
-  'zoom-in': 'CommandOrControl+Alt+]',
-  'zoom-out': 'CommandOrControl+Alt+[',
-  'zoom-reset': 'CommandOrControl+Alt+;',
   'overlay-spot-left': 'CommandOrControl+Alt+Home',
   'overlay-spot-right': 'CommandOrControl+Alt+End',
   'overlay-row-top': 'CommandOrControl+Alt+PageUp',
@@ -506,7 +483,6 @@ export type HotkeyIcon =
   | 'clear'
   | 'chat'
   | 'show-hide'
-  | 'zoom'
   | 'script-bar'
   | 'move'
   | 'nudge'
@@ -635,16 +611,6 @@ export function hotkeyRows(mac: boolean): readonly HotkeyRow[] {
       accelerator: keys['overlay-toggle'],
       scope: 'global',
       actions: ['overlay-toggle'],
-    },
-    {
-      id: 'zoom',
-      group: 'overlay',
-      icon: 'zoom',
-      label: 'Zoom the overlay',
-      description: 'In, out, or back to 100 %.',
-      accelerator: keys['zoom-in'],
-      scope: 'global',
-      actions: ['zoom-in', 'zoom-out', 'zoom-reset'],
     },
     {
       id: 'script-bar',
@@ -833,9 +799,6 @@ export const PAGE_HANDLED_HOTKEYS: ReadonlySet<GlobalHotkey | 'transcript'> = ne
   'clear-transcript',
   'prev',
   'next',
-  'zoom-in',
-  'zoom-out',
-  'zoom-reset',
   'script-bar',
   'compass',
   'ask-kite',

@@ -1,7 +1,7 @@
 /**
  * File: apps/web/src/core/storage/appearancePrefs.ts
  * Purpose: How the desktop panels look on this device (v1.1.0, ADR-0041): the themes (light, dark or
- *          following the system), the UI scale and the overlay's answer and transcript text size.
+ *          following the system) and the overlay's answer and transcript text size. ADR-0198: no UI zoom.
  *          Two themes (v1.3.0): one for the dashboard (the web pages and the home panel; light unless
  *          chosen) and one for the call (the compact view, the call window and the browser's call view;
  *          dark unless chosen), so a light dashboard keeps a dark overlay.
@@ -39,14 +39,11 @@ export const THEME_DEFAULTS: Readonly<Record<ThemeSurface, ThemeChoice>> = {
   call: 'dark',
 };
 
-/** The localStorage key for the UI scale. */
-export const ZOOM_KEY = 'kite.uiZoom';
+/** ADR-0198: where the UI zoom was kept until it was removed (only to delete it: forgetStoredZoom()). */
+const OLD_ZOOM_KEY = 'kite.uiZoom';
 
 /** The localStorage key for the overlay's text size. */
 export const FONT_SCALE_KEY = 'kite.overlayFontScale';
-
-/** The UI scale's range and step (Zoom + / − / reset). */
-export const ZOOM_RANGE = { min: 0.8, max: 1.3, step: 0.1, default: 1 };
 
 /** The overlay's text size range and step (Font size + / − / reset). */
 export const FONT_SCALE_RANGE = { min: 0.8, max: 1.5, step: 0.1, default: 1 };
@@ -92,7 +89,7 @@ function write(key: string, value: string): void {
  * @param value A number.
  * @param range The range.
  * @returns The number, within the range.
- * Called from: getZoom(), getFontScale(), the setters; tests
+ * Called from: getFontScale(), setFontScale(), the text size steppers; tests
  */
 export function clampStep(value: number, range: { min: number; max: number }): number {
   return Math.round(Math.min(range.max, Math.max(range.min, value)) * 10) / 10;
@@ -105,7 +102,7 @@ export function clampStep(value: number, range: { min: number; max: number }): n
  * @param range    The range.
  * @param fallback Used when nothing usable is stored.
  * @returns The number.
- * Called from: getZoom(), getFontScale()
+ * Called from: getFontScale()
  */
 function readNumber(key: string, range: { min: number; max: number }, fallback: number): number {
   const stored = Number(read(key));
@@ -174,44 +171,16 @@ export function applyResolvedTheme(
 }
 
 /**
- * The UI scale.
- *
- * @returns The scale (default 1).
+ * ADR-0198: forgets the UI zoom that versions before it stored on this computer (0.8 to 1.3, set by the ⋮ menus and
+ * the zoom shortcuts). Nothing reads it any more, so every window is at 100 %; removing it leaves nothing behind.
  * Called from: useAppearance(); tests
  */
-export function getZoom(): number {
-  return readNumber(ZOOM_KEY, ZOOM_RANGE, ZOOM_RANGE.default);
-}
-
-/**
- * Changes the UI scale.
- *
- * @param zoom The scale; kept within ZOOM_RANGE.
- * Called from: useAppearance(); tests
- */
-export function setZoom(zoom: number): void {
-  write(ZOOM_KEY, String(clampStep(zoom, ZOOM_RANGE)));
-}
-
-/**
- * ADR-0082: the zoom keys (Ctrl+= / Ctrl+- / Ctrl+0): one step of the ⋮ menu's Zoom up or down, or back to
- * 100 %. Every open window follows (the setting is shared and watched).
- *
- * @param action 'zoom-in', 'zoom-out' or 'zoom-reset'.
- * @returns The new scale.
- * Called from: src/features/live/LiveAnswers.tsx (the call's shortcuts), src/features/live/CompactLive.tsx
- *              (the overlay's own key handling); tests
- */
-export function stepZoom(action: 'zoom-in' | 'zoom-out' | 'zoom-reset'): number {
-  const next =
-    action === 'zoom-reset'
-      ? ZOOM_RANGE.default
-      : clampStep(
-          getZoom() + (action === 'zoom-in' ? ZOOM_RANGE.step : -ZOOM_RANGE.step),
-          ZOOM_RANGE,
-        );
-  setZoom(next);
-  return next;
+export function forgetStoredZoom(): void {
+  try {
+    localStorage.removeItem(OLD_ZOOM_KEY);
+  } catch {
+    // Storage blocked: there is nothing stored to forget.
+  }
 }
 
 /**
@@ -244,10 +213,7 @@ export function setFontScale(scale: number): void {
 export function subscribeAppearance(listener: () => void): () => void {
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (
-      event.key === null ||
-      [THEME_KEY, CALL_THEME_KEY, ZOOM_KEY, FONT_SCALE_KEY].includes(event.key)
-    )
+    if (event.key === null || [THEME_KEY, CALL_THEME_KEY, FONT_SCALE_KEY].includes(event.key))
       listener();
   };
   window.addEventListener('storage', onStorage);

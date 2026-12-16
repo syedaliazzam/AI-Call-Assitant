@@ -243,8 +243,8 @@ test('1. keys: Settings opens on Windows, grouped; the switch shows the Mac’s 
   );
   await expect(pageA.getByText('These are the keys on a Mac')).toBeVisible();
   await expect(list.locator('[data-old-app-note]')).toContainText('1.8.7 or earlier keeps');
-  // ADR-0162, ADR-0174: the changed ones are marked (Clear answers and zoom from before).
-  await expect(list.locator('[data-changed]')).toHaveCount(4);
+  // ADR-0162, ADR-0174: the changed ones are marked (previous or next and Clear answers).
+  await expect(list.locator('[data-changed]')).toHaveCount(2);
   await shot(pageA, 'hotkeys-mac');
   report('keys: Settings grouped, Windows → Mac switch (⌘)', true);
 

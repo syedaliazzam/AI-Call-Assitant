@@ -634,8 +634,6 @@ export interface OverlayLayout {
    * at least this for as long as it is open, and goes back afterwards.
    */
   popupHeight: number;
-  /** The page's UI scale (Zoom in the ⋮ menu, default 1): the default heights grow with it. */
-  scale?: number;
   /**
    * v1.3.2: how tall the visible bars and panels are, in DIPs, when that is less than the window would
    * otherwise be: a 1.3.2 shell shrinks the window to it, so the window is exactly its visible box and

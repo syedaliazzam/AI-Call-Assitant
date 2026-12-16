@@ -249,7 +249,7 @@ function GallerySet({ name }: { name: string }) {
             <MenuAction label="Voice profile" soon />
             <MenuSwitch label="Private" info="Hides these windows." checked={on} onChange={setOn} />
             <MenuStepper
-              label="Zoom"
+              label="Answer text size"
               value="100%"
               onMore={() => undefined}
               onLess={() => undefined}

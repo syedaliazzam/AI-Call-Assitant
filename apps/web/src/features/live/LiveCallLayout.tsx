@@ -64,7 +64,7 @@ export interface LiveCallLayoutProps {
  */
 export function LiveCallLayout({ topBarSlot, ...props }: LiveCallLayoutProps) {
   // The call's theme (v1.3.0: dark until chosen). Read only here: LiveAnswers' ⋮ changes it.
-  const { resolved } = useAppearance('call', false);
+  const { resolved } = useAppearance('call');
   // The collapse arrow: the answers panel hides and the transcript takes the whole width.
   const [collapsed, setCollapsed] = useState(false);
   return (

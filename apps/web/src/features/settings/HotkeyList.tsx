@@ -53,7 +53,6 @@ import {
   Eye,
   MousePointerClick,
   PanelTop,
-  ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -118,7 +117,7 @@ export function groupRows(rows: readonly HotkeyRow[]): RowGroup[] {
 
 /**
  * The keys a row shows: its own, or (ADR-0095) the ones the desktop app reports it really holds when they
- * differ. ADR-0128: a group row ("Command+Left / Right", the zoom keys) shows the held modifiers too, so a Mac 1.8.2
+ * differ. ADR-0128: a group row ("Command+Left / Right") shows the held modifiers too, so a Mac 1.8.2
  * app reads ⌃ ← / → (ADR-0139) and a Mac 1.8.0 app ⌃ ⌥ ← / →; the rule is the shared heldRowKeys(), which Help uses
  * through this list.
  *
@@ -252,7 +251,6 @@ const ROW_ICONS: Readonly<Record<HotkeyIcon, (props: { size?: number }) => React
   // The overlay's Chat button.
   chat: ChatIcon,
   'show-hide': lucide(Eye),
-  zoom: lucide(ZoomIn),
   'script-bar': lucide(PanelTop),
   // The overlay's drag handle.
   move: MoveIcon,

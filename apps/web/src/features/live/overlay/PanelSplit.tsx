@@ -75,8 +75,7 @@ export function PanelSplit({ ratio, area, onMove, onCommit, up }: PanelSplitProp
   const dragging = useRef<number | null>(null);
 
   /**
-   * The share at the pointer, from the area's box (getBoundingClientRect and clientX are in the same
-   * coordinates at any UI zoom, so the ratio needs no zoom correction).
+   * The share at the pointer, from the area's box (getBoundingClientRect and clientX are in the same coordinates).
    *
    * @param event The pointer event.
    * @returns The share, or null.

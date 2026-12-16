@@ -76,7 +76,6 @@ import {
 import { APP_NAME } from './config';
 import { isKiteSender } from './hotkeys';
 import {
-  columnOf,
   isOverlayJump,
   jumpPosition,
   nearestPosition,
@@ -151,7 +150,7 @@ export const OVERLAY_LAYOUT_MIN_HEIGHTS: Readonly<Record<OverlayLayoutKey, numbe
 export const ANSWER_MAX_SHARE = 0.7;
 
 /**
- * 1.7.1 (ADR-0105): the window height a typical answer needs at 100 % zoom, in DIPs: measured on 18 Nov 2026
+ * 1.7.1 (ADR-0105): the window height a typical answer needs, in DIPs: measured on 18 Nov 2026
  * with the real overlay (question, answer line, five bullets, Tip and Note) in a 640-wide window, the
  * narrowest default width (it needs 480 from 768 wide). The cap is never below it where the screen allows,
  * so on a 1080p laptop at 125 % scaling (work area about 826 DIPs, 70 % = 578) a typical answer still fits.
@@ -172,18 +171,17 @@ export const OVERLAY_ANSWER_FIT_VERSION = 1;
 
 /**
  * 1.7.1 (ADR-0105): the most the window may grow to fit an answer (with the answer panel open, alone or
- * with the transcript): 70 % of the work area's height, but at least what a typical answer needs at this zoom
+ * with the transcript): 70 % of the work area's height, but at least what a typical answer needs
  * (ANSWER_TYPICAL_HEIGHT) when that is no more than 80 % of it. A height the person gave the window takes
  * its place (layoutHeight()), and the room below the window's top limits both.
  *
  * @param area  The display's work area.
- * @param scale The page's UI zoom (default 1).
  * @returns The height, in whole DIPs.
  * Called from: createCompactWindows() (applyLayout); tests
  */
-export function answerMaxHeight(area: Pick<Rectangle, 'height'>, scale = 1): number {
+export function answerMaxHeight(area: Pick<Rectangle, 'height'>): number {
   const share = area.height * ANSWER_MAX_SHARE;
-  const typical = Math.min(ANSWER_TYPICAL_HEIGHT * scale, area.height * ANSWER_MAX_SHARE_SHORT);
+  const typical = Math.min(ANSWER_TYPICAL_HEIGHT, area.height * ANSWER_MAX_SHARE_SHORT);
   return Math.round(Math.max(share, typical));
 }
 
@@ -330,7 +328,6 @@ export function layoutKey(layout: Pick<OverlayLayout, 'transcript' | 'answer'>):
  * @param popupHeight How tall an open menu needs the window to be (0 for none).
  * @param remembered  The height the user last gave this layout, if any.
  * @param available   The DIPs between the window's top and the bottom of the work area.
- * @param scale       The page's UI scale (default 1): the bars and the default heights grow with it.
  * @param panelsDefault 1.6.4 (ADR-0082): the default height with panels open (half the work area, from
  *                      overlayDefaultSize()); absent: the fixed OVERLAY_LAYOUT_HEIGHTS, as before.
  * @returns The height, in whole DIPs.
@@ -341,17 +338,16 @@ export function layoutHeight(
   popupHeight: number,
   remembered: number | undefined,
   available: number,
-  scale = 1,
   panelsDefault?: number,
 ): number {
-  // The bars-only height is exact, so it always follows the scale; a height the user chose stays.
+  // The bars-only height is exact; a height the user chose for open panels stays.
   const base = key === 'bars' ? undefined : remembered;
   const byDefault =
     key === 'bars' || panelsDefault === undefined
-      ? OVERLAY_LAYOUT_HEIGHTS[key] * scale
-      : Math.max(OVERLAY_LAYOUT_MIN_HEIGHTS[key] * scale, panelsDefault);
+      ? OVERLAY_LAYOUT_HEIGHTS[key]
+      : Math.max(OVERLAY_LAYOUT_MIN_HEIGHTS[key], panelsDefault);
   const wanted = Math.max(base ?? byDefault, popupHeight);
-  return Math.round(Math.max(OVERLAY_LAYOUT_MIN_HEIGHTS.bars * scale, Math.min(wanted, available)));
+  return Math.round(Math.max(OVERLAY_LAYOUT_MIN_HEIGHTS.bars, Math.min(wanted, available)));
 }
 
 /**
@@ -363,7 +359,6 @@ export function layoutHeight(
  * @param height        The layout's height (layoutHeight()).
  * @param contentHeight What the page's bars and panels need, in DIPs; undefined from an older page.
  * @param popupHeight   What an open menu needs (0 for none).
- * @param scale         The page's UI scale (default 1).
  * @returns The height, in whole DIPs.
  * Called from: createCompactWindows() (applyLayout); tests
  */
@@ -371,66 +366,10 @@ export function fittedHeight(
   height: number,
   contentHeight: number | undefined,
   popupHeight: number,
-  scale = 1,
 ): number {
   if (contentHeight === undefined || contentHeight <= 0) return height;
-  const floor = Math.max(contentHeight, popupHeight, OVERLAY_LAYOUT_MIN_HEIGHTS.bars * scale);
+  const floor = Math.max(contentHeight, popupHeight, OVERLAY_LAYOUT_MIN_HEIGHTS.bars);
   return Math.round(Math.min(height, floor));
-}
-
-/**
- * 1.6.5 (ADR-0085): the overlay's smallest width at a UI zoom: 440 CSS px of page at every zoom, so bar 1's
- * pinned controls always fit; never wider than the work area less the positions' margins.
- *
- * @param scale The page's UI zoom (0.8–1.3; 1 by default).
- * @param area  The display's work area, if known.
- * @returns The width, in whole DIPs.
- * Called from: createCompactWindows() (minFor, applyLayout, the zoom); tests
- */
-export function minWidthAt(scale: number, area?: Pick<Rectangle, 'width'>): number {
-  const wanted = Math.round(COMPACT_MIN_SIZE.width * scale);
-  return area
-    ? Math.min(wanted, Math.max(COMPACT_MIN_SIZE.width, area.width - 2 * POSITION_MARGIN))
-    : wanted;
-}
-
-/**
- * 1.6.5 (ADR-0085): the window's width and left edge after the UI zoom changes from one value to another, so
- * the page inside keeps the same layout, only bigger or smaller. It grows or shrinks about the anchor its
- * position gives (left column: the left edge stays; centre: the centre; right column: the right edge), and
- * stays inside the work area: never wider than the work area less the positions' margins (the page then
- * reflows: the panels stack below 600 CSS px), and moved in where it would run past an edge.
- *
- * @param bounds The window's bounds now.
- * @param from   The zoom the width was made for.
- * @param to     The new zoom.
- * @param area   The display's work area.
- * @param anchor The overlay's position (its column is the anchor).
- * @returns The new left edge and width, in whole DIPs.
- * Called from: createCompactWindows() (setLayout); tests
- */
-export function zoomedWidth(
-  bounds: Bounds,
-  from: number,
-  to: number,
-  area: Rectangle,
-  anchor: OverlayPreset,
-): { x: number; width: number } {
-  const most = Math.max(COMPACT_MIN_SIZE.width, area.width - 2 * POSITION_MARGIN);
-  const width = Math.min(
-    most,
-    Math.max(minWidthAt(to, area), Math.round((bounds.width * to) / (from > 0 ? from : 1))),
-  );
-  const column = columnOf(anchor);
-  const x =
-    column === 'start'
-      ? bounds.x
-      : column === 'end'
-        ? bounds.x + bounds.width - width
-        : Math.round(bounds.x + (bounds.width - width) / 2);
-  // Inside the work area (a window already beyond an edge is pulled in).
-  const inside = Math.min(Math.max(x, area.x), area.x + area.width - width);
-  return { x: inside, width };
 }
 
 /**
@@ -450,8 +389,6 @@ export function isOverlayLayout(value: unknown): value is OverlayLayout {
     Number.isFinite(layout.popupHeight) &&
     layout.popupHeight >= 0 &&
     layout.popupHeight <= MAX_POPUP_HEIGHT &&
-    (layout.scale === undefined ||
-      (typeof layout.scale === 'number' && layout.scale >= 0.5 && layout.scale <= 2)) &&
     // v1.3.2: optional; when given, a finite height within reason.
     (layout.contentHeight === undefined ||
       (typeof layout.contentHeight === 'number' &&
@@ -1092,11 +1029,6 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
    * null with no overlay open. Its row says which edge the window grows from.
    */
   let position: OverlayPreset | null = null;
-  /**
-   * 1.6.5 (ADR-0085): the UI zoom the window's width is made for (the page's OverlayLayout.scale). Widths
-   * are stored at 100 % (save() divides by it), so a newly opened window is at 1 until the page says.
-   */
-  let scale = 1;
   let topmostTimer: ReturnType<typeof setInterval> | null = null;
   const platform = deps.platform ?? process.platform;
 
@@ -1156,8 +1088,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
    * @returns Width and height in DIPs.
    */
   const minFor = (which: OverlayMode) => {
-    // 1.6.5 (ADR-0085): the smallest width follows the zoom (440 CSS px of page at every zoom).
-    const width = minWidthAt(scale, current ? areaFor(current.getBounds()) : undefined);
+    const { width } = COMPACT_MIN_SIZE;
     if (which === 'full') {
       return layout
         ? { width, height: OVERLAY_LAYOUT_MIN_HEIGHTS[layoutKey(layout)] }
@@ -1206,55 +1137,22 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       layout.popupHeight,
       deps.store.read().overlayHeights?.[key],
       bottomRow ? bounds.y + bounds.height - area.y : area.y + area.height - bounds.y,
-      layout.scale,
       // 1.6.4 (ADR-0082): with panels open, up to half the display's height by default. 1.7.1 (ADR-0105):
       // with the answer panel open, up to 70 % (answerMaxHeight()), so a normal answer shows whole.
-      layout.answer ? answerMaxHeight(area, layout.scale) : overlayDefaultSize(area).height,
+      layout.answer ? answerMaxHeight(area) : overlayDefaultSize(area).height,
     );
     // v1.3.2: no taller than the bars and panels the page shows.
-    const fitted = fittedHeight(height, layout.contentHeight, layout.popupHeight, layout.scale);
+    const fitted = fittedHeight(height, layout.contentHeight, layout.popupHeight);
     // 1.6.5 (ADR-0085): the panels never change the window's width: side by side, alone or stacked, they
-    // share the width the window has (only the zoom and the user change it). 1.2.0 to 1.6.4 widened it for
+    // share the width the window has (only the user changes it). 1.2.0 to 1.6.4 widened it for
     // both panels to a remembered width and narrowed it back, which also pushed a window the user had
     // narrowed with both panels open back to its earlier width.
     const sideways = { x: bounds.x, width: bounds.width };
     if (fitted === bounds.height) return;
     // The minimum drops to the bars first: a tall layout may not fit a short screen.
-    current.setMinimumSize(minWidthAt(scale, area), OVERLAY_LAYOUT_MIN_HEIGHTS.bars);
+    current.setMinimumSize(COMPACT_MIN_SIZE.width, OVERLAY_LAYOUT_MIN_HEIGHTS.bars);
     const y = bottomRow ? Math.max(area.y, bounds.y + bounds.height - fitted) : bounds.y;
     current.setBounds({ ...bounds, ...sideways, y, height: fitted });
-  };
-
-  /**
-   * 1.6.5 (ADR-0085): the UI zoom changed: the window's width follows it about its position's anchor
-   * (zoomedWidth()), so the page keeps the same layout, only bigger or smaller; the height follows in
-   * applyLayout() (it already scaled). In the icon or the script bar the full overlay's width is scaled for
-   * when it opens again.
-   *
-   * @param from The zoom the width was made for.
-   * @param to   The new zoom.
-   */
-  const rescale = (from: number, to: number) => {
-    if (!current || current.isDestroyed()) return;
-    finishSlide();
-    const bounds = current.getBounds();
-    const area = areaFor(bounds);
-    const anchor = position ?? nearestPosition(bounds, area);
-    if (narrow !== null) narrow = { ...narrow, width: Math.round((narrow.width * to) / from) };
-    if (mode === 'full' || mode === 'collapsed') {
-      const sideways = zoomedWidth(bounds, from, to, area, anchor);
-      if (sideways.width === bounds.width && sideways.x === bounds.x) return;
-      // The minimum goes down first (a smaller zoom), and up last (a bigger one).
-      current.setMinimumSize(
-        Math.min(minWidthAt(from, area), minWidthAt(to, area)),
-        mode === 'collapsed' ? COMPACT_COLLAPSED_HEIGHT : OVERLAY_LAYOUT_MIN_HEIGHTS.bars,
-      );
-      current.setBounds({ ...bounds, ...sideways });
-      return;
-    }
-    if (fullBounds !== null) {
-      fullBounds = { ...fullBounds, ...zoomedWidth(fullBounds, from, to, area, anchor) };
-    }
   };
 
   /**
@@ -1324,10 +1222,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       if (layout) applyLayout();
     }
     movedSinceSave = false;
-    // 1.6.5 (ADR-0085): the width as it is at 100 % zoom, so a reset to 100 % (or the next call at another
-    // zoom) gets the size the user chose.
-    const zoomed = rememberedBounds();
-    const remembered = { ...zoomed, width: Math.round(zoomed.width / scale) };
+    const remembered = rememberedBounds();
     if (layout) {
       // Its height follows the panels. A rolled-back web app still reads compactBounds, and must get
       // a window it can use, not a 108 px strip.
@@ -1386,7 +1281,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
           width: fittedWidth,
           height: fittedHeight,
         },
-        { width: minWidthAt(scale, area), height: COMPACT_MIN_SIZE.height },
+        { ...COMPACT_MIN_SIZE },
       );
       applyLayout();
       refreshWindowState();
@@ -1614,8 +1509,6 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       resizeStart = null;
       layout = null;
       narrow = null;
-      // 1.6.5 (ADR-0085): the stored width is the 100 % one; the page's first layout gives the zoom.
-      scale = 1;
       // 1.6.5 (ADR-0085): Private (screen-share protection) on for every window BEFORE the overlay exists,
       // so it is never shown unprotected, even when the last call ended with Private off (the page turns it
       // on at call start too, but the overlay could be on screen first). The person can turn it off in ⋮.
@@ -1775,19 +1668,7 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       if (!current || current.isDestroyed()) return;
       finishSlide();
       const placeArea = areaFor(fullBounds ?? current.getBounds());
-      const preset100 = presetBounds(preset, placeArea);
-      // 1.6.5 (ADR-0085): the default size at the zoom now.
-      const zoomedSize = {
-        width: Math.min(
-          Math.max(COMPACT_MIN_SIZE.width, placeArea.width - 2 * POSITION_MARGIN),
-          Math.round(preset100.width * scale),
-        ),
-        height: preset100.height,
-      };
-      const target = {
-        ...zoomedSize,
-        ...positionPlace(preset, placeArea, zoomedSize.width, zoomedSize.height),
-      };
+      const target = presetBounds(preset, placeArea);
       position = preset;
       rememberPosition(preset, target);
       announce();
@@ -1819,16 +1700,6 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
     position: () => (current && !current.isDestroyed() ? position : null),
     setLayout(next) {
       layout = next;
-      // 1.6.5 (ADR-0085): a new zoom resizes the window's width first; applyLayout() then fits its height.
-      const nextScale = next.scale ?? 1;
-      if (nextScale !== scale) {
-        const from = scale;
-        scale = nextScale;
-        rescale(from, nextScale);
-        // The width at 100 % is what is remembered: saved again at the new zoom.
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(save, SAVE_DELAY_MS);
-      }
       applyLayout();
     },
     snapTo(preset, size) {
