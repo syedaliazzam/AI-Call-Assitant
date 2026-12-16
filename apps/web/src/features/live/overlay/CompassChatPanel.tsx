@@ -5,17 +5,23 @@
  *          own sentence and code, with Retry only where asking again can help; every line of a reply is shown.
  *          ADR-0182 (C-20): the messages are a polite live log, the failure an alert, the box has a label and every
  *          control a visible keyboard focus ring. ADR-0187: the header shows the call status (dot, level and reason)
- *          under its title, in the same 44 px header.
+ *          under its title, in the same 44 px header. ADR-0196: a small selector in the input bar picks the
+ *          side chat's Claude model (Opus 5.5 by default), from the next question.
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, ./CompassStatusPill.tsx (useStatusNow)
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196
  */
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  COMPASS_CHAT_DEFAULT_MODEL,
+  COMPASS_CHAT_MODEL_LABELS,
+  COMPASS_CHAT_MODELS,
   COMPASS_LIMITS,
+  isCompassChatModel,
   type CompassChatFailure,
+  type CompassChatModel,
   type CompassChatMessage,
   type CompassChatState,
 } from '@kite/shared';
@@ -113,6 +119,7 @@ export function CompassChatPanel({
   onClear,
   onClose,
   onRetry,
+  onModel,
 }: {
   state: CompassChatState;
   onMessage: (question: string) => void;
@@ -120,9 +127,21 @@ export function CompassChatPanel({
   onClear: () => void;
   onClose: () => void;
   onRetry: () => void;
+  /** ADR-0196: picks the side chat's model; without it (an older call window) no selector is shown. */
+  onModel?: ((model: CompassChatModel) => void) | undefined;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
+  // ADR-0196: the model shown at once when picked; the call window's state confirms it a moment later.
+  const [picked, setPicked] = useState<CompassChatModel | null>(null);
+  const [seenModel, setSeenModel] = useState(state.model);
+  if (state.model !== seenModel) {
+    // The call window has caught up (or another window changed it): follow its state again (set while rendering,
+    // as React advises for state that follows a prop).
+    setSeenModel(state.model);
+    setPicked(null);
+  }
+  const shownModel = picked ?? state.model ?? COMPASS_CHAT_DEFAULT_MODEL;
   const scroll = useRef<HTMLDivElement>(null);
   const previousCount = useRef(state.messages.length);
   const [scrolledUp, setScrolledUp] = useState(false);
@@ -360,13 +379,37 @@ export function CompassChatPanel({
             placeholder="Ask Compass privately…"
             className="h-14 w-full resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none focus-visible:[box-shadow:var(--k-focus)]"
           />
-          <button
-            type="submit"
-            disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
-            className={`mt-1 rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40 ${FOCUS}`}
-          >
-            Ask
-          </button>
+          <div className="mt-1 flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
+              className={`rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40 ${FOCUS}`}
+            >
+              Ask
+            </button>
+            {onModel && (
+              // ADR-0196: the side chat's Claude model, from the next question (a reply in progress keeps its own).
+              <select
+                aria-label="Compass model"
+                data-compass-model=""
+                value={shownModel}
+                disabled={!state.enabled}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!isCompassChatModel(next)) return;
+                  setPicked(next);
+                  onModel(next);
+                }}
+                className={`ml-auto rounded border border-ui-border bg-ui-overlay-button px-1.5 py-1 text-xs text-ui-muted disabled:opacity-40 ${FOCUS}`}
+              >
+                {COMPASS_CHAT_MODELS.map((model) => (
+                  <option key={model} value={model}>
+                    {COMPASS_CHAT_MODEL_LABELS[model]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </form>
       </div>
     </section>

@@ -10,7 +10,7 @@
  * Used by: src/features/live/useCompassChat.ts, src/features/live/LiveAnswers.tsx (practiceAnswers())
  * Depends on: @kite/shared (limits, meetingTypeOf, types), src/core/storage/types.ts,
  *             src/core/transcript/{transcript,practice,voices}.ts, src/core/compass/lines.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182, ADR-0196 (the model)
  *
  * Nothing here logs: the request is the user's content.
  */
@@ -18,6 +18,7 @@ import {
   COMPASS_LIMITS,
   meetingTypeOf,
   type CompassChatMessage,
+  type CompassChatModel,
   type CompassChatRequest,
   type CompassLine,
   type MeetingType,
@@ -55,6 +56,8 @@ export interface ChatRequestInput {
    * they are the other side, labelled "Them (assistant)". Ignored once someone else is heard.
    */
   answers?: readonly AssistantAnswer[];
+  /** ADR-0196: the Claude model picked in the chat input bar (absent: the server's default, Opus). */
+  model?: CompassChatModel;
 }
 
 /** An answer of the assistant as LiveAnswers holds it (only the fields practiceAnswers() reads). */
@@ -233,6 +236,8 @@ export function buildChatRequest(input: ChatRequestInput): CompassChatRequest {
   const resume = chatResume(input.resume);
   return {
     callId: input.callId,
+    // ADR-0196: the side chat's model, when one was picked.
+    ...(input.model ? { model: input.model } : {}),
     brief: {
       meetingType: chatMeetingType(session),
       company: (session.company ?? '').slice(0, COMPASS_LIMITS.chatCompanyRole),

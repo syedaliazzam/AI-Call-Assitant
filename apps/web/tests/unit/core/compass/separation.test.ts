@@ -1,6 +1,7 @@
 /**
  * Reads the sources for ADR-0164's separation: the answer path imports nothing of Compass (so Compass documents can
- * never reach it), and Compass's server code imports no Anthropic or answer-model code.
+ * never reach it), and Compass's server code imports no Anthropic or answer-model code (ADR-0196: except
+ * src/server/claude.ts, the one Claude client, for the side chat).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -136,6 +137,9 @@ describe("Compass's server code", () => {
         )
         // Its own prompt file.
         .filter((name) => name !== './prompt' && name !== '@/server/compass/prompt')
+        // ADR-0196: the side chat calls Claude, only through the one Claude client (never the answers' prompts,
+        // models, model access or provider code).
+        .filter((name) => name !== '@/server/claude')
         .map((name) => `${path.relative(WEB, file)} -> ${name}`),
     );
     expect(found).toEqual([]);

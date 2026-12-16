@@ -9,6 +9,8 @@
  * (assistant)" lines and its private answers are left out; each voice keeps its name. ADR-0187: a reply's call
  * status is kept with its time (also when the reply had no words); refreshStatus() asks "status only" without
  * touching the chat and a question cancels it; the early and practice flags follow the transcript and the clock.
+ * ADR-0196: the chat asks Opus until another model is picked; a pick is remembered and goes with the next question;
+ * a reply cut at its limit without a status keeps the previous status.
  * Rendered in happy-dom with a fake stream. Invented content only.
  *
  * @vitest-environment happy-dom
@@ -397,6 +399,17 @@ describe('call status (ADR-0187)', () => {
     expect(controls.state.callStatus!.level).toBe('on-track');
   });
 
+  it('ADR-0196: a reply cut at its limit without a status keeps the previous status', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    results = [{ ok: true, text: 'Ask about budget.', cut: false, ms: 5, status: STATUS }];
+    await ask('How is it going?');
+    const kept = controls.state.callStatus;
+    results = [{ ok: true, text: 'A long reply that stopped', cut: true, ms: 5 }];
+    await ask('And now?');
+    expect(controls.state.callStatus).toEqual(kept);
+    expect(controls.state.messages.at(-1)).toMatchObject({ cut: true });
+  });
+
   it('refreshStatus asks "status only" with the chat so far, and never changes the chat', async () => {
     await mount(SESSION, fakeTranscript(3).transcript);
     await ask('First?');
@@ -466,5 +479,31 @@ describe('call status (ADR-0187)', () => {
     root = createRoot(host);
     await mount(SESSION, transcript);
     expect(controls.state.practice).toBe(false);
+  });
+});
+
+describe('the model (ADR-0196)', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it('asks Opus until another is picked; a pick goes with the next question and is remembered', async () => {
+    await mount(SESSION, fakeTranscript(3).transcript);
+    expect(controls.state.model).toBe('opus');
+    await ask('What next?');
+    expect(bodies[0]!.model).toBe('opus');
+    act(() => controls.setModel('haiku'));
+    expect(controls.state.model).toBe('haiku');
+    expect(localStorage.getItem('kite.compassModel')).toBe('haiku');
+    await ask('And now?');
+    expect(bodies[1]!.model).toBe('haiku');
+    expect(parseCompassChat(JSON.parse(JSON.stringify(bodies[1])))).toMatchObject({ ok: true });
+  });
+
+  it('starts on the remembered model', async () => {
+    localStorage.setItem('kite.compassModel', 'sonnet');
+    await mount(SESSION, fakeTranscript(3).transcript);
+    expect(controls.state.model).toBe('sonnet');
+    await ask('What next?');
+    expect(bodies[0]!.model).toBe('sonnet');
   });
 });

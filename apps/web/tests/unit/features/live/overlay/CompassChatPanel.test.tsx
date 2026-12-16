@@ -5,6 +5,8 @@
  * box (the sent text never becomes the call window's draft); every line of a reply is shown, numbered lines as a
  * list in place, and a cut reply says so. ADR-0182: Shift+Enter keeps writing, Esc closes after copying the draft,
  * chips send their question, the no-transcript banner follows the state, and the a11y roles (C-20) are there.
+ * ADR-0196: the input bar's model selector (shown only with a model callback) lists the three Claude models, starts
+ * on Opus or the state's model, shows a pick at once and sends it, and is off while Compass is off.
  * Rendered in happy-dom. Invented content only.
  *
  * @vitest-environment happy-dom
@@ -252,5 +254,72 @@ describe('replies', () => {
     expect(text).toContain('Evidence: no figure yet.');
     expect(host.querySelectorAll('li')).toHaveLength(2);
     expect(text).toContain('cut short');
+  });
+});
+
+describe('the model selector (ADR-0196)', () => {
+  /**
+   * Renders the panel with a model callback.
+   *
+   * @param state The chat state.
+   * @returns The model callback's spy.
+   */
+  function renderWithModel(state: CompassChatState) {
+    const onModel = vi.fn();
+    act(() =>
+      root.render(
+        <CompassChatPanel
+          state={state}
+          onMessage={vi.fn()}
+          onDraft={vi.fn()}
+          onClear={vi.fn()}
+          onClose={vi.fn()}
+          onRetry={vi.fn()}
+          onModel={onModel}
+        />,
+      ),
+    );
+    return onModel;
+  }
+
+  /**
+   * The selector.
+   *
+   * @returns The selector, or null when it is not shown.
+   */
+  const selector = () =>
+    host.querySelector<HTMLSelectElement>('select[aria-label="Compass model"]');
+
+  it('is not shown without a model callback (an older call window)', () => {
+    render(BASE);
+    expect(selector()).toBeNull();
+  });
+
+  it('lists Opus, Sonnet and Haiku 5.5, Opus by default, the state model when it has one', () => {
+    renderWithModel(BASE);
+    expect([...selector()!.options].map((option) => option.textContent)).toEqual([
+      'Opus 5.5',
+      'Sonnet 5.5',
+      'Haiku 5.5',
+    ]);
+    expect(selector()!.value).toBe('opus');
+    renderWithModel({ ...BASE, model: 'sonnet' });
+    expect(selector()!.value).toBe('sonnet');
+  });
+
+  it('shows a pick at once and sends it to the call window', () => {
+    const onModel = renderWithModel(BASE);
+    const box = selector()!;
+    act(() => {
+      box.value = 'haiku';
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onModel).toHaveBeenCalledWith('haiku');
+    expect(selector()!.value).toBe('haiku');
+  });
+
+  it('is off while Compass is off', () => {
+    renderWithModel({ ...BASE, enabled: false });
+    expect(selector()!.disabled).toBe(true);
   });
 });

@@ -221,6 +221,8 @@ describe('account preferences', () => {
     on(DEVICE_A);
     store.set('kite.companySuggestions', 'off');
     store.set('kite.codingLanguage', 'Go');
+    // ADR-0196: the Compass side chat's model follows the account too.
+    store.set('kite.compassModel', 'haiku');
     // What the setters do, without the listener of a running sync: mark the preferences changed.
     await getDb().syncMeta.put({ id: 'prefs', value: Date.now() });
     accountPrefChanged();
@@ -232,6 +234,7 @@ describe('account preferences', () => {
     await pullAll(getDb(), transport);
     expect(store.get('kite.companySuggestions')).toBe('off');
     expect(store.get('kite.codingLanguage')).toBe('Go');
+    expect(store.get('kite.compassModel')).toBe('haiku');
     expect(store.has('kite.autoAnswer')).toBe(false);
   });
 });

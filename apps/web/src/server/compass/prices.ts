@@ -4,7 +4,7 @@
  *          Admin → Compass.
  * Used by: src/server/compass/usage.ts, app/(app)/admin/compass/page.tsx
  * Depends on: nothing
- * Architecture: docs/decisions/ADR-0173-compass-v2-fixes.md
+ * Architecture: docs/decisions/ADR-0173-compass-v2-fixes.md; ADR-0196 (the side chat's Claude models)
  *
  * Estimates only: nothing is billed from these.
  */
@@ -27,6 +27,11 @@ export const COMPASS_PRICES: readonly (CompassPrice & {
 })[] = [
   { match: /gpt-5\.6-luna/i, input: 0.2, cached: 0.02, output: 1.2 },
   { match: /gpt-5\.6-terra/i, input: 2, cached: 0.2, output: 12 },
+  // ADR-0196: the side chat's Claude models (list prices, 16 Dec 2026). Haiku 5.5's cache read is taken as 0.1x its
+  // input price, the usual rate (its prompt is far under 100K tokens, so the lower tier applies).
+  { match: /claude-opus-5-5/i, input: 4, cached: 0.2, output: 20 },
+  { match: /claude-sonnet-5-5/i, input: 2, cached: 0.1, output: 10 },
+  { match: /claude-haiku-5-5/i, input: 0.1, cached: 0.01, output: 0.5 },
 ];
 
 /**

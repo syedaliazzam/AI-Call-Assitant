@@ -4,11 +4,16 @@
  *          ADR-0187: the reply's final status line is held back, removed from the text and sent as a 'status'
  *          event before 'done' (no event when the line is missing or malformed); only its level is logged.
  *          The existing automatic Compass loop remains on its old endpoint until the later migration phase.
+ *          ADR-0196: the reply comes from the Claude model picked in the chat input bar (Opus 5.5 by default), with
+ *          the OpenAI provider as a hidden fallback when Claude fails before its first words. A reply cut at its
+ *          token limit never shows the start of a status line it could not finish, sends no status (the browser keeps
+ *          the previous one) and is logged as "compass: truncated" (ids, model, a yes/no flag; never text).
  * Used by: features/live/useCompassChat.ts
  * Depends on: src/server/compass/http.ts, src/server/compass/provider.ts, src/server/compass/coach.ts,
- *             src/server/compass/status.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182, ADR-0187
+ *             src/server/compass/status.ts, src/server/compass/claudeChat.ts
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182, ADR-0187, ADR-0196
  */
+import { compassChatStream } from '@/server/compass/claudeChat';
 import { getCoachInstruction } from '@/server/compass/coach';
 import { compassFailure, compassFailureLog, withCompass } from '@/server/compass/http';
 import { chatPrompt } from '@/server/compass/prompt';
@@ -73,14 +78,24 @@ export function POST(request: Request): Promise<Response> {
       };
       wait();
       let finishReason: string | null = null;
-      const source = provider.chatTurn(
+      const signal = AbortSignal.any([request.signal, idle.signal]);
+      const onFinish = (reason: string | null) => {
+        finishReason = reason;
+      };
+      // ADR-0196: the model that answers (the chosen Claude model, or the OpenAI fallback's), for usage and logs.
+      let answeredBy = provider.chatModel;
+      const source = compassChatStream({
+        choice: data.model,
         prompt,
-        data.callId,
-        AbortSignal.any([request.signal, idle.signal]),
-        (reason) => {
-          finishReason = reason;
+        signal,
+        fallback: () => provider.chatTurn(prompt, data.callId, signal, onFinish),
+        fallbackModel: provider.chatModel,
+        onFinish,
+        onModel: (model) => {
+          answeredBy = model;
         },
-      );
+        log: { userId, callId: data.callId },
+      });
       let firstAt: number | null = null;
       let chars = 0;
       // ADR-0187: the status line never reaches the browser as text.
@@ -103,7 +118,9 @@ export function POST(request: Request): Promise<Response> {
               next = await source.next();
             }
             clearTimeout(idleTimer);
-            const rest = stripper.end();
+            const cut = finishReason === 'length';
+            // ADR-0196: a reply cut at its token limit never shows the start of a status line it could not finish.
+            const rest = stripper.end(cut);
             chars += rest.length;
             if (rest) controller.enqueue(encoder.encode(formatEvent('delta', { text: rest })));
             const status = stripper.status;
@@ -116,11 +133,23 @@ export function POST(request: Request): Promise<Response> {
               userId,
               callId: data.callId,
               level: status?.level ?? 'none',
+              // ADR-0196: the choice and the model that answered (ids only).
+              choice: data.model ?? 'default',
+              model: answeredBy,
             });
+            // ADR-0196: a reply that still reached its token limit is counted by name only (never its text). With no
+            // status in it, no 'status' event is sent, so the browser keeps the previous call status.
+            if (cut) {
+              console.warn('compass: truncated', {
+                userId,
+                callId: data.callId,
+                model: answeredBy,
+                status: Boolean(status),
+              });
+            }
             const ms = Math.round(performance.now() - startedAt);
-            const cut = finishReason === 'length';
             controller.enqueue(encoder.encode(formatEvent('done', { usage: next.value, ms, cut })));
-            await recordCompassUsage(userId, provider.chatModel, next.value);
+            await recordCompassUsage(userId, answeredBy, next.value);
             controller.close();
           } catch (error) {
             clearTimeout(idleTimer);
@@ -134,6 +163,7 @@ export function POST(request: Request): Promise<Response> {
               resumeChars: data.brief.resume?.length ?? 0,
               code: compassFailure(error),
               ...compassFailureLog(error),
+              model: answeredBy,
               idle: idle.signal.aborted,
               ms: Math.round(performance.now() - startedAt),
               firstMs: firstAt === null ? null : Math.round(firstAt - startedAt),

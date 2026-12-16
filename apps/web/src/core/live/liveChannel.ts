@@ -31,7 +31,12 @@ import {
   type ScreenshotScreen,
   type TargetChoice,
 } from '@kite/shared';
-import { toCompassStatus, type CompassChatState } from '@kite/shared';
+import {
+  isCompassChatModel,
+  toCompassStatus,
+  type CompassChatModel,
+  type CompassChatState,
+} from '@kite/shared';
 import {
   isCompassCommand,
   isCompassPanel,
@@ -383,10 +388,15 @@ export interface CompactState {
 export interface CompassChatCommand {
   /** Command type. */
   type: 'compass-chat';
-  /** The action (ADR-0187: 'status' asks for the call status only, from the stale status pill). */
-  action: 'toggle' | 'message' | 'close' | 'clear' | 'retry' | 'draft' | 'status';
+  /**
+   * The action (ADR-0187: 'status' asks for the call status only, from the stale status pill; ADR-0196: 'model'
+   * picks the side chat's Claude model).
+   */
+  action: 'toggle' | 'message' | 'close' | 'clear' | 'retry' | 'draft' | 'status' | 'model';
   /** The user's question for message. */
   question?: string;
+  /** ADR-0196: the model picked, for 'model'. */
+  model?: CompassChatModel;
 }
 
 /** A command without details. */
@@ -831,6 +841,8 @@ export function isCommand(value: unknown): value is CompactCommand {
       return true;
     if (action === 'draft')
       return typeof command.question === 'string' && command.question.length <= 2_000;
+    // ADR-0196: only a known model choice.
+    if (action === 'model') return isCompassChatModel((value as { model?: unknown }).model);
     return (
       action === 'message' &&
       typeof command.question === 'string' &&
@@ -1017,7 +1029,10 @@ export function isCompassChatState(value: unknown): value is CompassChatState {
         typeof message.text === 'string',
     ) &&
     (state.callStatus === undefined ||
-      (toCompassStatus(state.callStatus) !== null && Number.isFinite(state.callStatus.updatedAt)))
+      (toCompassStatus(state.callStatus) !== null &&
+        Number.isFinite(state.callStatus.updatedAt))) &&
+    // ADR-0196: the side chat's model, when the call window says it.
+    (state.model === undefined || isCompassChatModel(state.model))
   );
 }
 

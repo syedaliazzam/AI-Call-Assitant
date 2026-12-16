@@ -3,7 +3,7 @@
  * non-empty messages, starts with a question and drops device-only marks; lines keep their newest words, the newest
  * lines, and stay under the byte budget; the meeting type is normalised. ADR-0182: the CV is clipped to its start
  * and sent only when there is one; practice keeps only answers said on the call, labelled "Them (assistant)" while
- * nobody else is heard. Invented content only.
+ * nobody else is heard. ADR-0196: the chosen model is sent only when there is one. Invented content only.
  */
 import { describe, expect, it } from 'vitest';
 import { COMPASS_LIMITS, type CompassChatMessage } from '@kite/shared';
@@ -89,6 +89,19 @@ describe('chatResume (ADR-0182, C-14)', () => {
     };
     expect(buildChatRequest({ ...base, resume: 'My CV' }).brief.resume).toBe('My CV');
     expect(buildChatRequest(base).brief).not.toHaveProperty('resume');
+  });
+
+  it('ADR-0196: sends the chosen model only when there is one', () => {
+    const base = {
+      callId: 'c1',
+      session: { type: 'interview' } as unknown as Session,
+      lines: [],
+      callStartedAt: 0,
+      history: [],
+      question: 'Q?',
+    };
+    expect(buildChatRequest({ ...base, model: 'haiku' }).model).toBe('haiku');
+    expect(buildChatRequest(base)).not.toHaveProperty('model');
   });
 });
 
