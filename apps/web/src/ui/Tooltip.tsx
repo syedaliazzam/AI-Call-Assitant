@@ -21,6 +21,8 @@ export interface TooltipProps {
   children: ReactNode;
   /** Extra classes for the wrapper around the target. */
   className?: string;
+  /** True while the target's own menu is open: the tooltip would cover it. It is back on the next hover or focus. */
+  suppressed?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ export interface TooltipProps {
  * @returns The target and, while showing, the tooltip.
  * Rendered by: the sidebar's "Soon" items, menus and call bars
  */
-export function Tooltip({ content, children, className = '' }: TooltipProps) {
+export function Tooltip({ content, children, className = '', suppressed = false }: TooltipProps) {
   const tipId = useId();
   const { open, setOpen, anchorRef, popupRef } = useAnchoredPopup<HTMLSpanElement, HTMLDivElement>({
     placement: 'top-center',
@@ -41,14 +43,14 @@ export function Tooltip({ content, children, className = '' }: TooltipProps) {
     <span
       ref={anchorRef}
       className={`inline-flex ${className}`}
-      aria-describedby={open ? tipId : undefined}
+      aria-describedby={open && !suppressed ? tipId : undefined}
       onPointerEnter={() => setOpen(true)}
       onPointerLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
     >
       {children}
-      {open && (
+      {open && !suppressed && (
         <div
           ref={popupRef}
           id={tipId}
