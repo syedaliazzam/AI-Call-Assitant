@@ -306,6 +306,7 @@ describe('the model selector (ADR-0196)', () => {
    * Presses a key on the element with the focus.
    *
    * @param key The key.
+   * @returns Nothing.
    */
   const pressKey = (key: string) =>
     act(() => {
