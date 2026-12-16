@@ -129,6 +129,7 @@ import { appIconPath } from './icon';
 import { endCallOnClose, runBelowNormal } from './priority';
 import { createProtection, installProtection, type Protection } from './protection';
 import { macMenuTemplate, resetPageZoomOnLoad } from './macMenu';
+import { watchMouseRelease } from './mouseRelease';
 import { hideByOpacity, installScreenshot } from './screenshot';
 import { createSnapZones } from './snapZones';
 import {
@@ -1091,7 +1092,9 @@ function start(): void {
       preloadPath: path.join(__dirname, 'preload.js'),
       appVersion: app.getVersion(),
       platform: process.platform,
-      snapTo: (preset) => compact?.snapTo(preset),
+      snapTo: (preset, size) => compact?.snapTo(preset, size),
+      // ADR-0197: a Mac does not say when a window drag ends: the mouse button does.
+      ...(process.platform === 'darwin' ? { watchRelease: watchMouseRelease } : {}),
     });
     compact = createCompactWindows({
       createWindow: (options) => new BrowserWindow({ ...options, icon: appIconPath(__dirname) }),

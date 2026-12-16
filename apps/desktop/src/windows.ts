@@ -908,6 +908,12 @@ export interface OverlayDragWatcher {
   moving(window: BrowserWindow): void;
   /** The overlay's move finished (a drag ended, or the window was moved some other way). */
   moved(): void;
+  /**
+   * ADR-0197: whether a drag is going on.
+   *
+   * @returns True until the overlay is dropped.
+   */
+  dragging(): boolean;
 }
 
 /** The compact window. */
@@ -1009,8 +1015,9 @@ export interface CompactWindows {
    * is remembered for this display.
    *
    * @param preset Where.
+   * @param size   ADR-0197: the size it goes there at (its size when the drag started); absent: its size now.
    */
-  snapTo(preset: OverlayPreset): void;
+  snapTo(preset: OverlayPreset, size?: { width: number; height: number }): void;
   /**
    * v1.0.2: one step of a page-driven resize. 'move' and 'end' without a 'start' are ignored. In
    * the slim modes only the width changes.
@@ -1458,15 +1465,17 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
    * v1.3.1: it slides there over 150 ms unless the system asks for reduced motion.
    *
    * @param preset Where.
+   * @param size   ADR-0197: the size to go there at; absent: its size now.
    */
-  const goTo = (preset: OverlayPreset) => {
+  const goTo = (preset: OverlayPreset, size?: { width: number; height: number }) => {
     if (!current || current.isDestroyed()) return;
     // The script bar sits near the camera on purpose; it keeps its place.
     if (mode === 'script' || mode === 'script-input') return;
     // A second jump during a slide starts from where the first one was going.
     finishSlide();
-    const bounds = current.getBounds();
-    const area = areaFor(bounds);
+    const now = current.getBounds();
+    const area = areaFor(now);
+    const bounds = { ...now, ...size };
     position = preset;
     const target = { ...bounds, ...positionPlace(preset, area, bounds.width, bounds.height) };
     if (deps.slideJumps?.() === true) {
@@ -1630,7 +1639,12 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       window.webContents?.on?.('did-finish-load', announce);
       const later = () => {
         if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(save, SAVE_DELAY_MS);
+        saveTimer = setTimeout(() => {
+          // ADR-0197: the mouse still holds the overlay (a pause in a Mac drag): saving would pull it to an edge or
+          // refit it under the pointer. The drop saves it.
+          if (deps.snap?.dragging()) later();
+          else save();
+        }, SAVE_DELAY_MS);
       };
       // Snapping waits for the same quiet moment as saving: on macOS 'moved' fires all through a
       // drag, and moving the window under the user's pointer mid-drag would fight them.
@@ -1817,9 +1831,10 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       }
       applyLayout();
     },
-    snapTo(preset) {
-      // v1.3.0 (ADR-0056): a drop goes to the nearest of the six positions, like the ⋮ grid.
-      goTo(preset);
+    snapTo(preset, size) {
+      // v1.3.0 (ADR-0056): a drop goes to one of the six positions, like the ⋮ grid (ADR-0197: the one under the
+      // pointer).
+      goTo(preset, size);
     },
     resize(step) {
       if (!current || current.isDestroyed()) return;

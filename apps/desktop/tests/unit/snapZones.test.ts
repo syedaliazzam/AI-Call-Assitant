@@ -2,20 +2,31 @@
  * Tests for apps/desktop/src/snapZones.ts (v1.1.0, ADR-0041; v1.3.0, ADR-0056), with Electron faked: six
  * zones in a 2 × 3 grid, 16 DIPs from the work area's edges; which one the pointer is on (zoneAt); a
  * see-through window that takes no clicks and never takes focus; a drag shows the zones and highlights
- * the position nearest to the dragged overlay; a drop anywhere snaps to it; the zones follow the overlay
- * onto another display; macOS waits for a quiet moment; ADR-0120: on macOS the zones join every Space, full-screen
+ * the position a drop would take; ADR-0197: that is the zone under the pointer, or between the zones the position
+ * nearest to the overlay; a press that moves nothing is no drop; the overlay keeps the size the drag started with;
+ * the zones follow the overlay onto another display; a Mac drag ends when the mouse button comes up, however long the
+ * mouse rests (a quiet moment only where the button cannot be read); ADR-0120: on macOS the zones join every Space, full-screen
  * ones too (once, when the window is made), and on Windows nothing changes.
  */
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SNAP_ZONE_CHANNEL } from '../../src/channels';
-import { createSnapZones, snapWindowOptions, snapZones, zoneAt } from '../../src/snapZones';
+import {
+  createSnapZones,
+  droppedOn,
+  snapWindowOptions,
+  snapZones,
+  zoneAt,
+} from '../../src/snapZones';
 
 /** A display's work area. */
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 
 /** A second display's work area, to the right of the first. */
 const SECOND = { x: 1920, y: 0, width: 1280, height: 984 };
+
+/** The overlay's size in these tests. */
+const SIZE = { width: 680, height: 660 };
 
 /** A fake window. */
 class FakeWindow {
@@ -35,17 +46,23 @@ class FakeWindow {
 }
 
 /**
- * The zones with faked parts. The overlay's bounds can be changed to drag it.
+ * The zones with faked parts. The overlay's bounds and the pointer can be changed to drag it.
  *
  * @param platform process.platform.
+ * @param watched  True when the mouse button can be watched (ADR-0197, a Mac).
  * @returns The zones and what they were given.
  */
-function setup(platform: NodeJS.Platform = 'win32') {
+function setup(platform: NodeJS.Platform = 'win32', watched = false) {
   vi.useFakeTimers();
   const windows: FakeWindow[] = [];
   const options: BrowserWindowConstructorOptions[] = [];
   const bounds = { x: 620, y: 16, width: 680, height: 660 };
+  // On no zone until a test moves it.
+  const pointer = { x: 960, y: 520 };
   const snapTo = vi.fn();
+  /** Says the mouse button came up (true), or that nobody can tell (false); null when it is not watched. */
+  let release: ((released: boolean) => void) | null = null;
+  const stopWatch = vi.fn();
   const zones = createSnapZones({
     createWindow: (next) => {
       options.push(next);
@@ -57,20 +74,38 @@ function setup(platform: NodeJS.Platform = 'win32') {
       getDisplayMatching: (rect: { x: number }) => ({
         workArea: rect.x >= SECOND.x ? SECOND : AREA,
       }),
-      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getCursorScreenPoint: () => ({ ...pointer }),
     } as never,
     kiteUrl: 'https://kite.example/',
     preloadPath: '/preload.js',
     appVersion: '1.3.0',
     platform,
     snapTo,
+    ...(watched
+      ? {
+          watchRelease: (onEnd: (released: boolean) => void) => {
+            release = onEnd;
+            return stopWatch;
+          },
+        }
+      : {}),
   });
   const overlay = {
     getBounds: () => ({ ...bounds }),
     moveTop: vi.fn(),
     isDestroyed: () => false,
   } as unknown as BrowserWindow;
-  return { zones, windows, options, bounds, snapTo, overlay };
+  return {
+    zones,
+    windows,
+    options,
+    bounds,
+    pointer,
+    snapTo,
+    overlay,
+    stopWatch,
+    release: (released: boolean) => release?.(released),
+  };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -126,6 +161,67 @@ describe('zoneAt', () => {
   });
 });
 
+describe('droppedOn (ADR-0197)', () => {
+  /** A wide overlay (the owner's report) on a small display: 876 of 1280 DIPs. */
+  const area = { x: 0, y: 0, width: 1280, height: 720 };
+  const size = { width: 876, height: 136 };
+  const start = { x: 202, y: 16, ...size };
+  const zones = snapZones(area, size.width, size.height);
+
+  /**
+   * The middle of a zone.
+   *
+   * @param preset The zone.
+   * @returns The point.
+   */
+  const middle = (preset: string) => {
+    const { rect } = zones.find((zone) => zone.preset === preset)!;
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
+
+  /**
+   * Drops the overlay with the pointer at a point, held where it was grabbed.
+   *
+   * @param grab    The pointer when the drag started.
+   * @param pointer The pointer at the drop.
+   * @returns The position it takes.
+   */
+  const drop = (grab: { x: number; y: number }, pointer: { x: number; y: number }) =>
+    droppedOn({
+      zones,
+      area,
+      start,
+      startZone: zoneAt(zones, grab),
+      bounds: { ...start, x: start.x + pointer.x - grab.x, y: start.y + pointer.y - grab.y },
+      pointer,
+    });
+
+  it.each([
+    ['its left end', { x: 293, y: 40 }],
+    ['its middle', { x: 640, y: 40 }],
+    ['the move icon', { x: 807, y: 40 }],
+    ['its right end', { x: 985, y: 40 }],
+  ])('held by %s, goes to every zone the pointer is dropped on', (_name, grab) => {
+    for (const { preset } of zones) {
+      if (preset === 'top-center') continue;
+      expect(drop(grab, middle(preset))).toBe(preset);
+    }
+  });
+
+  it('a wide overlay held by one end does not jump to the zone the pointer happens to start on', () => {
+    // The pointer is on the top-left zone from the start.
+    const grab = { x: 293, y: 40 };
+    expect(zoneAt(zones, grab)).toBe('top-left');
+    expect(drop(grab, { x: 290, y: 60 })).toBe('top-center');
+    expect(drop(grab, { x: 293, y: 120 })).toBe('top-center');
+  });
+
+  it('between the zones, takes the position nearest to the overlay', () => {
+    expect(drop({ x: 640, y: 40 }, { x: 640, y: 300 })).toBe('top-center');
+    expect(drop({ x: 640, y: 40 }, { x: 640, y: 420 })).toBe('bottom-center');
+  });
+});
+
 describe('snapWindowOptions', () => {
   it('is see-through, always on top, never focused and fills the work area', () => {
     const options = snapWindowOptions(AREA, '/p.js', '1.1.0');
@@ -176,13 +272,13 @@ describe('a drag', () => {
     expect(send).toHaveBeenLastCalledWith(SNAP_ZONE_CHANNEL, 'bottom-right');
   });
 
-  it('snaps to the nearest position wherever it is dropped, and hides the zones', () => {
+  it('between the zones, snaps to the nearest position, and hides the zones', () => {
     const { zones, windows, bounds, snapTo, overlay } = setup();
     zones.moving(overlay);
     bounds.x = 40;
     bounds.y = 330;
     zones.moved();
-    expect(snapTo).toHaveBeenCalledExactlyOnceWith('bottom-left');
+    expect(snapTo).toHaveBeenCalledExactlyOnceWith('bottom-left', SIZE);
     expect(windows[0]!.hide).toHaveBeenCalled();
   });
 
@@ -203,7 +299,7 @@ describe('a drag', () => {
     // Each zone is drawn relative to the second display's work area.
     expect(url.searchParams.get('zones')?.split(';')[0]).toBe('top-left,16,16,405,320');
     zones.moved();
-    expect(snapTo).toHaveBeenCalledWith('top-center');
+    expect(snapTo).toHaveBeenCalledWith('top-center', SIZE);
   });
 
   it('reuses its window for the next drag', () => {
@@ -244,7 +340,86 @@ describe('a drag', () => {
     vi.advanceTimersByTime(200);
     expect(snapTo).not.toHaveBeenCalled();
     vi.advanceTimersByTime(60);
-    expect(snapTo).toHaveBeenCalledWith('top-left');
+    expect(snapTo).toHaveBeenCalledWith('top-left', SIZE);
+  });
+
+  it('ADR-0197: highlights and takes the zone under the pointer, not the one nearest to the overlay', () => {
+    const { zones, windows, bounds, pointer, snapTo, overlay } = setup();
+    pointer.x = 700;
+    pointer.y = 40;
+    zones.moving(overlay);
+    // Dropped on the bottom-left zone; the overlay's middle is still nearest to the bottom centre.
+    pointer.x = 400;
+    pointer.y = 800;
+    bounds.x = 320;
+    bounds.y = 776;
+    vi.advanceTimersByTime(60);
+    expect(windows[0]!.webContents.send).toHaveBeenLastCalledWith(SNAP_ZONE_CHANNEL, 'bottom-left');
+    zones.moved();
+    expect(snapTo).toHaveBeenCalledExactlyOnceWith('bottom-left', SIZE);
+  });
+
+  it('ADR-0197: a press that moves nothing is no drop', () => {
+    const { zones, windows, snapTo, overlay } = setup();
+    zones.moving(overlay);
+    expect(zones.dragging()).toBe(true);
+    zones.moved();
+    expect(snapTo).not.toHaveBeenCalled();
+    expect(zones.dragging()).toBe(false);
+    expect(windows[0]!.hide).toHaveBeenCalled();
+  });
+
+  it('ADR-0197: keeps the size the drag started with, but not over a real change', () => {
+    const { zones, bounds, snapTo, overlay } = setup();
+    zones.moving(overlay);
+    // What Windows reports at 150 %: a pixel more each way.
+    Object.assign(bounds, { x: 40, y: 40, width: 681, height: 661 });
+    zones.moved();
+    expect(snapTo).toHaveBeenLastCalledWith('top-left', SIZE);
+    Object.assign(bounds, SIZE);
+    zones.moving(overlay);
+    // An answer came in during the drag.
+    Object.assign(bounds, { x: 1200, y: 20, height: 728 });
+    zones.moved();
+    expect(snapTo).toHaveBeenLastCalledWith('top-right', { width: 680, height: 728 });
+  });
+
+  it('ADR-0197: on macOS a rest during the drag does not end it; the mouse button coming up does', () => {
+    const { zones, bounds, snapTo, overlay, release } = setup('darwin', true);
+    zones.moving(overlay);
+    bounds.x = 560;
+    zones.moved();
+    // The person holds the overlay still to line it up: it stays in the hand.
+    vi.advanceTimersByTime(3_000);
+    expect(snapTo).not.toHaveBeenCalled();
+    expect(zones.dragging()).toBe(true);
+    bounds.x = 60;
+    zones.moved();
+    release(true);
+    vi.advanceTimersByTime(60);
+    expect(snapTo).toHaveBeenCalledExactlyOnceWith('top-left', SIZE);
+    expect(zones.dragging()).toBe(false);
+  });
+
+  it('ADR-0197: on macOS, when the button cannot be read, a quiet moment ends the drag as before', () => {
+    const { zones, bounds, snapTo, overlay, release } = setup('darwin', true);
+    zones.moving(overlay);
+    bounds.x = 10;
+    release(false);
+    zones.moved();
+    vi.advanceTimersByTime(200);
+    expect(snapTo).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60);
+    expect(snapTo).toHaveBeenCalledWith('top-left', SIZE);
+  });
+
+  it('ADR-0197: close() during a Mac drag stops watching the button', () => {
+    const { zones, snapTo, overlay, stopWatch } = setup('darwin', true);
+    zones.moving(overlay);
+    zones.close();
+    expect(stopWatch).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(snapTo).not.toHaveBeenCalled();
   });
 
   it('close() ends a drag and closes the window', () => {
