@@ -45,7 +45,7 @@ import {
   DEFAULT_MODEL_ACCESS,
   type AnswerModelAccess,
 } from '@/core/session/modelAccess';
-import { modelOff } from '@/core/session/modelChoices';
+import { chosenModel, modelOff } from '@/core/session/modelChoices';
 import { mustMoveToHaiku, offeredModel } from '@/core/session/retireModels';
 import { callTimings } from '@/core/live/callTimings';
 import {
@@ -342,10 +342,9 @@ export function LiveAnswers(props: LiveAnswersProps) {
   // ADR-0094: what the overlay shows: Fast when Smart is asked for but turned off (the server answers with
   // the fast model then). ADR-0095: the same for Groq once the server has said it is off; ADR-0099: and for the
   // Gemini models.
-  const shownModel: AnswerModel =
-    (model === 'smart' && !access.smart) || (accessKnown && modelOff(model, access))
-      ? 'fast'
-      : model;
+  // ADR-0195: once the server has answered, the model the server will really use (chosenModel(): an offered GPT
+  // model, the rollout's Gemini model, or else GPT-6 Luna; Claude Haiku without the GPT key).
+  const shownModel: AnswerModel = accessKnown ? chosenModel(model, access) : model;
   // The chat box's switch, remembered per session (ADR-0030).
   const [chatTarget, setTarget] = useState<TargetChoice>(() => getChatTarget(props.session.id));
   // Grows with each press of the Ask Kite shortcut, so the overlay opens its chat box too.

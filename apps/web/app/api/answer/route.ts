@@ -94,13 +94,7 @@ import {
 } from '@/server/liveProtocol';
 import { HELLO_MAX_TOKENS, HELLO_MESSAGES, HELLO_SYSTEM } from '@/server/prompts/hello';
 import { SSE_HEADERS, toEventStream } from '@/server/sse';
-import {
-  allowedModel,
-  getDeepModelEnabled,
-  getGptLiveEnabled,
-  getGroqEnabled,
-  getProviderEnabled,
-} from '@/server/modelAccess';
+import { allowedModel, getGptLiveEnabled, getProviderEnabled } from '@/server/modelAccess';
 import { countRequest } from '@/server/usage';
 import { MAX_REQUEST_BYTES, parseAnswerRequest } from '@/server/validate';
 import { readRequestText } from '@/server/requestBody';
@@ -184,6 +178,8 @@ interface ThirdParty {
   model: string;
   /** ADR-0191: the GPT live choice's reasoning setting (OpenAI only). */
   reasoning?: OpenAIReasoning;
+  /** ADR-0195: how long it may take to send its first text before Claude Haiku answers (OpenAI only). */
+  firstTokenMs?: number;
 }
 
 /**
@@ -239,7 +235,13 @@ function thirdPartyFor(
     const env = getOpenAILiveEnv();
     if (!env) return null;
     const setting = GPT_LIVE_SETTINGS[chosen];
-    return { provider, apiKey: env.apiKey, model: setting.model, reasoning: setting.reasoning };
+    return {
+      provider,
+      apiKey: env.apiKey,
+      model: setting.model,
+      reasoning: setting.reasoning,
+      firstTokenMs: setting.firstTokenMs,
+    };
   }
   return null;
 }
@@ -408,22 +410,21 @@ async function respond(
         : 'smart'
       : (data.model ?? 'fast');
   const wantedProvider = providerOf(wanted);
-  // A session's deeper model, and Groq (ADR-0095), can be turned off by an admin (spec §6): its calls keep
-  // working on the fast one. ADR-0099: Gemini too, and it is on only for the accounts in the
-  // rollout, with its key set. ADR-0163: a retired GPT model is always answered by the fast one. ADR-0191, ADR-0192: a GPT
-  // live choice is on for every account while the live OpenAI key is set (no database read). Ask AI's
-  // page has no per-session model. Reads a setting only for such a request.
+  // ADR-0195: live answers use the GPT live models only while the live OpenAI key is set (no database read): an
+  // offered GPT model as chosen, anything else (Claude Haiku, Claude Sonnet, Groq, a retired model, no model) the
+  // default GPT model; without the key, Claude Haiku. ADR-0099: Gemini stays for the accounts in its rollout, with
+  // its key set (read only for a Gemini request). Ask AI's page has no per-session model and keeps its Claude model.
   const chosen: AnswerModel =
     mode === 'kite'
       ? wanted
       : allowedModel(wanted, {
-          smart: wanted === 'smart' ? await getDeepModelEnabled() : true,
-          groq: wantedProvider === 'groq' ? await getGroqEnabled() : false,
+          smart: false,
+          groq: false,
           gemini:
             wantedProvider === 'gemini'
               ? await getProviderEnabled('gemini', session.user.id)
               : false,
-          openai: wantedProvider === 'openai' ? getGptLiveEnabled() : false,
+          openai: getGptLiveEnabled(),
         });
   // ADR-0095: Groq answers text questions only; screenshots and anything with an image, warm-ups and the hello
   // test use Claude (Haiku for a Groq session, which is also what a Groq answer falls back to, so the warm-up
@@ -648,7 +649,8 @@ async function respond(
             {
               // ADR-0191: the GPT live choices too (reasoning 'none'). The wait starts when the reply starts,
               // after any web search (freshFacts.ts), so it measures the provider alone.
-              firstTokenMs: FIRST_TOKEN_MS,
+              // ADR-0195: a slower GPT model's own, longer wait (GPT_LIVE_SETTINGS).
+              firstTokenMs: third.firstTokenMs ?? FIRST_TOKEN_MS,
               signal,
               onFallback: (reason, error) => {
                 fallback = reason;

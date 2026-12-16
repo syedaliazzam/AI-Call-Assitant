@@ -32,7 +32,7 @@ vi.mock('@/server/usage', () => ({ countRequest: countRequestMock }));
 
 /** Spy standing in for the deeper model's switch (spec §6): on by default. */
 const deepModelMock = vi.hoisted(() => vi.fn(async () => true));
-// The real module is kept for allowedTier(); it needs no database here, since the switch is mocked.
+// The real module is kept for allowedModel(); it needs no database here, since the switch is mocked.
 vi.mock('@/server/db', () => ({ db: {} }));
 vi.mock('@/server/modelAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/modelAccess')>()),
@@ -300,45 +300,20 @@ describe('POST /api/answer, mode warm', () => {
     expect(params.system[1].cache_control).toEqual({ type: 'ephemeral' });
   });
 
-  it('uses the smart model and its thinking setting when asked', async () => {
-    getSessionMock.mockResolvedValue(SIGNED_IN);
-    createMock.mockResolvedValue({
-      stop_reason: 'max_tokens',
-      usage: { input_tokens: 5, output_tokens: 0 },
-    });
-    const text = await (
-      await POST(post(JSON.stringify({ mode: 'warm', model: 'smart', session: SESSION })))
-    ).text();
-    const [params] = createMock.mock.calls[0]!;
-    expect(params.model).toBe('claude-sonnet-5-5');
-    expect(params.thinking).toEqual({ type: 'between_tools' });
-    // ADR-0094: the done event says which tier answered (a tier, never a model name).
-    expect(text).toMatch(/event: done\ndata: .*"model":"smart"/);
-  });
-
-  it('falls back to the fast model when an admin has turned the smart one off', async () => {
-    getSessionMock.mockResolvedValue(SIGNED_IN);
-    createMock.mockResolvedValue({
-      stop_reason: 'max_tokens',
-      usage: { input_tokens: 5, output_tokens: 0 },
-    });
-    deepModelMock.mockResolvedValueOnce(false);
-    const text = await (
-      await POST(post(JSON.stringify({ mode: 'warm', model: 'smart', session: SESSION })))
-    ).text();
-    expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
-    // ADR-0094: the browser records the tier that really answered: fast.
-    expect(text).toMatch(/event: done\ndata: .*"model":"fast"/);
-  });
-
-  it('reads the switch only for a request that wants the smart model', async () => {
+  it('ADR-0195: warms Claude Haiku for a session still set to Claude Sonnet (no GPT key here)', async () => {
     getSessionMock.mockResolvedValue(SIGNED_IN);
     createMock.mockResolvedValue({
       stop_reason: 'max_tokens',
       usage: { input_tokens: 5, output_tokens: 0 },
     });
     deepModelMock.mockClear();
-    await (await POST(post(JSON.stringify({ mode: 'warm', session: SESSION })))).text();
+    const text = await (
+      await POST(post(JSON.stringify({ mode: 'warm', model: 'smart', session: SESSION })))
+    ).text();
+    expect(createMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
+    // ADR-0094: the browser records the tier that really answered: fast.
+    expect(text).toMatch(/event: done\ndata: .*"model":"fast"/);
+    // Claude Sonnet is no live-answer choice any more, so the admin's Sonnet switch is never read here.
     expect(deepModelMock).not.toHaveBeenCalled();
   });
 
@@ -451,14 +426,13 @@ describe('POST /api/answer, modes answer and chat', () => {
     expect(text).toContain('"cache_creation_input_tokens":40,"cache_read_input_tokens":2400');
   });
 
-  it('uses the smart model and its thinking setting for a chat question', async () => {
+  it('ADR-0195: answers a chat question set to Claude Sonnet with Claude Haiku (no GPT key here)', async () => {
     getSessionMock.mockResolvedValue(SIGNED_IN);
     streamMock.mockReturnValue(fakeMessageStream());
     const chat = { mode: 'chat', model: 'smart', session: SESSION, question: 'Seat price?' };
     await (await POST(post(JSON.stringify(chat)))).text();
     const [params] = streamMock.mock.calls[0]!;
-    expect(params.model).toBe('claude-sonnet-5-5');
-    expect(params.thinking).toEqual({ type: 'between_tools' });
+    expect(params.model).toBe('claude-haiku-5-5');
     expect(params.messages[0].content.at(-1).text).toContain('Question typed by the user');
   });
 

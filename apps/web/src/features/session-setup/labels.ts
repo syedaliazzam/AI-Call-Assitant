@@ -65,10 +65,10 @@ export const STATUS_LABELS: Record<SessionStatus, string> = {
 };
 
 /**
- * ADR-0099: the model choices this account sees, as rows (core/session/modelChoices.ts): Claude Haiku and Claude
- * Sonnet for every account (ADR-0163: the GPT models are retired), with the Gemini rows for an account in their
- * rollout and (ADR-0192) the GPT live choices while the server has their key. The server maps each stored value to the real model name from its environment and rejects anything
- * else. These are the words a person reads, the same here, in AI preferences and in the overlay.
+ * ADR-0099: the model choices this account sees, as rows (core/session/modelChoices.ts). ADR-0195: the GPT live
+ * models while the server has their key (GPT-6 Luna Recommended), Claude Haiku only without it, with the Gemini
+ * row first for an account in its rollout. The server maps each stored value to the real model and answers anything
+ * else with the default. These are the words a person reads, the same here, in AI preferences and in the overlay.
  *
  * @param moreModels True for an account in the Gemini rollout.
  * @param gptLive    ADR-0192: true when the GPT live choices may be chosen (the server has their key).

@@ -10,6 +10,8 @@
  * answers.spec.ts. ADR-0163: the retired GPT models in no list; the Gemini rows only with moreModels. ADR-0191,
  * ADR-0192: the GPT live choices for every account, listed only while the live page says gptAllowed.
  * ADR-0121: Groq is hidden: no row in any list, whatever its switch, and a call still set to it is named Claude Haiku.
+ * ADR-0195: the GPT live models only while gptAllowed (GPT-6 Luna Recommended, its chip ✦ the normal colour), Claude
+ * Haiku only without it; Claude Sonnet in no list.
  */
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -141,15 +143,16 @@ describe('the model choice (ADR-0094)', () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
-        model="smart"
+        model="gpt-5.6-sol"
         smartAllowed
         groqAllowed
+        gptAllowed
         onSelect={() => undefined}
         onClose={() => undefined}
       />,
     );
-    expect(html).toMatch(/aria-checked="false"[^>]*data-model="fast"/);
-    expect(html).toMatch(/aria-checked="true"[^>]*data-model="smart"/);
+    expect(html).toMatch(/aria-checked="false"[^>]*data-model="gpt-6-luna"/);
+    expect(html).toMatch(/aria-checked="true"[^>]*data-model="gpt-5\.6-sol"/);
     expect(html).not.toContain('data-model="groq"');
     expect(html).not.toContain('aria-disabled');
   });
@@ -172,21 +175,24 @@ describe('the model choice (ADR-0094)', () => {
     expect(modelOff('fast', { smartAllowed: false, groqAllowed: false })).toBe(false);
   });
 
-  it('shows Smart disabled when an admin has turned it off (aria-disabled, so its tooltip opens)', () => {
-    const html = renderToString(
-      <ModelOptions
-        label="Model"
-        model="fast"
-        smartAllowed={false}
-        groqAllowed
-        onSelect={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    expect(html).toMatch(/aria-disabled="true"[^>]*data-model="smart"/);
-    expect(html).not.toMatch(/aria-disabled="true"[^>]*data-model="fast"/);
-    // A real disabled button would fire no pointer events, so the tooltip would never open.
-    expect(html).not.toMatch(/disabled=""[^>]*data-model="smart"/);
+  it('ADR-0195: lists no Claude Sonnet row, whatever its switch, and keeps the admin words for a choice that is off', () => {
+    for (const smartAllowed of [true, false]) {
+      for (const gptAllowed of [true, false]) {
+        const html = renderToString(
+          <ModelOptions
+            label="Model"
+            model="fast"
+            smartAllowed={smartAllowed}
+            groqAllowed
+            gptAllowed={gptAllowed}
+            onSelect={() => undefined}
+            onClose={() => undefined}
+          />,
+        );
+        expect(html).not.toContain('data-model="smart"');
+        expect(html).not.toContain('aria-disabled');
+      }
+    }
     expect(SMART_OFF_TIP).toBe('Turned off by your admin');
   });
 });
@@ -198,8 +204,11 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
     const chip = html.indexOf('aria-label="Model: Haiku"');
     expect(auto).toBeGreaterThan(-1);
     expect(chip).toBeGreaterThan(auto);
-    expect(html).toContain('data-tip="Model: Claude Haiku (Recommended)"');
-    expect(bar({ ...STATE, model: 'smart' })).toContain('aria-label="Model: Sonnet"');
+    expect(html).toContain('data-tip="Model: Claude Haiku"');
+    // ADR-0195: the default GPT model, as the live page shows it once the server has the GPT key.
+    const luna = bar({ ...STATE, model: 'gpt-6-luna', gptAllowed: true });
+    expect(luna).toContain('aria-label="Model: Luna"');
+    expect(luna).toContain('data-tip="Model: GPT-6 Luna (Recommended)"');
   });
 
   it('puts the chip in the part of the bar that gives way, never among the pinned controls', () => {
@@ -220,16 +229,14 @@ describe('bar 1 and the ⋮ menu (ADR-0094)', () => {
 
   it('has a one-row Model entry in the ⋮ menu, before Auto answer, naming the model in use', () => {
     const html = menu(STATE);
-    expect(html).toContain('aria-label="Model: Claude Haiku (Recommended)"');
+    expect(html).toContain('aria-label="Model: Claude Haiku"');
     expect(html.indexOf('data-menu-row="model"')).toBeLessThan(html.indexOf('Auto answer'));
     // Shut until clicked, so the menu stays one complete card (its choices open in place).
-    expect(html).toMatch(
-      /aria-expanded="false"[^>]*aria-label="Model: Claude Haiku \(Recommended\)"/,
-    );
+    expect(html).toMatch(/aria-expanded="false"[^>]*aria-label="Model: Claude Haiku"/);
     expect(html).not.toContain('aria-label="Answer model"');
     // ADR-0121: a call still set to the hidden Groq is named Claude Haiku.
     expect(menu({ ...STATE, model: 'groq', groqAllowed: true })).toContain(
-      'aria-label="Model: Claude Haiku (Recommended)"',
+      'aria-label="Model: Claude Haiku"',
     );
     const { model: _model, ...older } = STATE;
     expect(menu(older)).not.toContain('data-menu-row="model"');
@@ -274,9 +281,9 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
         onClose={() => undefined}
       />,
     );
-    const order = ['Gemini 3.5 Flash Lite', 'Claude Haiku (Recommended)', 'Claude Sonnet'].map(
-      (label) => html.indexOf(label),
-    );
+    // ADR-0195: without the GPT key, the rollout sees Gemini, then Claude Haiku only.
+    const order = ['Gemini 3.5 Flash Lite', 'Claude Haiku'].map((label) => html.indexOf(label));
+    expect(html).not.toContain('Claude Sonnet');
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // ADR-0121: Groq is hidden.
@@ -292,7 +299,7 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
     expect(html).not.toContain('Gemini 3.6 Flash');
   });
 
-  it('ADR-0191: lists the GPT live choices after Claude Sonnet, enabled, when the server allows them', () => {
+  it('ADR-0195: lists the GPT live choices after Gemini, enabled, and no Claude row, when the server allows them', () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
@@ -306,12 +313,13 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
         onClose={() => undefined}
       />,
     );
-    expect(html.indexOf('GPT-6 Luna')).toBeGreaterThan(html.indexOf('Claude Sonnet'));
+    expect(html.indexOf('GPT-6 Luna')).toBeGreaterThan(html.indexOf('Gemini 3.5 Flash Lite'));
+    expect(html).not.toContain('Claude');
     expect(html).not.toMatch(/aria-disabled="true" data-model="gpt-6-luna"/);
     expect(html).toMatch(/aria-disabled="true" data-model="gemini-lite"/);
   });
 
-  it('ADR-0192: lists the GPT live choices for an account outside the Gemini rollout, without Gemini', () => {
+  it('ADR-0195: lists only the GPT live choices for an account outside the Gemini rollout, Luna Recommended', () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
@@ -323,16 +331,17 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
         onClose={() => undefined}
       />,
     );
-    const order = ['Claude Haiku (Recommended)', 'Claude Sonnet', 'GPT-6 Luna', 'GPT-5.6 Sol'].map(
-      (label) => html.indexOf(label),
+    const order = ['GPT-6 Luna (Recommended)', 'GPT-5.6 Sol', 'GPT-6.1 Sol'].map((label) =>
+      html.indexOf(label),
     );
+    expect(html).not.toContain('Claude');
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).not.toContain('Gemini');
     expect(html).not.toContain('aria-disabled');
   });
 
-  it('shows everyone else Claude Haiku and Claude Sonnet only without the GPT key (ADR-0163, ADR-0192)', () => {
+  it('ADR-0195: shows everyone else Claude Haiku only without the GPT key', () => {
     const html = renderToString(
       <ModelOptions
         label="Model"
@@ -343,9 +352,9 @@ describe('ADR-0099: the new-models rollout in the overlay', () => {
         onClose={() => undefined}
       />,
     );
-    const order = ['Claude Haiku (Recommended)', 'Claude Sonnet'].map((label) =>
-      html.indexOf(label),
-    );
+    const order = ['Claude Haiku'].map((label) => html.indexOf(label));
+    expect(html).not.toContain('Claude Sonnet');
+    expect(html).not.toContain('Recommended');
     expect(html).not.toContain('GPT');
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -374,12 +383,16 @@ describe('ADR-0130: the model chip is as bright as the other bar buttons', () =>
   const iconTag = (html: string): string =>
     /<span[^>]*data-model-icon="[^"]*"[^>]*>/.exec(html)?.[0] ?? '';
 
-  it('draws the default model ✦ in the normal text colour, never muted', async () => {
+  it('draws the default model ✦ in the normal text colour, never muted (ADR-0195: GPT-6 Luna too)', async () => {
     const { ModelChip } = await import('@/features/live/overlay/ModelChoice');
-    for (const word of [false, true]) {
+    for (const [word, model] of [
+      [false, 'fast'],
+      [true, 'fast'],
+      [true, 'gpt-6-luna'],
+    ] as const) {
       const html = renderToString(
         <ModelChip
-          model="fast"
+          model={model}
           word={word}
           open={false}
           disabled={false}

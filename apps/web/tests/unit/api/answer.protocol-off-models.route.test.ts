@@ -4,7 +4,8 @@
  * with a statement, a key press with a question and a typed question send exactly the bytes main sent at c1a5ba7
  * (SHA-256 recorded by running this same test on main), with the flag unset and with another account listed, and
  * whether or not the page sends the new voice-split window (press.recentByVoice). The Claude SDK and OpenAI's fetch
- * are mocked; no request leaves the test.
+ * are mocked; no request leaves the test. ADR-0195: Claude Haiku now answers only without the live OpenAI key, so its
+ * rows run without it; with the key, a request that names no model (or Claude Haiku) sends GPT-6 Luna's exact bytes.
  */
 import { createHash } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,7 +111,7 @@ const REQUESTS: Record<string, Record<string, unknown>> = {
   },
 };
 
-/** The answer models: the request's model field (none = the default, Claude Haiku). */
+/** The answer models: the request's model field (none = the default: ADR-0195, Claude Haiku without the key). */
 const MODELS = { haiku: undefined, 'gpt-6-luna': 'gpt-6-luna', 'gpt-5.6-sol': 'gpt-5.6-sol' };
 
 /**
@@ -183,6 +184,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.stubEnv('KITE_LIVE_PROTOCOL', undefined);
+  vi.stubEnv('OPENAI_LIVE_API_KEY', 'live-key');
 });
 
 describe('KITE_LIVE_PROTOCOL off: the bytes main sent, per answer model', () => {
@@ -190,6 +192,8 @@ describe('KITE_LIVE_PROTOCOL off: the bytes main sent, per answer model', () => 
     for (const [requestName, body] of Object.entries(REQUESTS)) {
       const key = `${modelName}/${requestName}`;
       it(`${key}: unset, another account listed, and with the voice-split window`, async () => {
+        // ADR-0195: Claude Haiku answers live questions only while the server has no live OpenAI key.
+        if (!model) vi.stubEnv('OPENAI_LIVE_API_KEY', undefined);
         const unset = await sentHash(model, body);
         expect(unset).toBe(GOLDEN[key]);
         vi.stubEnv('KITE_LIVE_PROTOCOL', 'acct-someone-else');
@@ -204,5 +208,26 @@ describe('KITE_LIVE_PROTOCOL off: the bytes main sent, per answer model', () => 
         expect(createMock).not.toHaveBeenCalled();
       });
     }
+  }
+  for (const [requestName, body] of Object.entries(REQUESTS)) {
+    it(`ADR-0195: ${requestName} naming no model, or Claude Haiku, sends GPT-6 Luna's bytes`, async () => {
+      for (const model of [undefined, 'fast']) {
+        streamMock.mockClear();
+        fetchSpy.mockClear();
+        const response = await POST(
+          new Request('http://localhost:3000/api/answer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(model ? { ...body, model } : body),
+          }),
+        );
+        await response.text();
+        expect(streamMock).not.toHaveBeenCalled();
+        const sent = String((fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1].body);
+        expect(createHash('sha256').update(sent).digest('hex')).toBe(
+          GOLDEN[`gpt-6-luna/${requestName}`],
+        );
+      }
+    });
   }
 });

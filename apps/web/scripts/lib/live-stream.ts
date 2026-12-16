@@ -25,7 +25,7 @@ import { streamReply, type ReplyResult } from '@/server/claude';
 import { getClaudeEnv, getOpenAILiveEnv } from '@/server/env';
 import { emptyProtocolStats, withLiveProtocol, type LivePlan } from '@/server/liveProtocol';
 import { GPT_LIVE_SETTINGS, streamOpenAILiveReply } from '@/server/openaiLive';
-import { FIRST_TOKEN_MS, withFirstTokenFallback } from '@/server/providerStream';
+import { withFirstTokenFallback } from '@/server/providerStream';
 import type { SpendMeter } from './spend';
 
 /** Which model answers in an evaluation: the fast Claude model, or a GPT live choice. */
@@ -62,7 +62,7 @@ export interface LiveStreamResult extends ReplyResult {
 }
 
 /**
- * Streams one live answer from the chosen model, as the route does (a GPT choice gets FIRST_TOKEN_MS to send its
+ * Streams one live answer from the chosen model, as the route does (a GPT choice gets its own wait, GPT_LIVE_SETTINGS firstTokenMs, to send its
  * first text before Claude Haiku answers instead), and counts its tokens.
  *
  * @param model     The chosen model.
@@ -119,7 +119,8 @@ export async function* liveStream(
       }),
     claude,
     {
-      firstTokenMs: FIRST_TOKEN_MS,
+      // ADR-0195: each GPT model's own wait (4 s, or 8 s for a slower one), as the route does.
+      firstTokenMs: setting.firstTokenMs,
       onFallback: () => {
         fellBack = true;
       },

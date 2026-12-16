@@ -4,7 +4,9 @@
  * - off (no live key, whatever KITE_ANSWER_MODELS_USERS says): a GPT request in every mode is answered by
  *   Claude Haiku with exactly the prompt bytes a Haiku request gets, counted as before, and nothing leaves for
  *   OpenAI; Compass's key alone never turns them on;
- * - on for an account outside the rollout list too; a request that names no model is still Claude Haiku's;
+ * - on for an account outside the rollout list too; ADR-0195: a request that names no model, Claude Haiku, Claude
+ *   Sonnet or a retired GPT id is answered by GPT-6 Luna, GPT-6.1 Sol is offered (reasoning low), and the other
+ *   measured ids are refused;
  * - on: the answer streams from OpenAI with the same prompt text Claude gets, the choice's model and reasoning,
  *   store: false and a hashed cache key (never the account id); its done event names the choice; it is counted as
  *   an OpenAI request; the log has counts only (reasoning and cached tokens) and never text;
@@ -230,19 +232,24 @@ describe('GPT live choices on (ADR-0191, ADR-0192)', () => {
     expect(streamMock).not.toHaveBeenCalled();
   });
 
-  it('keeps Claude Haiku as the default: a request that names no model never reaches OpenAI', async () => {
-    streamMock.mockImplementation(() => fakeMessageStream());
+  it('ADR-0195: answers a request that names no model, or a Claude model, with GPT-6 Luna', async () => {
+    fetchSpy.mockImplementation(async () => openAIReply());
     const { model: _model, ...noModel } = requestsFor('fast')[1]!;
-    const text = await (await POST(post(noModel))).text();
-    expect(text).toMatch(/"model":"fast"/);
-    expect(streamMock.mock.calls[0]![0].model).toBe('claude-haiku-5-5');
-    expect(fetchSpy).not.toHaveBeenCalled();
+    for (const body of [noModel, requestsFor('fast')[1]!, requestsFor('smart')[1]!]) {
+      fetchSpy.mockClear();
+      const text = await (await POST(post(body))).text();
+      expect(text).toMatch(/"model":"gpt-6-luna"/);
+      expect(JSON.parse(fetchSpy.mock.calls[0]![1].body).model).toBe('gpt-6-luna');
+    }
+    expect(streamMock).not.toHaveBeenCalled();
   });
 
   it("streams from OpenAI with Claude's prompt text, the choice's settings and a hashed cache key", async () => {
-    // The prompt Claude Haiku would get for the same question.
+    // The prompt Claude Haiku would get for the same question (ADR-0195: Claude Haiku answers only without the key).
     streamMock.mockImplementation(() => fakeMessageStream());
+    vi.stubEnv('OPENAI_LIVE_API_KEY', undefined);
     await (await POST(post(requestsFor('fast')[0]))).text();
+    vi.stubEnv('OPENAI_LIVE_API_KEY', 'live-key');
     const claude = streamMock.mock.calls[0]![0];
 
     fetchSpy.mockImplementation(async () => openAIReply());
@@ -321,18 +328,29 @@ describe('GPT live choices on (ADR-0191, ADR-0192)', () => {
     expect(streamMock.mock.calls[0]![0].model).toBe('claude-sonnet-5-5');
   });
 
+  it('ADR-0195: offers GPT-6.1 Sol with reasoning low', async () => {
+    fetchSpy.mockImplementation(async () => openAIReply());
+    const text = await (await POST(post(requestsFor('gpt-6.1-sol')[0]))).text();
+    expect(text).toContain('"model":"gpt-6.1-sol"');
+    const body = JSON.parse(fetchSpy.mock.calls[0]![1].body);
+    expect(body).toMatchObject({ model: 'gpt-6.1-sol', reasoning_effort: 'low' });
+  });
+
   it('refuses the measured choices that were left out', async () => {
-    for (const model of ['gpt-6-luna-low', 'gpt-6.1-sol', 'gpt-6.3-astra']) {
+    for (const model of ['gpt-6-luna-low', 'gpt-6.1-luna', 'gpt-6.3-astra']) {
       const response = await POST(post({ ...requestsFor('fast')[0], model }));
       expect(response.status).toBe(400);
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('keeps the retired GPT ids retired', async () => {
-    streamMock.mockImplementation(() => fakeMessageStream());
-    const text = await (await POST(post({ ...requestsFor('gpt-luna')[0] }))).text();
-    expect(text).toMatch(/"model":"fast"/);
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it('ADR-0195: answers a retired GPT id with the default, GPT-6 Luna (read as the default, never sent)', async () => {
+    fetchSpy.mockImplementation(async () => openAIReply());
+    for (const retired of ['gpt-luna', 'gpt-terra']) {
+      fetchSpy.mockClear();
+      const text = await (await POST(post({ ...requestsFor(retired)[0] }))).text();
+      expect(text).toMatch(/"model":"gpt-6-luna"/);
+      expect(JSON.parse(fetchSpy.mock.calls[0]![1].body).model).toBe('gpt-6-luna');
+    }
   });
 });

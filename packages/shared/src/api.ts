@@ -58,13 +58,58 @@ export type AnswerModel =
  * server's table in src/server/openaiLive.ts), so a measurement or a stored answer always names what really
  * answered. The ids are new: the retired `gpt-luna` and `gpt-terra` stay retired. GPT-6 Luna (reasoning
  * 'low'), GPT-6.1 Sol and GPT-6.3 Astra were measured too and left out (slower to the first word, no better).
- * - `gpt-6-luna`: GPT-6 Luna, reasoning 'none' (the lowest it takes).
+ * - `gpt-6-luna`: GPT-6 Luna, reasoning 'none' (the lowest it takes). ADR-0195: the default.
  * - `gpt-5.6-sol`: GPT-5.6 Sol, reasoning 'none' (the lowest it takes).
+ * - `gpt-6.1-sol`: ADR-0195: GPT-6.1 Sol, reasoning 'low' (it refuses 'none').
  */
-export type GptLiveModel = 'gpt-6-luna' | 'gpt-5.6-sol';
+export type GptLiveModel = 'gpt-6-luna' | 'gpt-5.6-sol' | 'gpt-6.1-sol';
 
-/** ADR-0191: every OpenAI live-answer choice, in the order the rollout's model list shows them. */
-export const GPT_LIVE_MODELS: readonly GptLiveModel[] = ['gpt-6-luna', 'gpt-5.6-sol'];
+/**
+ * ADR-0191: every OpenAI live-answer choice, in the order the model lists show them. ADR-0195: these are the only
+ * live-answer models offered (the GPT models only, for every account), the default first.
+ */
+export const GPT_LIVE_MODELS: readonly GptLiveModel[] = [
+  'gpt-6-luna',
+  'gpt-5.6-sol',
+  'gpt-6.1-sol',
+];
+
+/**
+ * ADR-0195: the live-answer model of every session that has not chosen an offered GPT model (new sessions, and
+ * sessions saved with Claude Haiku, Claude Sonnet or a removed model), while the server has the GPT models' key.
+ * Chosen on 16 Dec 2026 by the fewest quality failures, then the quickest first word
+ * (docs/decisions/ADR-0195-gpt-live-models-only.md).
+ */
+export const GPT_LIVE_DEFAULT: GptLiveModel = 'gpt-6-luna';
+
+/** ADR-0195: what liveAnswerModel() needs to know about the account and the server. */
+export interface LiveModelAccess {
+  /** True while the server has the GPT live models' key (ModelAccessResponse.gptLive). */
+  openai: boolean;
+  /** True when this account may use the Gemini models (the rollout, KITE_ANSWER_MODELS_USERS). */
+  gemini: boolean;
+}
+
+/**
+ * ADR-0195: the live-answer model a saved choice stands for, decided when it is read (nothing stored is changed):
+ * - an offered GPT model stays itself while the server has their key;
+ * - a Gemini model stays itself for an account in the Gemini rollout (unless retired);
+ * - anything else (Claude Haiku, Claude Sonnet, Groq, a retired model) is GPT_LIVE_DEFAULT while the key is
+ *   there, and Claude Haiku ('fast') without it.
+ * Claude Haiku still does the web search step, the moment classifier and the GPT fallback; it is only hidden as
+ * a choice.
+ *
+ * @param saved  The session's (or the defaults') stored model.
+ * @param access Whether the server has the GPT key and the account may use Gemini.
+ * @returns The model live answers use.
+ * Called from: apps/web/src/server/modelAccess.ts (allowedModel()); apps/web/src/core/session/modelChoices.ts
+ *              (chosenModel(): the overlay, AI preferences and Settings); tests
+ */
+export function liveAnswerModel(saved: AnswerModel, access: LiveModelAccess): AnswerModel {
+  if (access.openai && isGptLiveModel(saved)) return saved;
+  if (access.gemini && saved === 'gemini-lite') return saved;
+  return access.openai ? GPT_LIVE_DEFAULT : 'fast';
+}
 
 /**
  * ADR-0191: whether a model is one of the OpenAI live-answer choices (GPT_LIVE_MODELS).
