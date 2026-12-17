@@ -412,6 +412,53 @@ describe("contrast of the Compass panel's header and quick buttons (ADR-0199)", 
   });
 });
 
+describe("contrast of the Compass panel's messages and question box (ADR-0199)", () => {
+  it('replies, questions, labels and the placeholder reach 4.5:1 over any window, at every opacity', () => {
+    const themes = [
+      {
+        panel: '24, 24, 27',
+        pill: '--k-overlay-pill',
+        field: '--k-overlay-field',
+        words: ['--k-glass-accent', '--k-overlay-text', '--k-glass-muted'],
+      },
+      {
+        panel: '247, 247, 248',
+        pill: '--k-light-overlay-pill',
+        field: '--k-light-overlay-field',
+        words: ['--k-glass-light-accent', '--k-text', '--k-glass-light-muted'],
+      },
+    ];
+    for (const { panel, pill, field, words } of themes) {
+      for (const behind of [WHITE, [0, 0, 0, 1] as Rgba]) {
+        for (let percent = OVERLAY_OPACITY.min * 100; percent <= 100; percent += 5) {
+          const glass = over(resolve(`rgba(${panel}, ${percent / 100})`), behind);
+          for (const backing of [pill, field]) {
+            const surface = over(resolve(backing), glass);
+            for (const token of words) {
+              expect(
+                contrast(resolve(token), surface),
+                `${token} on ${backing} at ${percent}% over ${behind[0]}`,
+              ).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('every message has that pill behind it, and the question box its field', () => {
+    const panel = readFileSync(
+      path.join(WEB_DIR, 'src/features/live/overlay/CompassChatPanel.tsx'),
+      'utf8',
+    );
+    expect(panel).toMatch(/const BACKED_MESSAGE =\s*'[^']*bg-ui-pill /);
+    for (const colour of ['text-ui-you', 'text-ui-text', 'text-ui-muted']) {
+      expect(panel, colour).toContain(`${colour} \${BACKED_MESSAGE}`);
+    }
+    expect(panel).toMatch(/bg-ui-field [^`]*placeholder:text-ui-muted/);
+  });
+});
+
 describe('contrast of the theme tokens', () => {
   it('light text tokens are at least 4.5:1 on white and on the page', () => {
     for (const surface of ['--k-surface', '--k-page']) {

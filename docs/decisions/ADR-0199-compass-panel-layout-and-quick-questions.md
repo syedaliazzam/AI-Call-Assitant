@@ -3,7 +3,7 @@
 - **Status:** Accepted (18 Dec 2026), on the owner's request. Amended twice the same day: new wording, the plan's
   goals, readable buttons; then fact rules, a Goals field, a readable header (see the end).
 - **Date:** 2026-12-18
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §6.4 (versions 4.112.0, 4.113.0, 4.114.0)
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §6.4 (versions 4.112.0, 4.113.0, 4.114.0, 4.114.1)
 - **Supersedes / superseded by:** replaces the four chips of ADR-0180 (Goals, Progress, What's left, Next question)
   and the input area's layout of ADR-0180 and ADR-0196. Prompts, models, token limits, the status pill, access rules
   and content protection are unchanged.
@@ -135,3 +135,16 @@ status line was read and removed in all 48; no line label or time; no price that
 saved goal. Still seen: six replies said the offline app "syncs" later, which the notes do not say; one Sonnet
 interview answer said "I'm not leaving because anything is wrong"; one Sonnet Ask next opened with a sentence quoting
 the call before its question; Haiku once told the user that they sign off, where the other person had said "me".
+
+## Third amendment (18 Dec 2026): readable messages
+
+The replies, the user's questions, their labels and the empty chat's hint have the quick buttons' pill behind them, only
+as wide as the words; its edge is a shadow, so no text moved. The question box uses the chat bar's field colour. The
+panel stays see-through around them. Lowest contrast over pure white and pure black at every opacity from 40 % to 100 %:
+
+| Text | Dark before | Dark after | Light before | Light after |
+|---|---|---|---|---|
+| Reply (lists and all marks in it too) | 1.8:1 | 9.7:1 | 1.5:1 | 8.1:1 |
+| The user's question | 2.5:1 | 13.6:1 | 2.9:1 | 15.8:1 |
+| "You", "Compass", "More detail" | 1.0:1 | 5.3:1 | 1.7:1 | 9.3:1 |
+| Placeholder | 1.5:1 | 6.6:1 | 1.7:1 | 9.8:1 |

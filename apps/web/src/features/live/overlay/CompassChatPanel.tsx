@@ -72,6 +72,13 @@ const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focu
  */
 const BACKED = 'bg-ui-pill text-ui-text';
 
+/**
+ * ADR-0199: the same pill behind a message, only as wide as its words, so the panel stays see-through around it. Its
+ * edge is a shadow, which takes no room: no text moves.
+ */
+const BACKED_MESSAGE =
+  'w-fit max-w-full rounded-sm bg-ui-pill [box-shadow:0_0_0_5px_var(--ui-pill)]';
+
 /** A numbered line ("1. …" or "1) …"). */
 const NUMBERED = /^\s*\d+[.)]\s+/;
 
@@ -381,12 +388,12 @@ export function CompassChatPanel({
         className="min-h-16 flex-1 space-y-3 overflow-y-auto p-3 text-sm [scrollbar-gutter:stable] [@container_compass_(max-height:260px)]:py-1.5"
       >
         {state.noTranscript && (
-          <p className="rounded bg-ui-overlay-button p-2 text-ui-muted">
+          <p className="rounded bg-ui-pill p-2 text-ui-muted">
             No transcript yet. Ask Compass how to open the conversation.
           </p>
         )}
         {!state.messages.length && !state.noTranscript && (
-          <p className="text-ui-muted">
+          <p className={`text-ui-muted ${BACKED_MESSAGE}`}>
             Ask what has been covered, what remains unclear, or what to ask next.
           </p>
         )}
@@ -395,7 +402,7 @@ export function CompassChatPanel({
             <div
               key={`${index}-${message.role}`}
               ref={index === state.messages.length - 1 ? newestReply : undefined}
-              className="text-ui-you"
+              className={`text-ui-you ${BACKED_MESSAGE}`}
             >
               <span className="mr-2 text-xs font-semibold text-ui-muted">Compass</span>
               {message.text ? (
@@ -405,7 +412,10 @@ export function CompassChatPanel({
               ) : null}
             </div>
           ) : (
-            <p key={`${index}-${message.role}`} className="whitespace-pre-wrap text-ui-text">
+            <p
+              key={`${index}-${message.role}`}
+              className={`whitespace-pre-wrap text-ui-text ${BACKED_MESSAGE}`}
+            >
               <span className="mr-2 text-xs font-semibold text-ui-muted">You</span>
               {message.text}
             </p>
@@ -516,7 +526,7 @@ export function CompassChatPanel({
             placeholder="Ask Compass privately…"
             // One line, growing with its text to three (less on a short panel), then it scrolls. Empty, it keeps one
             // line whatever the placeholder's length.
-            className={`max-h-[min(4.5rem,calc(100cqh-10rem))] min-h-8 min-w-0 flex-1 resize-none rounded border border-ui-border bg-ui-overlay-button px-2 py-[5px] text-sm leading-5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap focus-visible:[box-shadow:var(--k-focus)] ${draft ? '[field-sizing:content]' : 'overflow-hidden'}`}
+            className={`max-h-[min(4.5rem,calc(100cqh-10rem))] min-h-8 min-w-0 flex-1 resize-none rounded border border-ui-border bg-ui-field px-2 py-[5px] text-sm leading-5 text-ui-text outline-none placeholder:overflow-hidden placeholder:text-ui-muted placeholder:text-ellipsis placeholder:whitespace-nowrap focus-visible:[box-shadow:var(--k-focus)] ${draft ? '[field-sizing:content]' : 'overflow-hidden'}`}
           />
           {onModel && (
             // ADR-0196: the side chat's Claude model, from the next question (a reply in progress keeps its own).
