@@ -1,8 +1,8 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.111.0"
+version: "4.112.0"
 status: "Current: the single document the team builds from"
-date: "2026-12-16"
+date: "2026-12-18"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
 authoritative_source: "docs/architecture/kite-architecture-v3.1.md"
 doc_label: "ARCHITECTURE AND BUILD PLAN"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.111.0, **Current**: the only document to build from |
+| Version | 4.112.0, **Current**: the only document to build from |
+| Changes in 4.112.0 | **The Compass panel's layout, five quick questions and their keys** (ADR-0199; web only, desktop unchanged: the apps load the deployed site). §6.4: the overlay's Compass panel is, from top to bottom, the header, the messages (all the room that is left), five quick questions (Answer, Advise, Goal check, Rescue, Ask next; they replace the four chips of ADR-0180) and a one-row input bar whose box grows to three lines. The panel adapts by its own size (a CSS size container); the window's sizes and grips are unchanged. The messages follow the newest reply and keep a long one's first line in view. Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) ask the five questions only while the panel has the focus; nothing global is registered and no existing shortcut changes. Prompts, models, limits, the status pill and access rules unchanged. |
 | Changes in 4.111.0 | **No zoom in any window** (ADR-0198; desktop Windows 1.7.26 and Mac 1.8.23, and web; removes the zoom of ADR-0041, ADR-0082, ADR-0085 and ADR-0162, replaces ADR-0120's reset). §7.3: `pageZoom.ts` holds every window at 100 % on both systems (the zoom keys with Ctrl or ⌘, Ctrl with the wheel and pinching do nothing; a stored level is undone when a page opens); `windowsMenu.ts` is Electron's default menu without its zoom items; the shell no longer scales the overlay window (`OverlayLayout.scale` is gone and ignored from older pages). §5: the Ctrl+Alt+] / [ / ; shortcuts, the Zoom rows of the ⋮ menus and the stored `kite.uiZoom` are gone (the page deletes it). Every other shortcut, and the answer text size, are unchanged. |
 | Changes in 4.110.0 | **A dropped overlay goes to the position under the pointer, and stays there** (ADR-0197; refines ADR-0056; desktop Windows 1.7.26 and Mac 1.8.23, with one web change). §5 / §7.3: `droppedOn()` in `snapZones.ts` picks the zone under the pointer for the highlight and the drop (it was the position nearest to the overlay's centre, so an overlay held near one end went back); the zone a drag starts on counts only after 48 DIPs towards it. On a Mac `mouseRelease.ts` watches the mouse button with macOS's `osascript` (a 250 ms pause counted as the drop). A drop keeps the size the drag started with. Web: `useClickThrough.ts` changes nothing while a button is held. Positions, shortcuts, what is remembered, Private and the taskbar and Dock behaviour are unchanged. |
 | Changes in 4.109.1 | **The Compass model picker looks like the live-answer one** (ADR-0196 amended; web only, desktop unchanged). The side chat's model `<select>` becomes a ✦ icon button with a compact in-page menu (`overlay/CompassModelPicker.tsx`): tooltip, ✓ on the current model, arrow keys and Esc. It stands clear of the panel's resize handle, and the bottom row stays whole at the panel's smallest height. Choices, default (Opus 5.5), storage, prompts and limits unchanged. |
@@ -376,6 +377,7 @@ A read-only listener on the live transcript, desktop app only, off unless the se
 - **Panel** (ADR-0166, ADR-0171): the overlay's left side ("Compass | Transcript"), its own channel message and store. The call window shows the same card, and the plan's editor. The transcript button and key show or hide the whole left side (ADR-0173).
 - **Setup, templates, admin** (ADR-0167, ADR-0169). **Results** after the call, in the notes PDF and on both review pages, with actions and a follow-up draft; open items carry into the next plan (ADR-0168, ADR-0172). **Learning signals:** counts only (ADR-0173).
 - **Side chat on Claude** (ADR-0180, ADR-0196): the overlay's Compass panel asks `/api/compass/chat`, which answers with the Claude model picked in the input bar's selector (Opus 5.5 by default; Sonnet 5.5, Haiku 5.5) through `server/claude.ts` (output limits Opus 800, Sonnet and Haiku 450), with the OpenAI chat (gpt-5.6-luna) as a hidden fallback when Claude fails before its first words. The only Compass code that talks to Claude; it imports `@/server/claude` and nothing else of the answers.
+- **The side chat's panel** (ADR-0199): header, messages, five quick questions (`core/compass/quickQuestions.ts`) and a one-row input bar, adapting to the panel's own size. Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) ask the quick questions only while the panel has the focus (`platform/keymap.ts`).
 - **Off means off:** no request, timer, message or held key in a session without Compass.
 
 ## 7. Component design
