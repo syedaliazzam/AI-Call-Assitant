@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.113.0"
+version: "4.114.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-18"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.113.0, **Current**: the only document to build from |
+| Version | 4.114.0, **Current**: the only document to build from |
+| Changes in 4.114.0 | **Fact rules for the Compass side chat, and a Goals field in the session setup** (ADR-0199, second amendment; web only, desktop unchanged; no migration, no environment change). §7.2: every side-chat prompt carries a fixed block after the coach instruction (only given facts, a [placeholder] otherwise, no invented reasons, no line labels). §6.4: with Compass on, Preferences has an optional Goals field, one per line, saved as goals of the existing `Session.compass` format; older sessions show theirs in it. "Ask next" is reworded; the panel header's small text uses the quick buttons' pill. |
 | Changes in 4.113.0 | **The goals saved in a session's plan reach the Compass side chat** (ADR-0199 amended; web only, desktop unchanged; no migration, no environment change). §7.2: `/api/compass/chat` takes an optional `brief.plan` (the objective, what the user wants from the call, and up to 20 goals from `Session.compass`), listed in the call details after the user's instructions; never logged. The coach instruction is unchanged. §6.4: four of the five quick questions are reworded, and their buttons use the call bars' nearly solid pill so the labels are readable over any window. |
 | Changes in 4.112.0 | **The Compass panel's layout, five quick questions and their keys** (ADR-0199; web only, desktop unchanged: the apps load the deployed site). §6.4: the overlay's Compass panel is, from top to bottom, the header, the messages (all the room that is left), five quick questions (Answer, Advise, Goal check, Rescue, Ask next; they replace the four chips of ADR-0180) and a one-row input bar whose box grows to three lines. The panel adapts by its own size (a CSS size container); the window's sizes and grips are unchanged. The messages follow the newest reply and keep a long one's first line in view. Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) ask the five questions only while the panel has the focus; nothing global is registered and no existing shortcut changes. Prompts, models, limits, the status pill and access rules unchanged. |
 | Changes in 4.111.0 | **No zoom in any window** (ADR-0198; desktop Windows 1.7.26 and Mac 1.8.23, and web; removes the zoom of ADR-0041, ADR-0082, ADR-0085 and ADR-0162, replaces ADR-0120's reset). §7.3: `pageZoom.ts` holds every window at 100 % on both systems (the zoom keys with Ctrl or ⌘, Ctrl with the wheel and pinching do nothing; a stored level is undone when a page opens); `windowsMenu.ts` is Electron's default menu without its zoom items; the shell no longer scales the overlay window (`OverlayLayout.scale` is gone and ignored from older pages). §5: the Ctrl+Alt+] / [ / ; shortcuts, the Zoom rows of the ⋮ menus and the stored `kite.uiZoom` are gone (the page deletes it). Every other shortcut, and the answer text size, are unchanged. |

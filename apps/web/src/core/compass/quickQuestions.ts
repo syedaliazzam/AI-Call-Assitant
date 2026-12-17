@@ -57,7 +57,7 @@ export const COMPASS_QUICK_QUESTIONS: readonly CompassQuickQuestion[] = [
     id: 'ask-next',
     label: 'Ask next',
     question:
-      "What's the best question to ask now to move this call forward? Start with the question itself. If we're wrapping up, give me the closing line and the next steps to confirm.",
+      "What's the best question to ask now to move this call forward? Your first words must be the question itself, with nothing before it. If we're wrapping up, give me the closing line and the next steps to confirm.",
     accelerator: 'CommandOrControl+5',
   },
 ];

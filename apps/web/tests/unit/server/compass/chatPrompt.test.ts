@@ -4,11 +4,12 @@
  * the chat so far and the question in the per-turn part. Speaker names (practice's "Them (assistant)") are kept.
  * ADR-0187: the fixed status-line suffix comes right after the instruction in force (also a saved one), before the
  * call details, and the per-turn part reminds the model of it. ADR-0199: the goals saved in the session's plan are in
- * the call details, and a request without them reads exactly as before. Invented content only.
+ * the call details, and a request without them has no such lines; the fixed fact rules are in every prompt once,
+ * before the status suffix. Invented content only.
  */
 import { describe, expect, it } from 'vitest';
 import type { CompassChatRequest } from '@kite/shared';
-import { chatPrompt } from '@/server/compass/prompt';
+import { CHAT_FACT_RULES, chatPrompt } from '@/server/compass/prompt';
 import { STATUS_SUFFIX } from '@/server/compass/status';
 
 /** A request with every part filled. */
@@ -112,10 +113,13 @@ describe('chatPrompt', () => {
     );
   });
 
-  it('adds the fixed status suffix after any instruction, before the call details (ADR-0187)', () => {
+  it('adds the fixed fact rules and status suffix after any instruction, before the call details (ADR-0187)', () => {
     for (const instruction of ['COACH INSTRUCTION', 'A SAVED ADMIN INSTRUCTION']) {
       const { system, user } = chatPrompt(REQUEST, instruction);
-      expect(system.startsWith(`${instruction}\n\n${STATUS_SUFFIX}\n\n<call>`)).toBe(true);
+      expect(
+        system.startsWith(`${instruction}\n\n${CHAT_FACT_RULES}\n\n${STATUS_SUFFIX}\n\n<call>`),
+      ).toBe(true);
+      expect(system.split(CHAT_FACT_RULES)).toHaveLength(2);
       expect(user).toContain('end with the status line');
     }
   });

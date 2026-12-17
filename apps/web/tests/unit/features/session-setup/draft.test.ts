@@ -2,7 +2,8 @@
  * Tests: apps/web/src/features/session-setup/draft.ts and labels.ts (parity Phase 2). A session has
  * one resume; a library item is copied in; a removed stored document is deleted on save; the type
  * chosen on the dashboard is used; and the words for summaries. 1.6.0 (ADR-0072): the session's own
- * "Also notify" list is stored cleaned (an empty list means the Settings list) and shown again on edit.
+ * "Also notify" list is stored cleaned (an empty list means the Settings list) and shown again on edit. ADR-0199: the
+ * Goals field is saved into the Compass setup, and only there.
  */
 import { describe, expect, it } from 'vitest';
 import type { LibraryItem, Session } from '@/core/storage/types';
@@ -39,6 +40,28 @@ describe('emptyDraft', () => {
   it('starts with the type chosen on the dashboard', () => {
     expect(emptyDraft({ ...DEFAULTS, style: { ...DEFAULTS.style } }, 'mock').type).toBe('mock');
     expect(emptyDraft({ ...DEFAULTS, style: { ...DEFAULTS.style } }).type).toBe('interview');
+  });
+});
+
+describe('the Goals field (ADR-0199)', () => {
+  it('is saved into the Compass setup and shown again on edit; without Compass nothing is stored', () => {
+    const draft = {
+      ...emptyDraft({ ...DEFAULTS, style: { ...DEFAULTS.style } }),
+      compassGoals: 'Budget range\nWho signs off',
+    };
+    expect(draftToInput(draft)).not.toHaveProperty('compass');
+    const input = draftToInput({
+      ...draft,
+      compass: { enabled: true, meetingType: 'general', goal: '', goals: [], docIds: [] },
+    });
+    expect(input).not.toHaveProperty('compassGoals');
+    expect(input.compass?.goals.map((goal) => goal.title)).toEqual([
+      'Budget range',
+      'Who signs off',
+    ]);
+    const again = draftFromSession({ ...input, id: 's1' } as unknown as Session, []);
+    expect(again.compassGoals).toBe('Budget range\nWho signs off');
+    expect(draftToInput(again).compass).toBe(input.compass);
   });
 });
 

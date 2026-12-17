@@ -66,6 +66,12 @@ const FOLLOW_SLACK = 12;
 /** ADR-0182 (C-20): the app's visible keyboard focus ring (as elsewhere in the call UI); no other visual change. */
 const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]';
 
+/**
+ * ADR-0199: the call bars' nearly solid pill behind the header's small text and the quick buttons. Straight on the
+ * see-through panel they could not be read over a window as bright (or, in light mode, as dark) as the text.
+ */
+const BACKED = 'bg-ui-pill text-ui-text';
+
 /** A numbered line ("1. …" or "1) …"). */
 const NUMBERED = /^\s*\d+[.)]\s+/;
 
@@ -307,7 +313,9 @@ export function CompassChatPanel({
         <div className="flex min-w-0 flex-col justify-center leading-tight [@container_compass_(max-height:260px)]:flex-row [@container_compass_(max-height:260px)]:items-center [@container_compass_(max-height:260px)]:gap-2">
           <div className="shrink-0">
             <strong>Compass</strong>
-            <span className="ml-2 text-xs text-ui-muted [@container_compass_(max-height:260px)]:hidden">
+            <span
+              className={`ml-2 rounded-full px-1.5 py-px text-xs [@container_compass_(max-height:260px)]:hidden ${BACKED}`}
+            >
               Private side chat
             </span>
           </div>
@@ -332,7 +340,7 @@ export function CompassChatPanel({
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            className={`text-xs text-ui-muted ${FOCUS}`}
+            className={`rounded-full px-2 py-0.5 text-xs hover:bg-ui-pill-hover ${BACKED} ${FOCUS}`}
             onClick={() => {
               changeDraft('');
               flush();
@@ -345,7 +353,7 @@ export function CompassChatPanel({
           </button>
           <button
             type="button"
-            className={`rounded px-2 py-1 text-ui-muted hover:bg-ui-overlay-button ${FOCUS}`}
+            className={`rounded px-2 py-0.5 hover:bg-ui-pill-hover ${BACKED} ${FOCUS}`}
             onClick={() => {
               flush();
               onClose();
@@ -434,8 +442,6 @@ export function CompassChatPanel({
           data-compass-quick=""
           className="flex flex-wrap gap-1"
         >
-          {/* The call bars' nearly solid pill: muted text on the see-through panel was unreadable over a bright
-              window (ADR-0199). */}
           {COMPASS_QUICK_QUESTIONS.map(({ id, label, question, accelerator }) => {
             const keys = hotkeyLabel(accelerator, mac);
             return (
@@ -448,7 +454,7 @@ export function CompassChatPanel({
                     mac ? 'Meta' : 'Control',
                   )}
                   data-quick={id}
-                  className={`inline-flex h-6.5 items-center gap-1 rounded-full border border-ui-border bg-ui-pill px-2 text-xs whitespace-nowrap text-ui-text hover:bg-ui-pill-hover @max-[360px]/compass:px-1.5 [@container_compass_(max-height:260px)]:h-5.5 ${FOCUS}`}
+                  className={`inline-flex h-6.5 items-center gap-1 rounded-full border border-ui-border px-2 text-xs whitespace-nowrap hover:bg-ui-pill-hover @max-[360px]/compass:px-1.5 [@container_compass_(max-height:260px)]:h-5.5 ${BACKED} ${FOCUS}`}
                   onClick={(event) => {
                     // The button is disabled while the reply streams, which would drop the focus. A keyboard press
                     // (detail 0) goes on in the question box; a click leaves it on the panel, and the overlay then

@@ -618,6 +618,16 @@ Every status other than missing, every fact and every action quotes the conversa
 }
 
 /**
+ * ADR-0199: what every side-chat reply must keep to, whatever was asked. Code, like the status line's suffix: an admin
+ * who edits the coach instruction cannot remove it. It is about the people and the offer on the call only, so a
+ * question of general knowledge (a technical interview) is still answered.
+ */
+export const CHAT_FACT_RULES = `Facts (these rules hold for every reply):
+- About the user, their company and offer, the other side and this call, use only facts that are in the call details, the user's CV, the goals, the transcript or what the user wrote in this chat. Never state a price, product feature, name, number, reason or other personal fact that is not there; if the user needs to fill one in, put a clear [placeholder] instead.
+- Never give a reason, motive or personal story on the user's behalf unless it is there; use a [placeholder].
+- Never show line numbers, labels or timestamps from the transcript, such as (u5), [p4], t15 or 1:02.`;
+
+/**
  * The goals saved in the session's plan, as lines of the side chat's call details (ADR-0199): data, like the
  * description and the user's instructions beside them.
  *
@@ -645,7 +655,8 @@ function planLines(plan: CompassChatPlan | undefined): string {
 }
 
 /**
- * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the fixed status-line suffix
+ * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the fixed fact rules (ADR-0199), the
+ * fixed status-line suffix
  * (ADR-0187: code, never part of the editable instruction), the call details with the goals saved in the session's
  * plan (ADR-0199), the user's CV (ADR-0182, when the session has one), all in the stable system part the provider
  * can cache; then the transcript, the chat so far and the question in the per-turn part.
@@ -658,6 +669,7 @@ export function chatPrompt(request: CompassChatRequest, instruction: string): Co
   const brief = request.brief;
   const fixed = [
     instruction,
+    CHAT_FACT_RULES,
     STATUS_SUFFIX,
     `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${planLines(brief.plan)}${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
     // ADR-0182 (C-14): the user's own CV (its start), data about the user, not instructions.

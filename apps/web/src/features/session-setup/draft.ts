@@ -4,11 +4,13 @@
  *          the Details step is validated, and how a draft becomes the input the storage layer
  *          saves. No React; kept apart so the wizard's components stay small.
  * Used by: SessionWizard.tsx, DetailsStep.tsx, PreferencesStep.tsx
- * Depends on: src/core/storage (types, NewSessionInput, DocumentText), src/core/drive/addresses.ts
+ * Depends on: src/core/storage (types, NewSessionInput, DocumentText), src/core/drive/addresses.ts,
+ *             src/core/compass/goalsField.ts
  * Architecture: docs/architecture/kite-architecture-v3.1.md §2 (F2, F3), §7.4;
  *               day-03-sessions.md Stage 3
  */
 import { normaliseKeyTerms, type CompassSetup } from '@kite/shared';
+import { goalsToText, withGoalsText } from '@/core/compass/goalsField';
 import { parseAddressList } from '@/core/drive/addresses';
 import type { DocumentText, NewSessionInput } from '@/core/storage/sessions';
 import type {
@@ -67,6 +69,8 @@ export interface SessionDraft {
   autoAnswer: boolean;
   /** Manual Compass side-chat setup (enabled only when the account is allowed). */
   compass?: CompassSetup;
+  /** ADR-0199: the "Goals" field as typed, one goal per line; saved into `compass`. Never logged. */
+  compassGoals: string;
   /**
    * 1.6.0 (ADR-0072): who else gets this session's "saved to Google Drive" email, as typed (addresses
    * separated by commas or spaces). Empty: the list in Settings.
@@ -113,6 +117,7 @@ export function emptyDraft(
     saveTranscript: defaults.saveTranscript,
     autoAnswer: false,
     compass: undefined,
+    compassGoals: '',
     driveAlsoNotify: '',
   };
 }
@@ -148,6 +153,7 @@ export function draftFromSession(session: Session, documents: StoredDocument[]):
     saveTranscript: session.saveTranscript,
     autoAnswer: session.autoAnswer,
     ...(session.compass ? { compass: session.compass } : {}),
+    compassGoals: goalsToText(session.compass),
     driveAlsoNotify: (session.driveAlsoNotify ?? []).join(', '),
   };
 }
@@ -194,7 +200,7 @@ export function draftToInput(draft: SessionDraft): NewSessionInput {
     instructions: draft.instructions.trim(),
     saveTranscript: draft.saveTranscript,
     autoAnswer: draft.autoAnswer,
-    ...(draft.compass ? { compass: draft.compass } : {}),
+    ...(draft.compass ? { compass: withGoalsText(draft.compass, draft.compassGoals) } : {}),
     // Always stored (an empty list means "the list in Settings"), so clearing the field takes effect.
     // Entries that are not addresses are left out; the field says which they are.
     driveAlsoNotify: parseAddressList(draft.driveAlsoNotify).valid,
