@@ -5,9 +5,11 @@
  * The overlay's Transcript key, Ctrl+Alt+T (v1.3.0, ADR-0056), only outside text boxes and never for AltGr letters.
  * ADR-0139 (Mac 1.8.3): on a Mac the keys are the Windows keys with Command (⌘); with Option held a letter or a
  * punctuation mark is read by the key's place; ⌃ keys (Mac 1.8.1 and 1.8.2) are not shortcuts in the page any more.
+ * ADR-0199: the Compass panel's quick question keys, Ctrl+1 to Ctrl+5 (⌘ on a Mac), read by the key's place.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  compassQuickNumber,
   hotkeyFor,
   isCompassKey,
   isTranscriptKey,
@@ -265,5 +267,35 @@ describe('isCompassKey / hotkeyFor compass', () => {
     // ⌘C (copy) on a Mac and Ctrl+C on Windows are not it.
     expect(hotkeyFor(press('c', { metaKey: true, code: 'KeyC' }), true)).toBeNull();
     expect(hotkeyFor(press('c', { ctrlKey: true, code: 'KeyC' }), false)).toBeNull();
+  });
+});
+
+describe('compassQuickNumber (ADR-0199)', () => {
+  it('reads Ctrl+1 to Ctrl+5, and ⌘1 to ⌘5 on a Mac', () => {
+    for (const digit of ['1', '2', '3', '4', '5']) {
+      const code = `Digit${digit}`;
+      expect(compassQuickNumber(press(digit, { ctrlKey: true, code }), false)).toBe(Number(digit));
+      expect(compassQuickNumber(press(digit, { metaKey: true, code }), true)).toBe(Number(digit));
+      // The other system's key, and a plain digit, are not it.
+      expect(compassQuickNumber(press(digit, { metaKey: true, code }), false)).toBeNull();
+      expect(compassQuickNumber(press(digit, { ctrlKey: true, code }), true)).toBeNull();
+      expect(compassQuickNumber(press(digit, { code }), false)).toBeNull();
+    }
+  });
+
+  it('reads the key by its place (AZERTY types "&" there), and the number pad', () => {
+    expect(compassQuickNumber(press('&', { ctrlKey: true, code: 'Digit1' }), false)).toBe(1);
+    expect(compassQuickNumber(press('3', { ctrlKey: true, code: 'Numpad3' }), false)).toBe(3);
+  });
+
+  it('leaves 0, 6 to 9 and presses with Shift or Alt alone', () => {
+    for (const digit of ['0', '6', '9']) {
+      const key = press(digit, { ctrlKey: true, code: `Digit${digit}` });
+      expect(compassQuickNumber(key, false)).toBeNull();
+    }
+    const one = { ctrlKey: true, code: 'Digit1' };
+    expect(compassQuickNumber(press('!', { ...one, shiftKey: true }), false)).toBeNull();
+    expect(compassQuickNumber(press('1', { ...one, altKey: true }), false)).toBeNull();
+    expect(compassQuickNumber(press('1', { ...one, metaKey: true }), false)).toBeNull();
   });
 });
