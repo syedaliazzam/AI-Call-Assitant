@@ -370,6 +370,44 @@ describe('contrast of the overlay in the light theme (v1.1.0, ADR-0041)', () => 
   });
 });
 
+describe("contrast of the Compass panel's quick buttons (ADR-0199)", () => {
+  it('label and key hint reach 4.5:1 over any window, at every opacity, at rest and on hover', () => {
+    const panels: [string, string, string[], string][] = [
+      ['dark', '24, 24, 27', ['--k-overlay-pill', '--k-overlay-pill-hover'], '--k-overlay-text'],
+      [
+        'light',
+        '247, 247, 248',
+        ['--k-light-overlay-pill', '--k-light-overlay-pill-hover'],
+        '--k-text',
+      ],
+    ];
+    for (const [theme, panel, pills, text] of panels) {
+      for (const behind of [WHITE, [0, 0, 0, 1] as Rgba]) {
+        for (const alpha of [OVERLAY_OPACITY.min, OVERLAY_OPACITY.default, OVERLAY_OPACITY.max]) {
+          const glass = over(resolve(`rgba(${panel}, ${alpha})`), behind);
+          for (const pill of pills) {
+            const button = over(resolve(pill), glass);
+            const words = resolve(text);
+            // The key hint is drawn at 70%.
+            const hint = over([words[0], words[1], words[2], 0.7], button);
+            const where = `${theme} ${pill} at ${alpha} over ${behind[0]}`;
+            expect(contrast(words, button), where).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(hint, button), `key hint, ${where}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+
+  it('the panel uses those pills', () => {
+    const panel = readFileSync(
+      path.join(WEB_DIR, 'src/features/live/overlay/CompassChatPanel.tsx'),
+      'utf8',
+    );
+    expect(panel).toMatch(/bg-ui-pill [^`]*text-ui-text hover:bg-ui-pill-hover/);
+  });
+});
+
 describe('contrast of the theme tokens', () => {
   it('light text tokens are at least 4.5:1 on white and on the page', () => {
     for (const surface of ['--k-surface', '--k-page']) {

@@ -434,6 +434,8 @@ export function CompassChatPanel({
           data-compass-quick=""
           className="flex flex-wrap gap-1"
         >
+          {/* The call bars' nearly solid pill: muted text on the see-through panel was unreadable over a bright
+              window (ADR-0199). */}
           {COMPASS_QUICK_QUESTIONS.map(({ id, label, question, accelerator }) => {
             const keys = hotkeyLabel(accelerator, mac);
             return (
@@ -446,7 +448,7 @@ export function CompassChatPanel({
                     mac ? 'Meta' : 'Control',
                   )}
                   data-quick={id}
-                  className={`inline-flex h-6.5 items-center gap-1 rounded-full border border-ui-border px-2 text-xs whitespace-nowrap text-ui-muted @max-[360px]/compass:px-1.5 [@container_compass_(max-height:260px)]:h-5.5 ${FOCUS}`}
+                  className={`inline-flex h-6.5 items-center gap-1 rounded-full border border-ui-border bg-ui-pill px-2 text-xs whitespace-nowrap text-ui-text hover:bg-ui-pill-hover @max-[360px]/compass:px-1.5 [@container_compass_(max-height:260px)]:h-5.5 ${FOCUS}`}
                   onClick={(event) => {
                     // The button is disabled while the reply streams, which would drop the focus. A keyboard press
                     // (detail 0) goes on in the question box; a click leaves it on the panel, and the overlay then

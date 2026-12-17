@@ -18,6 +18,7 @@ import {
   FOLLOW_UP_KINDS,
   MEETING_TYPE_LABELS,
   type CompassBrief,
+  type CompassChatPlan,
   type CompassChatRequest,
   type CompassDigestRequest,
   type CompassGoal,
@@ -617,10 +618,37 @@ Every status other than missing, every fact and every action quotes the conversa
 }
 
 /**
+ * The goals saved in the session's plan, as lines of the side chat's call details (ADR-0199): data, like the
+ * description and the user's instructions beside them.
+ *
+ * @param plan The plan's goals, if the session has any.
+ * @returns The lines, each ending in a line break, or '' without a plan (the call details then read as before).
+ * Called from: chatPrompt()
+ */
+function planLines(plan: CompassChatPlan | undefined): string {
+  if (!plan) return '';
+  return [
+    ...(plan.goal ? [`Objective of this call: ${safe(plan.goal)}`] : []),
+    ...(plan.ask ? [`What the user wants from this call: ${safe(plan.ask)}`] : []),
+    ...(plan.goals.length > 0
+      ? [
+          "Goals in the user's saved plan, most important first:",
+          ...plan.goals.map(
+            (goal) =>
+              `- ${safe(goal.title)}${goal.nice ? ' (nice to have)' : ''}${goal.doneWhen ? `; done when: ${safe(goal.doneWhen)}` : ''}`,
+          ),
+        ]
+      : []),
+  ]
+    .map((line) => `${line}\n`)
+    .join('');
+}
+
+/**
  * Prompt for the manual private side chat (ADR-0180). Its order: the instruction, the fixed status-line suffix
- * (ADR-0187: code, never part of the editable instruction), the call details, the user's CV (ADR-0182, when the
- * session has one), all in the stable system part the provider can cache; then the transcript,
- * the chat so far and the question in the per-turn part.
+ * (ADR-0187: code, never part of the editable instruction), the call details with the goals saved in the session's
+ * plan (ADR-0199), the user's CV (ADR-0182, when the session has one), all in the stable system part the provider
+ * can cache; then the transcript, the chat so far and the question in the per-turn part.
  * @param request The validated call and chat context.
  * @param instruction The coach instruction in force (server/compass/coach.ts).
  * @returns The stable system and per-turn user prompt.
@@ -631,7 +659,7 @@ export function chatPrompt(request: CompassChatRequest, instruction: string): Co
   const fixed = [
     instruction,
     STATUS_SUFFIX,
-    `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
+    `<call>\nMeeting type: ${MEETING_TYPE_LABELS[brief.meetingType]}\nCompany or topic: ${safe(brief.company) || '(not given)'}\nRole or topic: ${safe(brief.role) || '(not given)'}\nDescription: ${safe(brief.description) || '(not given)'}\nOther person: ${safe(brief.contactName ?? '') || '(not known)'}\nUser instructions: ${safe(brief.instructions) || '(none)'}\n${planLines(brief.plan)}${brief.documentsSummary ? `Existing document summary: ${safe(brief.documentsSummary)}` : ''}\n</call>`,
     // ADR-0182 (C-14): the user's own CV (its start), data about the user, not instructions.
     ...(brief.resume ? [`<cv>\nThe user's CV:\n${safe(brief.resume)}\n</cv>`] : []),
   ].join('\n\n');

@@ -3,15 +3,24 @@
  * non-empty messages, starts with a question and drops device-only marks; lines keep their newest words, the newest
  * lines, and stay under the byte budget; the meeting type is normalised. ADR-0182: the CV is clipped to its start
  * and sent only when there is one; practice keeps only answers said on the call, labelled "Them (assistant)" while
- * nobody else is heard. ADR-0196: the chosen model is sent only when there is one. Invented content only.
+ * nobody else is heard. ADR-0196: the chosen model is sent only when there is one. ADR-0199: the goals saved in the
+ * session's plan reach the request, within the route's limits; a playbook's untouched default is not sent as one.
+ * Invented content only.
  */
 import { describe, expect, it } from 'vitest';
-import { COMPASS_LIMITS, type CompassChatMessage } from '@kite/shared';
+import {
+  builtInTemplate,
+  COMPASS_LIMITS,
+  type CompassChatMessage,
+  type CompassGoal,
+  type CompassSetup,
+} from '@kite/shared';
 import {
   buildChatRequest,
   chatHistory,
   chatLines,
   chatMeetingType,
+  chatPlan,
   chatResume,
   practiceAnswers,
 } from '@/core/compass/chatRequest';
@@ -102,6 +111,111 @@ describe('chatResume (ADR-0182, C-14)', () => {
     };
     expect(buildChatRequest({ ...base, model: 'haiku' }).model).toBe('haiku');
     expect(buildChatRequest(base)).not.toHaveProperty('model');
+  });
+});
+
+describe('chatPlan (ADR-0199)', () => {
+  /**
+   * A saved goal.
+   *
+   * @param id      Its id.
+   * @param changes What differs.
+   * @returns The goal.
+   */
+  const goal = (id: string, changes: Partial<CompassGoal> = {}): CompassGoal => ({
+    id,
+    title: `Goal ${id}`,
+    kind: 'learn',
+    doneWhen: `They say clearly what ${id} is.`,
+    completedBy: 'them',
+    source: { kind: 'user' },
+    priority: 0,
+    ...changes,
+  });
+
+  /** A saved setup with a plan. */
+  const SETUP: CompassSetup = {
+    enabled: true,
+    meetingType: 'sales',
+    goal: 'Agree a paid pilot.',
+    ask: 'A start date',
+    goals: [
+      goal('extra', { priority: 2, nice: true }),
+      goal('budget', { priority: 0 }),
+      goal('signer', { priority: 1 }),
+    ],
+    plan: {
+      talkingPoints: [],
+      keyTerms: [],
+      confirmed: true,
+      state: 'locked',
+      edits: { added: 0, removed: [], changed: [] },
+    },
+    docIds: [],
+  };
+
+  it('sends the plan saved on the session, most important goal first, with nothing else of it', () => {
+    const request = buildChatRequest({
+      callId: 'c1',
+      session: { type: 'business', compass: SETUP } as unknown as Session,
+      lines: [],
+      callStartedAt: 0,
+      history: [],
+      question: 'Q?',
+    });
+    expect(request.brief.plan).toEqual({
+      goal: 'Agree a paid pilot.',
+      ask: 'A start date',
+      goals: [
+        { title: 'Goal budget', doneWhen: 'They say clearly what budget is.' },
+        { title: 'Goal signer', doneWhen: 'They say clearly what signer is.' },
+        { title: 'Goal extra', doneWhen: 'They say clearly what extra is.', nice: true },
+      ],
+    });
+  });
+
+  it('is left out when the session has no setup, or one with nothing saved in it', () => {
+    expect(chatPlan({})).toBeUndefined();
+    // What the session wizard's switch saves.
+    expect(
+      chatPlan({
+        compass: { enabled: true, meetingType: 'general', goal: '', goals: [], docIds: [] },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("never sends a playbook's own sentence as the user's goal, but does send the user's", () => {
+    const { plan: _plan, ask: _ask, ...noPlan } = SETUP;
+    const standard = builtInTemplate('sales').goal;
+    expect(chatPlan({ compass: { ...noPlan, goal: standard, goals: [] } })).toBeUndefined();
+    expect(chatPlan({ compass: { ...noPlan, goals: [] } })).toEqual({
+      goal: 'Agree a paid pilot.',
+      goals: [],
+    });
+  });
+
+  it('stays within the limits the route checks', () => {
+    const plan = chatPlan({
+      compass: {
+        ...SETUP,
+        goal: 'g'.repeat(2_000),
+        ask: 'a'.repeat(2_000),
+        goals: Array.from({ length: 30 }, (_, index) =>
+          goal(`n${index}`, {
+            priority: index,
+            title: 't'.repeat(300),
+            doneWhen: 'd'.repeat(900),
+          }),
+        ),
+      },
+    })!;
+    expect(plan.goal).toHaveLength(COMPASS_LIMITS.goal);
+    expect(plan.ask).toHaveLength(COMPASS_LIMITS.ask);
+    expect(plan.goals).toHaveLength(COMPASS_LIMITS.goals);
+    for (const one of plan.goals) {
+      expect(one.title.length).toBeLessThanOrEqual(COMPASS_LIMITS.title);
+      expect(one.doneWhen!.length).toBeLessThanOrEqual(COMPASS_LIMITS.doneWhen);
+    }
   });
 });
 

@@ -370,6 +370,31 @@ describe('POST /api/compass/chat', () => {
     expect(countCompassRun).not.toHaveBeenCalled();
   });
 
+  it("sends the saved plan's goals to the model and never logs them (ADR-0199)", async () => {
+    const fake = openai(
+      streamed([{ choices: [{ delta: { content: 'Covered.' }, finish_reason: 'stop' }] }]),
+    );
+    const plan = {
+      goal: 'PRIVATE OBJECTIVE',
+      ask: 'PRIVATE ASK',
+      goals: [{ title: 'PRIVATE GOAL', doneWhen: 'PRIVATE PROOF is heard.' }],
+    };
+    const response = await chat(post({ ...CHAT, brief: { ...CHAT.brief, plan } }));
+    expect(response.status).toBe(200);
+    await response.text();
+    const sent = (fake.mock.calls as unknown as [string, { body: string }][])[0]![1].body;
+    for (const text of ['PRIVATE OBJECTIVE', 'PRIVATE ASK', 'PRIVATE GOAL', 'PRIVATE PROOF']) {
+      expect(sent).toContain(text);
+    }
+    expect(logged.join()).not.toContain('PRIVATE');
+
+    // A refused one names the field only.
+    const long = { ...plan, goals: [{ title: `PRIVATE ${'t'.repeat(60)}` }] };
+    expect((await chat(post({ ...CHAT, brief: { ...CHAT.brief, plan: long } }))).status).toBe(400);
+    expect(logged.join()).toContain('brief.plan.goals');
+    expect(logged.join()).not.toContain('PRIVATE');
+  });
+
   it('refuses a CV over its limit (400) with the field path and no text', async () => {
     const fake = openai(() => new Response('{}'));
     const body = { ...CHAT, brief: { ...CHAT.brief, resume: `PRIVATE ${'c'.repeat(4_000)}` } };

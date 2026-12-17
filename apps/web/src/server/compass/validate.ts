@@ -237,6 +237,25 @@ const chatSchema = z
         description: z.string().max(COMPASS_LIMITS.chatDescription),
         // 5,000: the session's own limit (server/validate.ts), so the user's instructions are never cut.
         instructions: z.string().max(COMPASS_LIMITS.chatInstructions),
+        // ADR-0199: the goals saved in the session's plan; optional, so a page opened before this still works.
+        plan: z
+          .object({
+            goal: z.string().max(COMPASS_LIMITS.goal).optional(),
+            ask: z.string().max(COMPASS_LIMITS.ask).optional(),
+            goals: z
+              .array(
+                z
+                  .object({
+                    title: z.string().min(1).max(COMPASS_LIMITS.title),
+                    doneWhen: z.string().max(COMPASS_LIMITS.doneWhen).optional(),
+                    nice: z.boolean().optional(),
+                  })
+                  .strict(),
+              )
+              .max(COMPASS_LIMITS.goals),
+          })
+          .strict()
+          .optional(),
         contactName: z.string().max(COMPASS_LIMITS.chatContactName).optional(),
         documentsSummary: z.string().max(COMPASS_LIMITS.chatSummary).optional(),
         // ADR-0182 (C-14): the CV's start.

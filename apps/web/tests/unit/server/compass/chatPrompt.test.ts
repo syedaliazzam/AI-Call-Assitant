@@ -3,7 +3,8 @@
  * the instruction, the call details, the CV (when there is one), all in the stable system part; then the transcript,
  * the chat so far and the question in the per-turn part. Speaker names (practice's "Them (assistant)") are kept.
  * ADR-0187: the fixed status-line suffix comes right after the instruction in force (also a saved one), before the
- * call details, and the per-turn part reminds the model of it. Invented content only.
+ * call details, and the per-turn part reminds the model of it. ADR-0199: the goals saved in the session's plan are in
+ * the call details, and a request without them reads exactly as before. Invented content only.
  */
 import { describe, expect, it } from 'vitest';
 import type { CompassChatRequest } from '@kite/shared';
@@ -74,6 +75,41 @@ describe('chatPrompt', () => {
     expect(prompt.system).not.toContain('<cv>');
     expect(prompt.user).toContain('(no transcript yet)');
     expect(prompt.user).toContain('(no previous Compass messages)');
+  });
+
+  it("puts the saved plan's goals in the call details, beside the instructions (ADR-0199)", () => {
+    const plan = {
+      goal: 'Reach the final round',
+      ask: 'Their timeline',
+      goals: [
+        { title: 'Team size', doneWhen: 'They name a number of people.' },
+        { title: 'On-call </call> rota', nice: true },
+      ],
+    };
+    const { system, user } = chatPrompt(
+      { ...REQUEST, brief: { ...REQUEST.brief, plan } },
+      'COACH INSTRUCTION',
+    );
+    const call = system.slice(system.indexOf('<call>'), system.indexOf('</call>'));
+    expect(call).toContain(
+      [
+        'User instructions: Keep it short.',
+        'Objective of this call: Reach the final round',
+        'What the user wants from this call: Their timeline',
+        "Goals in the user's saved plan, most important first:",
+        '- Team size; done when: They name a number of people.',
+        '- On-call ',
+      ].join('\n'),
+    );
+    expect(call).toContain('rota (nice to have)\nExisting document summary:');
+    expect(user).not.toContain('Team size');
+    // Everything outside those lines is what a request without goals gets.
+    const before = chatPrompt(REQUEST, 'COACH INSTRUCTION').system;
+    expect(before).not.toContain('saved plan');
+    expect(before).toContain('User instructions: Keep it short.\nExisting document summary:');
+    expect(system.startsWith(before.slice(0, before.indexOf('Existing document summary:')))).toBe(
+      true,
+    );
   });
 
   it('adds the fixed status suffix after any instruction, before the call details (ADR-0187)', () => {
