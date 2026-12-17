@@ -30,7 +30,7 @@ export const COMPASS_QUICK_QUESTIONS: readonly CompassQuickQuestion[] = [
     id: 'answer',
     label: 'Answer',
     question:
-      'Help me answer what they just asked. Give me exactly what to say, ready to say out loud.',
+      "Help me answer what they just asked, or respond to the point they just made if there was no question. Start with the exact words I should say, no lead-in, ready to say out loud. Don't state any price, product or personal fact that isn't in my notes or the call; use a [placeholder] if I need to fill one in.",
     accelerator: 'CommandOrControl+1',
   },
   {
@@ -43,21 +43,21 @@ export const COMPASS_QUICK_QUESTIONS: readonly CompassQuickQuestion[] = [
     id: 'goal-check',
     label: 'Goal check',
     question:
-      "Check this call against my objective and goals. What's covered, what's still missing, and exactly what should I say now to cover it?",
+      "Check this call against my objective and goals. What's covered, what's still missing, and exactly what should I say now to cover it? Don't state any price, product or personal fact that isn't in my notes or the call, and don't show line numbers or timestamps.",
     accelerator: 'CommandOrControl+3',
   },
   {
     id: 'rescue',
     label: 'Rescue',
     question:
-      "I'm stuck or on the spot (a hard question, pushback, a blank, or I got something wrong). Give me one safe, honest line to say right now, then one follow-up that gets me back on track.",
+      "I'm stuck or on the spot (a hard question, pushback, a blank, or I got something wrong). Start with one safe, honest line I can say right now, then one follow-up that gets me back on track. If it needs a fact I haven't given you, use a [placeholder] instead of making one up.",
     accelerator: 'CommandOrControl+4',
   },
   {
     id: 'ask-next',
     label: 'Ask next',
     question:
-      "What's the best question to ask now to move this call forward? If we're wrapping up, give me the closing line and the next steps to confirm.",
+      "What's the best question to ask now to move this call forward? Start with the question itself. If we're wrapping up, give me the closing line and the next steps to confirm.",
     accelerator: 'CommandOrControl+5',
   },
 ];

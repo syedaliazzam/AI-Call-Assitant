@@ -6,19 +6,24 @@
  *          non-empty messages starting with a question. Before this (8 Dec 2026) a session with a long documents
  *          summary, long instructions or a long line was refused (400) on every message. ADR-0182: the CV's start is
  *          sent (C-14), "Them" lines keep their speaker's name, and in practice the assistant's answers said on the
- *          call are the other side, "Them (assistant)", never its private answers (C-18).
+ *          call are the other side, "Them (assistant)", never its private answers (C-18). ADR-0199: the goals saved in
+ *          the session's plan are sent with the call details.
  * Used by: src/features/live/useCompassChat.ts, src/features/live/LiveAnswers.tsx (practiceAnswers())
- * Depends on: @kite/shared (limits, meetingTypeOf, types), src/core/storage/types.ts,
+ * Depends on: @kite/shared (limits, meetingTypeOf, the plan helpers, types), src/core/storage/types.ts,
  *             src/core/transcript/{transcript,practice,voices}.ts, src/core/compass/lines.ts
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182, ADR-0196 (the model)
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0182, ADR-0196 (the model),
+ *               ADR-0199 (the plan's goals)
  *
  * Nothing here logs: the request is the user's content.
  */
 import {
+  builtInTemplate,
   COMPASS_LIMITS,
   meetingTypeOf,
+  normaliseSetup,
   type CompassChatMessage,
   type CompassChatModel,
+  type CompassChatPlan,
   type CompassChatRequest,
   type CompassLine,
   type MeetingType,
@@ -223,6 +228,37 @@ export function chatLines(
 }
 
 /**
+ * The goals saved in the session's Compass plan (ADR-0199), for the "Goal check" question above all. They live on the
+ * session itself (Session.compass); a setup of any version is read.
+ *
+ * @param session The session.
+ * @returns The plan's goals within the route's limits, or undefined when none are saved.
+ * Called from: buildChatRequest(); tests
+ */
+export function chatPlan(session: Pick<Session, 'compass'>): CompassChatPlan | undefined {
+  if (!session.compass) return undefined;
+  const setup = normaliseSetup(session.compass);
+  const ask = (setup.ask ?? '').trim().slice(0, COMPASS_LIMITS.ask);
+  const sentence = (setup.goal ?? '').trim().slice(0, COMPASS_LIMITS.goal);
+  // A setup saved without a plan still holds its playbook's own sentence: that is nobody's goal for this call.
+  const untouched =
+    !setup.plan &&
+    setup.goals.length === 0 &&
+    sentence === builtInTemplate(setup.meetingType).goal.trim();
+  const goal = untouched ? '' : sentence;
+  if (!goal && !ask && setup.goals.length === 0) return undefined;
+  return {
+    ...(goal ? { goal } : {}),
+    ...(ask ? { ask } : {}),
+    goals: setup.goals.slice(0, COMPASS_LIMITS.goals).map(({ title, doneWhen, nice }) => ({
+      title: title.slice(0, COMPASS_LIMITS.title),
+      ...(doneWhen ? { doneWhen: doneWhen.slice(0, COMPASS_LIMITS.doneWhen) } : {}),
+      ...(nice ? { nice: true } : {}),
+    })),
+  };
+}
+
+/**
  * The whole request body, every field within the route's limits.
  *
  * @param input See ChatRequestInput.
@@ -234,6 +270,7 @@ export function buildChatRequest(input: ChatRequestInput): CompassChatRequest {
   const contactName = (session.contactName ?? '').slice(0, COMPASS_LIMITS.chatContactName);
   const summary = (session.documentsSummary?.text ?? '').slice(0, COMPASS_LIMITS.chatSummary);
   const resume = chatResume(input.resume);
+  const plan = chatPlan(session);
   return {
     callId: input.callId,
     // ADR-0196: the side chat's model, when one was picked.
@@ -244,6 +281,7 @@ export function buildChatRequest(input: ChatRequestInput): CompassChatRequest {
       role: (session.role ?? '').slice(0, COMPASS_LIMITS.chatCompanyRole),
       description: (session.description ?? '').slice(0, COMPASS_LIMITS.chatDescription),
       instructions: (session.instructions ?? '').slice(0, COMPASS_LIMITS.chatInstructions),
+      ...(plan ? { plan } : {}),
       ...(contactName ? { contactName } : {}),
       ...(summary ? { documentsSummary: summary } : {}),
       ...(resume ? { resume } : {}),

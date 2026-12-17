@@ -669,6 +669,26 @@ export interface CompassChatMessage {
  */
 export type CompassChatFailure = CompassErrorCode | 'timeout' | 'network' | 'empty';
 
+/** One goal of the session's saved plan, as the side chat gets it (ADR-0199). */
+export interface CompassChatGoal {
+  /** The goal, at most COMPASS_LIMITS.title characters. Never logged. */
+  title: string;
+  /** What must be heard for it to count, at most COMPASS_LIMITS.doneWhen characters. Never logged. */
+  doneWhen?: string;
+  /** In the plan's "Nice to have" list. */
+  nice?: boolean;
+}
+
+/** The goals saved in the session's Compass plan, as the side chat gets them (ADR-0199). */
+export interface CompassChatPlan {
+  /** The meeting's goal in one sentence. Never logged. */
+  goal?: string;
+  /** "What do you want from this call?". Never logged. */
+  ask?: string;
+  /** The goals, most important first, at most COMPASS_LIMITS.goals. */
+  goals: CompassChatGoal[];
+}
+
 /** The call details sent with every manual Compass message. */
 export interface CompassChatBrief {
   /** The meeting type. */
@@ -681,6 +701,8 @@ export interface CompassChatBrief {
   description: string;
   /** The user's call instructions. */
   instructions: string;
+  /** ADR-0199: the goals saved in the session's plan (absent: none are saved). */
+  plan?: CompassChatPlan;
   /** The other person's name. */
   contactName?: string;
   /** The existing session document summary, if available. */
