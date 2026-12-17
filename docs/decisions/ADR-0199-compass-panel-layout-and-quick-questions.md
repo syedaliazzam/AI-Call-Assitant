@@ -1,9 +1,9 @@
 # ADR-0199: The Compass panel's layout, five quick questions and their keys
 
-- **Status:** Accepted (18 Dec 2026), on the owner's request. Amended the same day: new wording, the plan's goals,
-  readable buttons (see the end).
+- **Status:** Accepted (18 Dec 2026), on the owner's request. Amended twice the same day: new wording, the plan's
+  goals, readable buttons; then fact rules, a Goals field, a readable header (see the end).
 - **Date:** 2026-12-18
-- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §6.4 (versions 4.112.0, 4.113.0)
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §5, §6.4 (versions 4.112.0, 4.113.0, 4.114.0)
 - **Supersedes / superseded by:** replaces the four chips of ADR-0180 (Goals, Progress, What's left, Next question)
   and the input area's layout of ADR-0180 and ADR-0196. Prompts, models, token limits, the status pill, access rules
   and content protection are unchanged.
@@ -111,3 +111,27 @@ the objective. Answer began with the words to say 6 of 6 times; no Goal check sh
 Still seen: Ask next stated a flat price once and once began with advice; Rescue gave an invented reason once, beside a
 placeholder; Answer and Advise each brought up flat pricing once, adding that the user must check it; and with Opus,
 Answer, Advise and Rescue each showed a line label once.
+
+## Second amendment (18 Dec 2026): fact rules, a Goals field, a readable header
+
+1. **Fact rules.** A fixed block (`CHAT_FACT_RULES` in `server/compass/prompt.ts`) stands once in every side-chat
+   prompt, between the coach instruction and the status line's suffix: only facts from the call details, the CV, the
+   goals, the transcript or what the user wrote in the chat; a [placeholder] for anything else; no reason or story on
+   the user's behalf; no line numbers, labels or times. It is code, so editing the coach instruction cannot remove it.
+   It covers the people and the offer on the call, not general knowledge, so a technical question is still answered.
+2. **Ask next** now says "Your first words must be the question itself, with nothing before it."
+3. **A Goals field** in the session setup (Preferences, under "Use Compass for this call", while that is on): optional,
+   one goal per line. Each line is saved as a goal of the existing format (`core/compass/goalsField.ts`); a title holds
+   50 characters, so the whole line (up to 160) is in the goal's "done when". An older session shows its objective, its
+   aim and its goals as lines: a line left alone keeps its goal as it was, a line removed removes it. No migration. This
+   ends the gap in the first amendment, where a new session could have no goals. The after-call Compass results and
+   "Ask Kite" read the same goals, as they always did.
+4. **Readable header.** "Private side chat", Clear and × use the quick buttons' pill and text: at least 13.7:1 in dark
+   (was 1.0:1) and 15.9:1 in light (was 1.7:1), over white and black at every opacity.
+
+**Measured** (48 requests, $0.35): the five questions on the three calls with Opus 5.5 and Sonnet 5.5, and six typed
+questions on Opus, Sonnet and Haiku 5.5. None empty or cut (longest 570 of 800, 382 of 450 and 281 of 450 tokens); the
+status line was read and removed in all 48; no line label or time; no price that was not given; Goal check named every
+saved goal. Still seen: six replies said the offline app "syncs" later, which the notes do not say; one Sonnet
+interview answer said "I'm not leaving because anything is wrong"; one Sonnet Ask next opened with a sentence quoting
+the call before its question; Haiku once told the user that they sign off, where the other person had said "me".

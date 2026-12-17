@@ -3,7 +3,8 @@
  * use Compass sees two steps and saves a session with no Compass field; an allowed one gets the optional Meeting
  * goals step; Skip saves exactly the same session; turning it on saves the goals and puts the Compass documents in
  * their own store, never among the session's documents; editing turns it off again; the plan card is edited in place,
- * a goal dragged by its handle (3 Dec 2026 redesign). Runs the real wizard in
+ * a goal dragged by its handle (3 Dec 2026 redesign). ADR-0199: with Compass on, the Goals field saves goals on the
+ * session, they reach the side chat's request, and Edit shows them again. Runs the real wizard in
  * happy-dom on fake-indexeddb. All content is invented.
  *
  * @vitest-environment happy-dom
@@ -13,6 +14,7 @@ import { COMPASS_MANUAL_MIGRATION, type CompassPlanRequest } from '@kite/shared'
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildChatRequest } from '@/core/compass/chatRequest';
 import { listCompassDocuments, saveCompassSetup } from '@/core/storage/compass';
 import { listDocuments } from '@/core/storage/documents';
 import { createSession, getSession, listSessions } from '@/core/storage/sessions';
@@ -113,10 +115,12 @@ async function type(label: string, value: string): Promise<void> {
   const field = [...document.querySelectorAll('label')].find((one) =>
     one.textContent?.startsWith(label),
   );
-  const input = document.getElementById(field?.htmlFor ?? '') as HTMLInputElement | null;
+  const input = document.getElementById(field?.htmlFor ?? '') as
+    HTMLInputElement | HTMLTextAreaElement | null;
   if (!input) throw new Error(`no field "${label}"`);
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    const kind = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
@@ -366,6 +370,48 @@ if (COMPASS_MANUAL_MIGRATION) {
       await open({ mode: 'create' });
       await until(() => expect(document.body.textContent).not.toContain('Call plan'));
       expect(document.body.textContent).not.toContain('Meeting goals');
+    });
+
+    it('the Goals field shows with Compass on, saves on the session and reaches the side chat', async () => {
+      await open({ mode: 'create' });
+      await toPreferences();
+      const toggle = () =>
+        document.querySelector<HTMLButtonElement>('[aria-label="Use Compass for this call"]')!;
+      await until(() => expect(toggle()).not.toBeNull());
+      expect(document.body.textContent).not.toContain('Goals (optional)');
+      await act(async () => toggle().click());
+      await type('Goals (optional)', 'Budget range\nWho signs off');
+      const create = [...document.querySelectorAll('button')].find((one) =>
+        one.textContent?.startsWith('Create'),
+      )!;
+      await act(async () => create.click());
+      await until(() => expect(fake.pushed).toEqual(['/']));
+      const session = (await listSessions())[0]!;
+      const request = buildChatRequest({
+        callId: 'c1',
+        session,
+        lines: [],
+        callStartedAt: 0,
+        history: [],
+        question: 'Q?',
+      });
+      expect(request.brief.plan?.goals.map((goal) => goal.title)).toEqual([
+        'Budget range',
+        'Who signs off',
+      ]);
+
+      await act(async () => root?.unmount());
+      document.body.innerHTML = '';
+      await open({ mode: 'edit', sessionId: session.id });
+      await press('Next');
+      await until(() =>
+        expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe(
+          'Budget range\nWho signs off',
+        ),
+      );
+      await press('Save changes');
+      await until(() => expect(fake.pushed).toHaveLength(2));
+      expect((await getSession(session.id))?.compass).toEqual(session.compass);
     });
   });
 }

@@ -274,7 +274,7 @@ describe('quick questions (ADR-0199)', () => {
     ],
     [
       4,
-      "What's the best question to ask now to move this call forward? Start with the question itself. If we're wrapping up, give me the closing line and the next steps to confirm.",
+      "What's the best question to ask now to move this call forward? Your first words must be the question itself, with nothing before it. If we're wrapping up, give me the closing line and the next steps to confirm.",
     ],
   ])(
     'button and key %i send the exact question and leave the typed draft alone',

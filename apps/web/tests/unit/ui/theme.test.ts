@@ -370,8 +370,8 @@ describe('contrast of the overlay in the light theme (v1.1.0, ADR-0041)', () => 
   });
 });
 
-describe("contrast of the Compass panel's quick buttons (ADR-0199)", () => {
-  it('label and key hint reach 4.5:1 over any window, at every opacity, at rest and on hover', () => {
+describe("contrast of the Compass panel's header and quick buttons (ADR-0199)", () => {
+  it('text and key hint reach 4.5:1 over any window, at every opacity, at rest and on hover', () => {
     const panels: [string, string, string[], string][] = [
       ['dark', '24, 24, 27', ['--k-overlay-pill', '--k-overlay-pill-hover'], '--k-overlay-text'],
       [
@@ -399,12 +399,16 @@ describe("contrast of the Compass panel's quick buttons (ADR-0199)", () => {
     }
   });
 
-  it('the panel uses those pills', () => {
+  it('the subtitle, Clear, × and the quick buttons use that pill and text', () => {
     const panel = readFileSync(
       path.join(WEB_DIR, 'src/features/live/overlay/CompassChatPanel.tsx'),
       'utf8',
     );
-    expect(panel).toMatch(/bg-ui-pill [^`]*text-ui-text hover:bg-ui-pill-hover/);
+    expect(panel).toContain("const BACKED = 'bg-ui-pill text-ui-text';");
+    expect(panel.match(/\$\{BACKED\}/g)).toHaveLength(4);
+    const header = panel.slice(panel.indexOf('<header'), panel.indexOf('</header>'));
+    expect(header.match(/\$\{BACKED\}/g)).toHaveLength(3);
+    expect(header).not.toContain('text-ui-muted');
   });
 });
 
