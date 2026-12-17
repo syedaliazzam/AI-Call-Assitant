@@ -5,7 +5,8 @@
  *          models (newest Opus first, then Sonnet, then Haiku) with a ✓ on the current one. Its tooltip names the
  *          model. Keyboard: Enter or Space opens it on the current model, the arrow keys, Home and End move, Enter or
  *          Space picks, Esc closes it and goes back to the button. It opens upward, inside the Compass panel, so the
- *          window needs no extra room and the menu is protected with it (ADR-0042).
+ *          window needs no extra room and the menu is protected with it (ADR-0042). ADR-0199: the menu is placed from
+ *          the input bar (the nearest positioned element), so it fits at the panel's smallest width too.
  * Used by: src/features/live/overlay/CompassChatPanel.tsx
  * Depends on: @kite/shared (the choices and their names), lucide-react, src/ui/Tooltip.tsx, ./parts.tsx (the bars'
  *             icon button), ./usePopupDismiss.ts (a press outside, Esc, the window losing focus)
@@ -98,8 +99,9 @@ export function CompassModelPicker({
   return (
     // data-keeps-focus: a click on a panel's button otherwise gives the keyboard back to the app behind
     // (CompactView.tsx), and the window losing focus would close the menu at once.
-    // mr-5: clear of the panel's corner resize grip, which is drawn over the panel's last 24 px.
-    <div className="relative ml-auto mr-5 inline-flex" data-keeps-focus="">
+    // ADR-0199: not positioned itself: the menu is placed from the input bar, which also keeps the button clear of
+    // the panel's corner resize grips.
+    <div className="inline-flex shrink-0" data-keeps-focus="">
       <Tooltip content={`Model: ${name}`} suppressed={shown}>
         <button
           ref={button}

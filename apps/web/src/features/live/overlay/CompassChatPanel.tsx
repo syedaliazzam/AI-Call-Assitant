@@ -7,33 +7,34 @@
  *          control a visible keyboard focus ring. ADR-0187: the header shows the call status (dot, level and reason)
  *          under its title, in the same 44 px header. ADR-0196: a small icon button in the input bar
  *          (./CompassModelPicker.tsx) picks the side chat's Claude model (Opus 5.5 by default), from the next
- *          question.
+ *          question. ADR-0199: from top to bottom the header, the messages (all the room that is left), the five quick
+ *          questions (buttons, and Ctrl+1 to Ctrl+5 / ⌘1 to ⌘5 while the panel has the focus) and a one-line input bar
+ *          that grows to three lines. The panel is a size container, so it tightens by its own width and height.
  * Used by: src/features/live/CompactView.tsx
- * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, ./CompassStatusPill.tsx (useStatusNow),
- *             ./CompassModelPicker.tsx
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196
+ * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, src/core/compass/quickQuestions.ts,
+ *             src/platform/keymap.ts (compassQuickNumber), src/ui/Tooltip.tsx, ./CompassStatusPill.tsx (useStatusNow),
+ *             ./CompassModelPicker.tsx, ./parts.tsx (ownResizeObserver)
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196, ADR-0199
  */
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   COMPASS_CHAT_DEFAULT_MODEL,
   COMPASS_LIMITS,
+  hotkeyLabel,
   type CompassChatFailure,
   type CompassChatModel,
   type CompassChatMessage,
   type CompassChatState,
 } from '@kite/shared';
 import { callStatusLook, callStatusView } from '@/core/compass/callStatus';
+import { COMPASS_QUICK_QUESTIONS } from '@/core/compass/quickQuestions';
+import { compassQuickNumber } from '@/platform/keymap';
+import { Tooltip } from '@/ui/Tooltip';
 import { CompassModelPicker } from './CompassModelPicker';
 import { useStatusNow } from './CompassStatusPill';
-
-const CHIPS = [
-  ['Goals', 'What are the goals of this call?'],
-  ['Progress', 'How is the call progressing?'],
-  ["What's left", 'What is still missing or unclear?'],
-  ['Next question', 'What should I ask next?'],
-] as const;
+import { ownResizeObserver } from './parts';
 
 /**
  * How long typing must pause before the draft is copied to the call window, ms. Each keystroke stays in this
@@ -58,6 +59,9 @@ export const FAILURE_TEXT: Readonly<Record<CompassChatFailure, { text: string; r
     timeout: { text: 'Compass took too long to answer.', retry: true },
     empty: { text: 'Compass gave an empty answer.', retry: true },
   };
+
+/** ADR-0199: how far from the latest reply (px) still counts as looking at it, so the panel keeps following it. */
+const FOLLOW_SLACK = 12;
 
 /** ADR-0182 (C-20): the app's visible keyboard focus ring (as elsewhere in the call UI); no other visual change. */
 const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focus)]';
@@ -108,7 +112,43 @@ function Reply({ message, onMore }: { message: CompassChatMessage; onMore: () =>
 }
 
 /**
- * Renders Compass with stable header/input geometry and retained draft state.
+ * ADR-0199: where the messages should be scrolled to: the end, or the top of the newest reply when that reply is
+ * taller than the room, so its first line (what to say) never scrolls away while the rest streams in.
+ *
+ * @param box   The messages' scroll area.
+ * @param reply The newest reply, or null when the last message is not a reply.
+ * @returns The scroll position.
+ * Called from: follow(), CompassChatPanel (whether the user has scrolled up)
+ */
+function latestTop(box: HTMLElement, reply: HTMLElement | null): number {
+  const end = box.scrollHeight - box.clientHeight;
+  if (!reply) return end;
+  const top = reply.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  return Math.max(0, Math.min(end, box.scrollTop + top - FOLLOW_SLACK));
+}
+
+/**
+ * ADR-0199: shows the latest reply. It only moves on: a reader already further down the reply is left there.
+ *
+ * @param box   The messages' scroll area, or null before it is drawn.
+ * @param reply The newest reply, or null.
+ * Called from: CompassChatPanel (new words, a changed size, "Jump to latest")
+ */
+function follow(box: HTMLElement | null, reply: HTMLElement | null): void {
+  if (box) box.scrollTop = Math.max(box.scrollTop, latestTop(box, reply));
+}
+
+/**
+ * Renders Compass: the header, the messages, the quick questions and the input bar, with a retained draft.
+ *
+ * @param props.state     The chat as the call window holds it.
+ * @param props.onMessage Sends a question.
+ * @param props.onDraft   Copies the unsent text to the call window.
+ * @param props.onClear   Empties the chat.
+ * @param props.onClose   Closes the panel.
+ * @param props.onRetry   Asks the failed question again.
+ * @param props.onModel   Picks the model.
+ * @param props.mac       True on macOS.
  * @returns The Compass side-chat panel.
  * Called from: CompactView
  */
@@ -120,6 +160,7 @@ export function CompassChatPanel({
   onClose,
   onRetry,
   onModel,
+  mac = false,
 }: {
   state: CompassChatState;
   onMessage: (question: string) => void;
@@ -129,7 +170,10 @@ export function CompassChatPanel({
   onRetry: () => void;
   /** ADR-0196: picks the side chat's model; without it (an older call window) no selector is shown. */
   onModel?: ((model: CompassChatModel) => void) | undefined;
+  /** ADR-0199: True on macOS: the quick questions' keys are ⌘1 to ⌘5 there (Ctrl+1 to Ctrl+5 elsewhere). */
+  mac?: boolean;
 }) {
+  const panel = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
   // ADR-0196: the model shown at once when picked; the call window's state confirms it a moment later.
@@ -143,7 +187,10 @@ export function CompassChatPanel({
   }
   const shownModel = picked ?? state.model ?? COMPASS_CHAT_DEFAULT_MODEL;
   const scroll = useRef<HTMLDivElement>(null);
+  const newestReply = useRef<HTMLDivElement>(null);
   const previousCount = useRef(state.messages.length);
+  // ADR-0199: the messages follow the latest reply until the user scrolls up to read an earlier one.
+  const following = useRef(true);
   const [scrolledUp, setScrolledUp] = useState(false);
   // The text being typed lives here; the call window gets a copy (see DRAFT_SYNC_MS).
   const [draft, setLocalDraft] = useState(state.draft);
@@ -179,11 +226,24 @@ export function CompassChatPanel({
     // Swapping with Transcript unmounts the panel: the draft is copied first, so it is there on the way back.
     return () => flush();
   }, []);
-  useEffect(() => {
-    if (state.messages.length > previousCount.current && scroll.current)
-      scroll.current.scrollTop = scroll.current.scrollHeight;
+  // Before the browser draws, so a streaming reply never flickers below the edge.
+  useLayoutEffect(() => {
+    // A new question always brings the panel back to the latest reply.
+    if (state.messages.length > previousCount.current) following.current = true;
     previousCount.current = state.messages.length;
-  }, [state.messages.length]);
+    if (following.current) follow(scroll.current, newestReply.current);
+  }, [state.messages, state.status]);
+  useEffect(() => {
+    // The room changes too: the panel is resized, the buttons wrap, or the input bar grows.
+    const box = scroll.current;
+    const Observer = box ? ownResizeObserver(box) : undefined;
+    if (!box || !Observer) return;
+    const observer = new Observer(() => {
+      if (following.current) follow(box, newestReply.current);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   const send = (text: string) => {
     if (text.trim() && state.status !== 'streaming') onMessage(text);
   };
@@ -211,20 +271,45 @@ export function CompassChatPanel({
         .join(' · ')
     : '';
   const jumpToLatest = () => {
-    if (!scroll.current) return;
-    scroll.current.scrollTop = scroll.current.scrollHeight;
+    following.current = true;
+    follow(scroll.current, newestReply.current);
     setScrolledUp(false);
+  };
+  /**
+   * ADR-0199: the quick questions' keys. React calls this only for presses inside the panel, so the keys do nothing
+   * while the focus is anywhere else.
+   *
+   * @param event The key press.
+   */
+  const onQuickKey = (event: KeyboardEvent<HTMLElement>) => {
+    const number = compassQuickNumber(event.nativeEvent, mac);
+    const quick = number === null ? undefined : COMPASS_QUICK_QUESTIONS[number - 1];
+    if (!quick) return;
+    // Also for a held key or a busy panel: a browser would change tabs on it.
+    event.preventDefault();
+    if (event.repeat) return;
+    // A focused quick button is about to be disabled, which would drop the focus and, with it, these keys.
+    input.current?.focus();
+    send(quick.question);
   };
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col bg-ui-surface/95"
+      ref={panel}
+      // Focusable by a click (not by Tab), so a click anywhere in the panel is enough for the quick questions' keys.
+      tabIndex={-1}
+      onKeyDown={onQuickKey}
+      // A size container ("compass"): its parts below tighten by the panel's own width and height, never the window's.
+      className="flex min-h-0 flex-1 flex-col bg-ui-surface/95 outline-none [container:compass/size]"
       aria-label="Compass private coach"
     >
-      <header className="flex h-11 shrink-0 items-center justify-between border-b border-ui-border px-3">
-        <div className="flex min-w-0 flex-col justify-center leading-tight">
-          <div>
+      {/* ADR-0199: on a short panel (260 px or less) the status sits beside the title in a 32 px header. */}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-ui-border px-3 [@container_compass_(max-height:260px)]:h-8">
+        <div className="flex min-w-0 flex-col justify-center leading-tight [@container_compass_(max-height:260px)]:flex-row [@container_compass_(max-height:260px)]:items-center [@container_compass_(max-height:260px)]:gap-2">
+          <div className="shrink-0">
             <strong>Compass</strong>
-            <span className="ml-2 text-xs text-ui-muted">Private side chat</span>
+            <span className="ml-2 text-xs text-ui-muted [@container_compass_(max-height:260px)]:hidden">
+              Private side chat
+            </span>
           </div>
           {statusLook && (
             <p
@@ -244,13 +329,14 @@ export function CompassChatPanel({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             className={`text-xs text-ui-muted ${FOCUS}`}
             onClick={() => {
               changeDraft('');
               flush();
+              setScrolledUp(false);
               onClear();
             }}
             disabled={!state.messages.length}
@@ -279,9 +365,12 @@ export function CompassChatPanel({
         aria-busy={state.status === 'streaming'}
         onScroll={(event) => {
           const element = event.currentTarget;
-          setScrolledUp(element.scrollTop + element.clientHeight < element.scrollHeight - 12);
+          following.current =
+            element.scrollTop >= latestTop(element, newestReply.current) - FOLLOW_SLACK;
+          setScrolledUp(!following.current);
         }}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-sm [scrollbar-gutter:stable]"
+        // ADR-0199: all the room the header and the input bar leave, and never under 64 px (three lines).
+        className="min-h-16 flex-1 space-y-3 overflow-y-auto p-3 text-sm [scrollbar-gutter:stable] [@container_compass_(max-height:260px)]:py-1.5"
       >
         {state.noTranscript && (
           <p className="rounded bg-ui-overlay-button p-2 text-ui-muted">
@@ -295,7 +384,11 @@ export function CompassChatPanel({
         )}
         {state.messages.map((message, index) =>
           message.role === 'assistant' ? (
-            <div key={`${index}-${message.role}`} className="text-ui-you">
+            <div
+              key={`${index}-${message.role}`}
+              ref={index === state.messages.length - 1 ? newestReply : undefined}
+              className="text-ui-you"
+            >
               <span className="mr-2 text-xs font-semibold text-ui-muted">Compass</span>
               {message.text ? (
                 <Reply message={message} onMore={() => send('Go into more detail on that.')} />
@@ -333,23 +426,54 @@ export function CompassChatPanel({
           </button>
         )}
       </div>
-      {/* At the panel's smallest size the question box gives up some height, so Ask and the model button stay whole. */}
-      <div className="flex min-h-0 flex-col border-t border-ui-border p-2">
-        <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
-          {CHIPS.map(([label, question]) => (
-            <button
-              key={label}
-              type="button"
-              className={`shrink-0 rounded-full border border-ui-border px-2 py-1 text-xs text-ui-muted ${FOCUS}`}
-              onClick={() => send(question)}
-              disabled={state.status === 'streaming'}
-            >
-              {label}
-            </button>
-          ))}
+      {/* ADR-0199: the quick questions, then the input bar, always whole at the bottom. */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-ui-border p-2 [@container_compass_(max-height:260px)]:gap-1 [@container_compass_(max-height:260px)]:p-1">
+        <div
+          role="group"
+          aria-label="Quick questions"
+          data-compass-quick=""
+          className="flex flex-wrap gap-1"
+        >
+          {COMPASS_QUICK_QUESTIONS.map(({ id, label, question, accelerator }) => {
+            const keys = hotkeyLabel(accelerator, mac);
+            return (
+              <Tooltip key={id} content={`${label} (${keys})`}>
+                <button
+                  type="button"
+                  aria-label={`${label} (${keys})`}
+                  aria-keyshortcuts={accelerator.replace(
+                    'CommandOrControl',
+                    mac ? 'Meta' : 'Control',
+                  )}
+                  data-quick={id}
+                  className={`inline-flex h-6.5 items-center gap-1 rounded-full border border-ui-border px-2 text-xs whitespace-nowrap text-ui-muted @max-[360px]/compass:px-1.5 [@container_compass_(max-height:260px)]:h-5.5 ${FOCUS}`}
+                  onClick={(event) => {
+                    // The button is disabled while the reply streams, which would drop the focus. A keyboard press
+                    // (detail 0) goes on in the question box; a click leaves it on the panel, and the overlay then
+                    // gives the keyboard back to the meeting as after any click (CompactView.tsx).
+                    if (event.detail === 0) input.current?.focus();
+                    else panel.current?.focus({ preventScroll: true });
+                    send(question);
+                  }}
+                  disabled={state.status === 'streaming'}
+                >
+                  {label}
+                  {/* The key, where all five fit in one row with it; the tooltip always has it. */}
+                  <span
+                    aria-hidden="true"
+                    className="hidden text-[10px] opacity-70 @min-[500px]/compass:inline"
+                  >
+                    {keys}
+                  </span>
+                </button>
+              </Tooltip>
+            );
+          })}
         </div>
         <form
-          className="flex min-h-0 flex-col"
+          // Inset on both sides: the panel's two bottom resize grips are drawn over its last 24 px. Positioned: the
+          // model menu opens above it, inside the panel.
+          className="relative flex items-end gap-1.5 px-5 [@container_compass_(max-height:260px)]:px-6"
           onSubmit={(event) => {
             event.preventDefault();
             sendDraft();
@@ -374,34 +498,37 @@ export function CompassChatPanel({
                 sendDraft();
               }
             }}
-            rows={2}
+            rows={1}
             // The overlay channel refuses a longer question or draft (liveChannel.ts isCommand).
             maxLength={COMPASS_LIMITS.chatQuestion}
-            disabled={!state.enabled || state.status === 'streaming'}
+            disabled={!state.enabled}
+            // ADR-0199: read-only, not disabled, while a reply streams: a disabled box loses the focus, and the quick
+            // questions' keys and the next question would need a click first.
+            readOnly={state.status === 'streaming'}
             placeholder="Ask Compass privately…"
-            className="h-14 min-h-9 w-full shrink resize-none rounded border border-ui-border bg-ui-overlay-button p-2 text-sm outline-none focus-visible:[box-shadow:var(--k-focus)]"
+            // One line, growing with its text to three (less on a short panel), then it scrolls. Empty, it keeps one
+            // line whatever the placeholder's length.
+            className={`max-h-[min(4.5rem,calc(100cqh-10rem))] min-h-8 min-w-0 flex-1 resize-none rounded border border-ui-border bg-ui-overlay-button px-2 py-[5px] text-sm leading-5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap focus-visible:[box-shadow:var(--k-focus)] ${draft ? '[field-sizing:content]' : 'overflow-hidden'}`}
           />
-          <div className="mt-2.5 flex shrink-0 items-center gap-2">
-            <button
-              type="submit"
-              disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
-              className={`rounded bg-ui-you px-3 py-1 text-sm text-black disabled:opacity-40 ${FOCUS}`}
-            >
-              Ask
-            </button>
-            {onModel && (
-              // ADR-0196: the side chat's Claude model, from the next question (a reply in progress keeps its own).
-              <CompassModelPicker
-                model={shownModel}
-                disabled={!state.enabled}
-                onSelect={(next) => {
-                  setPicked(next);
-                  onModel(next);
-                }}
-                onPicked={() => input.current?.focus()}
-              />
-            )}
-          </div>
+          {onModel && (
+            // ADR-0196: the side chat's Claude model, from the next question (a reply in progress keeps its own).
+            <CompassModelPicker
+              model={shownModel}
+              disabled={!state.enabled}
+              onSelect={(next) => {
+                setPicked(next);
+                onModel(next);
+              }}
+              onPicked={() => input.current?.focus()}
+            />
+          )}
+          <button
+            type="submit"
+            disabled={!draft.trim() || !state.enabled || state.status === 'streaming'}
+            className={`h-8 shrink-0 rounded bg-ui-you px-3 text-sm text-black disabled:opacity-40 ${FOCUS}`}
+          >
+            Ask
+          </button>
         </form>
       </div>
     </section>

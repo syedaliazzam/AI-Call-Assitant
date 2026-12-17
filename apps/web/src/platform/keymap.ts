@@ -12,7 +12,8 @@
  * signed-in pages). ADR-0161: the keys are read from the shared table (hotkeyAccelerator()), as the desktop app's
  * global shortcuts are. While the user types in a text box no shortcut is taken,
  * except two that edit nothing and are meant for use from the chat box itself (v1.2.0, spec S14): "Answer your own
- * question" (Ctrl+Shift+Space), and the screenshot and voice question (Ctrl+Alt+Enter).
+ * question" (Ctrl+Shift+Space), and the screenshot and voice question (Ctrl+Alt+Enter). ADR-0199: the Compass panel
+ * reads its own five keys (Ctrl+1 to Ctrl+5) with compassQuickNumber(), only while it has the focus.
  */
 import {
   hotkeyAccelerator,
@@ -191,6 +192,25 @@ export function isCompassKey(press: KeyPress, mac: boolean): boolean {
   // Windows: AltGr typing a letter other than c (a single character) belongs to the text box.
   const altGr = press.getModifierState?.('AltGraph') === true;
   return !(altGr && press.key.length === 1 && press.key.toLowerCase() !== 'c');
+}
+
+/**
+ * ADR-0199: which of the Compass panel's quick questions a key press asks: Ctrl+1 to Ctrl+5 on Windows, ⌘1 to ⌘5 on a
+ * Mac. The digit is read from the key's place (e.code), because an AZERTY layout types "&" there without Shift; the
+ * number pad's digits count too. A held key (repeat) is still reported, so the panel can keep it from the browser,
+ * whose Ctrl+1 changes tabs.
+ *
+ * @param press The key press.
+ * @param mac   True on macOS.
+ * @returns 1 to 5, or null for any other press (no Ctrl / ⌘, or with Shift, Alt or the other system key).
+ * Called from: src/features/live/overlay/CompassChatPanel.tsx (only for presses inside the panel); tests
+ */
+export function compassQuickNumber(press: KeyPress, mac: boolean): number | null {
+  const ctrl = mac ? press.metaKey : press.ctrlKey;
+  const other = mac ? press.ctrlKey : press.metaKey;
+  if (!ctrl || other || press.altKey || press.shiftKey) return null;
+  const digit = /^Digit([0-9])$/.exec(press.code ?? '')?.[1] ?? press.key;
+  return /^[1-5]$/.test(digit) ? Number(digit) : null;
 }
 
 /**

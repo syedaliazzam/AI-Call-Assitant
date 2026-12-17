@@ -1744,6 +1744,7 @@ export function CompactView(props: CompactViewProps) {
                       >
                         <CompassChatPanel
                           state={compassChatState}
+                          mac={mac}
                           onMessage={(question) =>
                             props.onCompassChat?.({
                               type: 'compass-chat',
