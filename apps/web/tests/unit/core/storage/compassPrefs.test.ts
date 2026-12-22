@@ -25,8 +25,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the Compass side chat model (ADR-0196)', () => {
-  it('is Opus until another is chosen', () => {
+  it('is Opus 5.6 until another is chosen (ADR-0200: the default for accounts that never picked one)', () => {
+    expect(getCompassModel()).toBe('opus-5-6');
+  });
+
+  it('keeps a saved Opus 5.5 or Sonnet 5.5 choice as it is (ADR-0200)', () => {
+    stored.set(COMPASS_MODEL_KEY, 'opus');
     expect(getCompassModel()).toBe('opus');
+    stored.set(COMPASS_MODEL_KEY, 'sonnet');
+    expect(getCompassModel()).toBe('sonnet');
+    stored.set(COMPASS_MODEL_KEY, 'sonnet-5-6');
+    expect(getCompassModel()).toBe('sonnet-5-6');
   });
 
   it('remembers a choice under kite.compassModel and tells account sync', () => {
@@ -37,12 +46,12 @@ describe('the Compass side chat model (ADR-0196)', () => {
     expect(signal.changed).toHaveBeenCalledTimes(1);
   });
 
-  it('gives Opus for an unknown stored value', () => {
+  it('gives the default (Opus 5.6) for an unknown stored value', () => {
     stored.set(COMPASS_MODEL_KEY, 'claude-opus-4');
-    expect(getCompassModel()).toBe('opus');
+    expect(getCompassModel()).toBe('opus-5-6');
   });
 
-  it('gives Opus, and tells nobody, when storage is blocked', () => {
+  it('gives the default (Opus 5.6), and tells nobody, when storage is blocked', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('blocked');
@@ -51,7 +60,7 @@ describe('the Compass side chat model (ADR-0196)', () => {
         throw new Error('blocked');
       },
     });
-    expect(getCompassModel()).toBe('opus');
+    expect(getCompassModel()).toBe('opus-5-6');
     setCompassModel('haiku');
     expect(signal.changed).not.toHaveBeenCalled();
   });

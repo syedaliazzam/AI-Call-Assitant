@@ -546,7 +546,7 @@ describe('the model selector (ADR-0196)', () => {
   it('is an icon button named after the model in use: Opus by default, else the state model', () => {
     renderWithModel(BASE);
     expect(picker()!.textContent).toBe('');
-    expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Opus 5.5');
+    expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Opus 5.6');
     expect(picker()!.getAttribute('aria-expanded')).toBe('false');
     expect(rows()).toHaveLength(0);
     renderWithModel({ ...BASE, model: 'sonnet' });
@@ -557,21 +557,36 @@ describe('the model selector (ADR-0196)', () => {
     renderWithModel({ ...BASE, model: 'sonnet' });
     act(() => picker()!.click());
     expect(picker()!.getAttribute('aria-expanded')).toBe('true');
-    expect(rows().map((row) => row.textContent)).toEqual(['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5']);
+    // ADR-0200: Opus newest first, then Sonnet newest first, then Haiku.
+    expect(rows().map((row) => row.textContent)).toEqual([
+      'Opus 5.6',
+      'Opus 5.5',
+      'Sonnet 5.6',
+      'Sonnet 5.5',
+      'Haiku 5.5',
+    ]);
     expect(rows().map((row) => row.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
       'false',
       'true',
       'false',
     ]);
     // The check mark is drawn on the current one only.
-    expect(rows().map((row) => row.querySelector('svg') !== null)).toEqual([false, true, false]);
-    expect(document.activeElement).toBe(rows()[1]);
+    expect(rows().map((row) => row.querySelector('svg') !== null)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(document.activeElement).toBe(rows()[3]);
   });
 
   it('shows a pick at once, sends it to the call window, closes and goes back to the question box', () => {
     const onModel = renderWithModel(BASE);
     act(() => picker()!.click());
-    act(() => rows()[2]!.click());
+    act(() => rows()[4]!.click());
     expect(onModel).toHaveBeenCalledExactlyOnceWith('haiku');
     expect(picker()!.getAttribute('aria-label')).toBe('Compass model: Haiku 5.5');
     expect(rows()).toHaveLength(0);
@@ -592,11 +607,11 @@ describe('the model selector (ADR-0196)', () => {
     pressKey('ArrowDown');
     expect(document.activeElement).toBe(rows()[1]);
     pressKey('End');
-    expect(document.activeElement).toBe(rows()[2]);
+    expect(document.activeElement).toBe(rows()[4]);
     pressKey('ArrowDown');
     expect(document.activeElement).toBe(rows()[0]);
     pressKey('ArrowUp');
-    expect(document.activeElement).toBe(rows()[2]);
+    expect(document.activeElement).toBe(rows()[4]);
     pressKey('Home');
     expect(document.activeElement).toBe(rows()[0]);
     pressKey('Escape');

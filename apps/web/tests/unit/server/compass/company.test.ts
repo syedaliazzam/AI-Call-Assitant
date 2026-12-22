@@ -259,6 +259,8 @@ describe('usage', () => {
     // 2 + 0.20 + 12 dollars per million.
     expect(usage.compassCostMicros('gpt-5.6-terra', USAGE)).toBe(14_200_000);
     expect(isPriced('gpt-5.6-luna') && isPriced('gpt-5.6-terra')).toBe(true);
+    // ADR-0200: the side chat's new Claude models are priced too.
+    expect(isPriced('claude-opus-5-6') && isPriced('claude-sonnet-5-6')).toBe(true);
     expect(isPriced('some-other-model')).toBe(false);
   });
 });

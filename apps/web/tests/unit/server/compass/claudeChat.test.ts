@@ -121,20 +121,40 @@ afterEach(() => {
 });
 
 describe('compassChatStream (ADR-0196)', () => {
-  it('answers with Opus 5.5 by default: adaptive thinking, effort low, 800 tokens, the prompt unchanged', async () => {
+  it('answers with Opus 5.6 by default (ADR-0200): adaptive thinking, effort low, 800 tokens, the prompt unchanged', async () => {
     const result = await run({});
     expect(result.text).toBe('Ask this.');
     expect(result.usage).toBe(CLAUDE_USAGE);
     expect(result.finish).toBe('end_turn');
-    expect(result.models).toEqual(['claude-opus-5-5']);
+    expect(result.models).toEqual(['claude-opus-5-6']);
     expect(result.fallback).not.toHaveBeenCalled();
     expect(sent[0]).toMatchObject({
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       system: 'SYSTEM PRIVATE',
       messages: [{ role: 'user', content: 'USER PRIVATE' }],
       maxTokens: 800,
       thinking: { type: 'adaptive' },
       effort: 'low',
+    });
+  });
+
+  it('keeps a stored Opus choice on Opus 5.5 (ADR-0200: the old ids keep their models)', async () => {
+    await run({ choice: 'opus' });
+    expect(sent[0]).toMatchObject({
+      model: 'claude-opus-5-5',
+      thinking: { type: 'adaptive' },
+      effort: 'low',
+      maxTokens: 800,
+    });
+  });
+
+  it('maps Sonnet 5.6 to adaptive thinking at effort low and 450 tokens (ADR-0200)', async () => {
+    await run({ choice: 'sonnet-5-6' });
+    expect(sent[0]).toMatchObject({
+      model: 'claude-sonnet-5-6',
+      thinking: { type: 'adaptive' },
+      effort: 'low',
+      maxTokens: 450,
     });
   });
 
@@ -153,7 +173,13 @@ describe('compassChatStream (ADR-0196)', () => {
     });
     expect('effort' in sent[0]!).toBe(false);
     expect('effort' in sent[1]!).toBe(false);
-    expect(Object.keys(COMPASS_CLAUDE_SETTINGS)).toEqual(['opus', 'sonnet', 'haiku']);
+    expect(Object.keys(COMPASS_CLAUDE_SETTINGS)).toEqual([
+      'opus-5-6',
+      'opus',
+      'sonnet-5-6',
+      'sonnet',
+      'haiku',
+    ]);
   });
 
   it('reports a reply stopped at the token limit as length', async () => {
