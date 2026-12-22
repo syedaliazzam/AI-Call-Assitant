@@ -1,7 +1,8 @@
 /**
  * File: apps/web/src/server/compass/claudeChat.ts
- * Purpose: ADR-0196: Compass's side chat on Claude. Each choice of the chat input bar's selector (Opus 5.5, the
- *          default; Sonnet 5.5; Haiku 5.5) maps to its Claude model and its lowest thinking setting; the reply is
+ * Purpose: ADR-0196: Compass's side chat on Claude. Each choice of the chat input bar's selector (ADR-0200: Opus 5.6,
+ *          the default; Opus 5.5; Sonnet 5.6; Sonnet 5.5; Haiku 5.5) maps to its Claude model and its lowest thinking
+ *          setting; the reply is
  *          streamed through src/server/claude.ts (the one place Kite talks to Claude) with the same prompt the OpenAI
  *          path had and its own output limit (Opus 800, Sonnet and Haiku 450: Claude writes longer replies, and Opus's
  *          thinking counts towards its limit). When Claude fails before its first words (or the server has no
@@ -26,7 +27,7 @@ export interface CompassClaudeSetting {
   model: string;
   /** Its lowest thinking setting ("no reasoning" where the model allows it). */
   thinking: NonNullable<StreamReplyInput['thinking']>;
-  /** Its effort, when one must be sent (Opus 5.5: 'low', the least thinking it allows). */
+  /** Its effort, when one must be sent (Opus 5.5, Opus 5.6, Sonnet 5.6: 'low', the least thinking they allow). */
   effort?: StreamReplyInput['effort'];
   /** Its output limit in tokens (thinking included). */
   maxTokens: number;
@@ -44,16 +45,31 @@ export interface CompassClaudeSetting {
  * words where gpt-5.6-luna writes 60), and a cut reply loses its status line. At 600, Opus still cut 1 of 12 (thinking
  * included), so: Opus 800,
  * Sonnet and Haiku 450. The prompt still asks for short replies; the limits only stop a reply being cut.
+ * ADR-0200 (22 Dec 2026): Opus 5.6 and Sonnet 5.6, at the same limits as their 5.5 models. The Models API lists
+ * neither `disabled` nor `between_tools` for them, so both run adaptive thinking at effort 'low', the lowest the
+ * API accepts.
  */
 export const COMPASS_CLAUDE_SETTINGS: Readonly<Record<CompassChatModel, CompassClaudeSetting>> = {
+  'opus-5-6': {
+    model: 'claude-opus-5-6',
+    thinking: { type: 'adaptive' },
+    effort: 'low',
+    maxTokens: 800,
+  },
   opus: { model: 'claude-opus-5-5', thinking: { type: 'adaptive' }, effort: 'low', maxTokens: 800 },
+  'sonnet-5-6': {
+    model: 'claude-sonnet-5-6',
+    thinking: { type: 'adaptive' },
+    effort: 'low',
+    maxTokens: 450,
+  },
   sonnet: { model: 'claude-sonnet-5-5', thinking: { type: 'between_tools' }, maxTokens: 450 },
   haiku: { model: 'claude-haiku-5-5', thinking: { type: 'disabled' }, maxTokens: 450 },
 };
 
 /** What compassChatStream() needs. */
 export interface CompassChatStreamInput {
-  /** The choice from the request (absent: COMPASS_CHAT_DEFAULT_MODEL, Opus). */
+  /** The choice from the request (absent: COMPASS_CHAT_DEFAULT_MODEL, Opus 5.6). */
   choice: CompassChatModel | undefined;
   /** The side chat's prompt (chatPrompt()), the same text the OpenAI path gets. */
   prompt: CompassPrompt;

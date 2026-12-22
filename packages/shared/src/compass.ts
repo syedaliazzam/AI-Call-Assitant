@@ -715,18 +715,26 @@ export interface CompassChatBrief {
  * ADR-0196: the Claude models the Compass side chat offers, in the selector's order. Measured on 16 Dec 2026: of
  * Opus 5.1 to 5.5, Sonnet 5.5 and Haiku 5.5, the team's key lists Opus 5.5, Sonnet 5.5 and Haiku 5.5. The ids are
  * stable names; the server maps each to its Claude model (src/server/compass/claudeChat.ts).
+ * ADR-0200 (22 Dec 2026): the key also lists Opus 5.6 and Sonnet 5.6, added as 'opus-5-6' and 'sonnet-5-6'. The
+ * first ids keep their meaning ('opus' is Opus 5.5, 'sonnet' Sonnet 5.5), so a stored choice still picks the model it
+ * picked. Order: Opus newest first, then Sonnet newest first, then Haiku.
  */
-export const COMPASS_CHAT_MODELS = ['opus', 'sonnet', 'haiku'] as const;
+export const COMPASS_CHAT_MODELS = ['opus-5-6', 'opus', 'sonnet-5-6', 'sonnet', 'haiku'] as const;
 
 /** ADR-0196: one Compass side-chat model choice. */
 export type CompassChatModel = (typeof COMPASS_CHAT_MODELS)[number];
 
-/** ADR-0196: the choice before the user picks one, and for a request that names none: the newest Opus. */
-export const COMPASS_CHAT_DEFAULT_MODEL: CompassChatModel = 'opus';
+/**
+ * ADR-0196: the choice before the user picks one, and for a request that names none. ADR-0200: Opus 5.6, after it
+ * passed the side chat's gates (22 Dec 2026). A user who picked a model keeps it: only an explicit pick is stored.
+ */
+export const COMPASS_CHAT_DEFAULT_MODEL: CompassChatModel = 'opus-5-6';
 
 /** ADR-0196: each choice's words in the chat input bar's selector. */
 export const COMPASS_CHAT_MODEL_LABELS: Readonly<Record<CompassChatModel, string>> = {
+  'opus-5-6': 'Opus 5.6',
   opus: 'Opus 5.5',
+  'sonnet-5-6': 'Sonnet 5.6',
   sonnet: 'Sonnet 5.5',
   haiku: 'Haiku 5.5',
 };
@@ -735,7 +743,7 @@ export const COMPASS_CHAT_MODEL_LABELS: Readonly<Record<CompassChatModel, string
  * ADR-0196: whether a value is one of the Compass side-chat model choices.
  *
  * @param value Anything (a request field, a stored preference, an overlay command).
- * @returns True for 'opus', 'sonnet' or 'haiku'.
+ * @returns True for one of COMPASS_CHAT_MODELS ('opus-5-6', 'opus', 'sonnet-5-6', 'sonnet', 'haiku').
  * Called from: apps/web/src/server/compass/validate.ts, apps/web/src/core/storage/compassPrefs.ts,
  *              apps/web/src/core/live/liveChannel.ts; tests
  */

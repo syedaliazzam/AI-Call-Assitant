@@ -486,11 +486,11 @@ describe('the model (ADR-0196)', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
-  it('asks Opus until another is picked; a pick goes with the next question and is remembered', async () => {
+  it('asks Opus 5.6 until another is picked; a pick goes with the next question and is remembered', async () => {
     await mount(SESSION, fakeTranscript(3).transcript);
-    expect(controls.state.model).toBe('opus');
+    expect(controls.state.model).toBe('opus-5-6');
     await ask('What next?');
-    expect(bodies[0]!.model).toBe('opus');
+    expect(bodies[0]!.model).toBe('opus-5-6');
     act(() => controls.setModel('haiku'));
     expect(controls.state.model).toBe('haiku');
     expect(localStorage.getItem('kite.compassModel')).toBe('haiku');

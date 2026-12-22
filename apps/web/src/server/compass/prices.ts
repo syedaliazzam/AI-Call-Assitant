@@ -29,6 +29,9 @@ export const COMPASS_PRICES: readonly (CompassPrice & {
   { match: /gpt-5\.6-terra/i, input: 2, cached: 0.2, output: 12 },
   // ADR-0196: the side chat's Claude models (list prices, 16 Dec 2026). Haiku 5.5's cache read is taken as 0.1x its
   // input price, the usual rate (its prompt is far under 100K tokens, so the lower tier applies).
+  // ADR-0200: Opus 5.6 and Sonnet 5.6 (list prices, 22 Dec 2026: the same as their 5.5 models).
+  { match: /claude-opus-5-6/i, input: 4, cached: 0.2, output: 20 },
+  { match: /claude-sonnet-5-6/i, input: 2, cached: 0.1, output: 10 },
   { match: /claude-opus-5-5/i, input: 4, cached: 0.2, output: 20 },
   { match: /claude-sonnet-5-5/i, input: 2, cached: 0.1, output: 10 },
   { match: /claude-haiku-5-5/i, input: 0.1, cached: 0.01, output: 0.5 },

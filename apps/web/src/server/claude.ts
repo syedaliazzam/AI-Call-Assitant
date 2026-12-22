@@ -107,7 +107,10 @@ export interface StreamReplyInput {
    * Opus 5.5 cannot turn thinking off). Absent for every answer, so their requests are unchanged.
    */
   thinking?: Anthropic.ThinkingConfigParam;
-  /** ADR-0196: output_config.effort (Compass's side chat on Opus 5.5: 'low'). Absent: not sent. */
+  /**
+   * ADR-0196: output_config.effort (Compass's side chat on Opus 5.5, and ADR-0200 on Opus 5.6 and Sonnet 5.6: 'low').
+   * Absent: not sent.
+   */
   effort?: NonNullable<Anthropic.OutputConfig['effort']>;
   /**
    * System prompt: a string (sent as one cached block) or ready-made blocks from buildPrompt()

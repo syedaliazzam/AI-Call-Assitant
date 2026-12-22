@@ -6,7 +6,7 @@
  *          ADR-0182 (C-20): the messages are a polite live log, the failure an alert, the box has a label and every
  *          control a visible keyboard focus ring. ADR-0187: the header shows the call status (dot, level and reason)
  *          under its title, in the same 44 px header. ADR-0196: a small icon button in the input bar
- *          (./CompassModelPicker.tsx) picks the side chat's Claude model (Opus 5.5 by default), from the next
+ *          (./CompassModelPicker.tsx) picks the side chat's Claude model (Opus 5.6 by default, ADR-0200), from the next
  *          question. ADR-0199: from top to bottom the header, the messages (all the room that is left), the five quick
  *          questions (buttons, and Ctrl+1 to Ctrl+5 / ⌘1 to ⌘5 while the panel has the focus) and a one-line input bar
  *          that grows to three lines. The panel is a size container, so it tightens by its own width and height.

@@ -133,7 +133,7 @@ afterEach(() => {
 });
 
 describe('the Compass side chat on Claude (ADR-0196)', () => {
-  it('answers a request that names no model with Opus 5.5, thinking low, 800 tokens, and records it', async () => {
+  it('answers a request that names no model with Opus 5.6, thinking low, 800 tokens, and records it', async () => {
     const text = await (await chat(post(CHAT))).text();
     expect(text).toContain('event: delta\ndata: {"text":"Ask about"}');
     expect(text).toContain('event: delta\ndata: {"text":" the budget."}');
@@ -141,7 +141,7 @@ describe('the Compass side chat on Claude (ADR-0196)', () => {
     expect(openai).not.toHaveBeenCalled();
     const sent = claude.calls[0] as StreamReplyInput;
     expect(sent).toMatchObject({
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       thinking: { type: 'adaptive' },
       effort: 'low',
       maxTokens: 800,
@@ -149,10 +149,29 @@ describe('the Compass side chat on Claude (ADR-0196)', () => {
     // The same prompt the OpenAI path gets: the coach's instruction in the fixed part, the question in the rest.
     expect(sent.system).toContain('Coach rule');
     expect(JSON.stringify(sent.messages)).toContain('PRIVATE QUESTION');
-    expect(recordCompassUsage).toHaveBeenCalledWith('a1', 'claude-opus-5-5', expect.anything());
-    expect(logged.join()).toContain('"model":"claude-opus-5-5"');
+    expect(recordCompassUsage).toHaveBeenCalledWith('a1', 'claude-opus-5-6', expect.anything());
+    expect(logged.join()).toContain('"model":"claude-opus-5-6"');
     expect(logged.join()).not.toContain('PRIVATE');
   });
+
+  it.each([
+    ['opus', 'claude-opus-5-5', 800],
+    ['opus-5-6', 'claude-opus-5-6', 800],
+    ['sonnet-5-6', 'claude-sonnet-5-6', 450],
+  ])(
+    'uses the picked model (%s) with adaptive thinking at effort low (ADR-0200)',
+    async (model, id, maxTokens) => {
+      await (await chat(post({ ...CHAT, model }))).text();
+      const sent = claude.calls[0] as StreamReplyInput;
+      expect(sent).toMatchObject({
+        model: id,
+        thinking: { type: 'adaptive' },
+        effort: 'low',
+        maxTokens,
+      });
+      expect(recordCompassUsage).toHaveBeenCalledWith('a1', id, expect.anything());
+    },
+  );
 
   it.each([
     ['sonnet', 'claude-sonnet-5-5', { type: 'between_tools' }, 450],
@@ -216,7 +235,7 @@ describe('the Compass side chat on Claude (ADR-0196)', () => {
     expect(text).not.toContain('event: status');
     expect(text).toContain('"cut":true');
     const line = logged.find((entry) => entry.includes('compass: truncated'))!;
-    expect(line).toContain('"model":"claude-opus-5-5"');
+    expect(line).toContain('"model":"claude-opus-5-6"');
     expect(line).toContain('"status":false');
     expect(logged.join()).not.toContain('PRIVATE');
     expect(logged.join()).not.toContain('budget');
