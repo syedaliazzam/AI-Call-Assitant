@@ -251,6 +251,11 @@ export interface CompactViewProps {
   onLayout?: (layout: OverlayLayout) => void;
   /** Resizes the window from an edge (desktop 1.0.2+: the see-through window has no frame). */
   onResize?: (step: OverlayResizeStep) => void;
+  /**
+   * ADR-0203: listens for the window being resized by its own top or bottom border (desktop), so the open panel follows
+   * it. Returns a function that stops listening.
+   */
+  onEdgeDrag?: (handler: (step: OverlayResizeStep) => void) => () => void;
   /** Moves the window to a preset place at its default size (desktop 1.0.2+). */
   onPlace?: (preset: OverlayPreset) => void;
   /**
@@ -669,7 +674,16 @@ export function CompactView(props: CompactViewProps) {
   // ADR-0105: the content height held for the answer shown (it only grows while that answer shows).
   const answerHeld = useRef<HeldHeight | null>(null);
 
-  const resizePanel = (which: 'answer' | 'transcript', step: OverlayResizeStep) => {
+  /**
+   * One step of a panel's resize by its grips (or, ADR-0203, by the window's own border).
+   *
+   * @param which   The panel ('transcript' is also the Compass chat, which takes its place).
+   * @param step    The step: the distance since the drag started.
+   * @param forward Whether the window's height is sent to the shell; false when the system already resizes it
+   *                (ADR-0203: the window's own border).
+   */
+  const resizePanel = (which: 'answer' | 'transcript', step: OverlayResizeStep, forward = true) => {
+    const onResize = forward ? props.onResize : undefined;
     const element = which === 'answer' ? answerPanel.current : transcriptPanel.current;
     if (!element) return;
     if (step.phase === 'start') {
@@ -680,9 +694,9 @@ export function CompactView(props: CompactViewProps) {
       if (panels.answer && panels.transcript) {
         pairResizeStart.current = panelsArea.current?.getBoundingClientRect().width ?? pairWidth;
       }
-      if (props.onResize) {
+      if (onResize) {
         if (step.edge.includes('s') || step.edge.includes('n'))
-          props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
+          onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
       }
       return;
     }
@@ -704,8 +718,8 @@ export function CompactView(props: CompactViewProps) {
       height: clampPanelHeight(start.height + vertical, availableHeight),
     };
     if (panels.answer && panels.transcript) {
-      if (vertical && props.onResize)
-        props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
+      if (vertical && onResize)
+        onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
       const pairSize = {
         width: Math.max(600, Math.min(widthLimit, pairResizeStart.current + horizontal)),
         height: vertical ? size.height : (pairWindowSize?.height ?? PANEL_HEIGHT.default),
@@ -717,8 +731,8 @@ export function CompactView(props: CompactViewProps) {
       }
       return;
     }
-    if (vertical && props.onResize) {
-      props.onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
+    if (vertical && onResize) {
+      onResize({ ...step, edge: step.edge.includes('s') ? 's' : 'n', dx: 0 });
     }
     if (which === 'answer') setAnswerWindowSize(size);
     else setTranscriptWindowSize(size);
@@ -945,6 +959,21 @@ export function CompactView(props: CompactViewProps) {
     onModeRef.current = props.onMode;
     onLayout.current = props.onLayout;
   });
+  // ADR-0203: the window resized by its own top or bottom border: the open panel follows it, as with its own grip. The
+  // system is already resizing the window, so nothing is sent back to the shell (forward false).
+  const edgeDragStep = useRef<(step: OverlayResizeStep) => void>(() => undefined);
+  useEffect(() => {
+    edgeDragStep.current = (step) => {
+      const which = panels.answer
+        ? 'answer'
+        : panels.transcript || compassChatOpen
+          ? 'transcript'
+          : null;
+      if (which) resizePanel(which, step, false);
+    };
+  });
+  const listenEdgeDrag = useRef(props.onEdgeDrag);
+  useEffect(() => listenEdgeDrag.current?.((step) => edgeDragStep.current(step)), []);
   useEffect(() => {
     onModeRef.current?.(mode);
   }, [mode]);

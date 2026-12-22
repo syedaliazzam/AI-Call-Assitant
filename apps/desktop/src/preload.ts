@@ -15,7 +15,8 @@
  *          ADR-0074: driveFileSize; 1.7.2, ADR-0106: reportDriveQueue), and the macOS permissions (1.8.0,
  *          ADR-0111: macPermissions, requestMacPermission, openMacPrivacySettings, relaunchApp), and the in-app
  *          update notice (ADR-0186: getUpdateState, onUpdateState, checkForUpdates, restartToUpdate), and the
- *          Compass quick-question keys (ADR-0201: setCompassQuickKeys, onCompassQuick) }
+ *          Compass quick-question keys (ADR-0201: setCompassQuickKeys, onCompassQuick), and the overlay's own-border
+ *          resize (ADR-0203: onOverlayEdgeDrag) }
  *          (frozen). Nothing
  *          else is exposed: the two methods wrap two fixed IPC channels, never ipcRenderer.
  * Used by: src/security.ts secureWebPreferences() (loaded as the window's preload, dist/preload.js)
@@ -87,6 +88,7 @@ import {
   COMPASS_HOTKEY_CHANNEL,
   COMPASS_QUICK_CHANNEL,
   COMPASS_QUICK_KEYS_CHANNEL,
+  OVERLAY_EDGE_DRAG_CHANNEL,
   OVERLAY_LAYOUT_CHANNEL,
   OVERLAY_MOVE_CHANNEL,
   OVERLAY_MODE_CHANNEL,
@@ -175,6 +177,34 @@ export function onCompassQuick(handler: (number: number) => void): () => void {
   ipcRenderer.on(COMPASS_QUICK_CHANNEL, listener);
   return () => {
     ipcRenderer.removeListener(COMPASS_QUICK_CHANNEL, listener);
+  };
+}
+
+/**
+ * ADR-0203: listens for the overlay being resized by the system's own top or bottom border, so the page's open panel
+ * follows the window.
+ *
+ * @param handler The overlay page's handler; it receives only a checked resize step ('start', 'move' or 'end'; edge
+ *                'n' or 's'; distances in DIPs), never the IPC event.
+ * @returns A function that removes the listener.
+ * Called from: the page, as window.kiteDesktop.onOverlayEdgeDrag(); tests
+ */
+export function onOverlayEdgeDrag(handler: (step: OverlayResizeStep) => void): () => void {
+  const listener = (_event: IpcRendererEvent, value: unknown) => {
+    const step = value as Partial<OverlayResizeStep> | null;
+    if (
+      step &&
+      (step.phase === 'start' || step.phase === 'move' || step.phase === 'end') &&
+      (step.edge === 'n' || step.edge === 's') &&
+      Number.isFinite(step.dx) &&
+      Number.isFinite(step.dy)
+    ) {
+      handler({ phase: step.phase, edge: step.edge, dx: Number(step.dx), dy: Number(step.dy) });
+    }
+  };
+  ipcRenderer.on(OVERLAY_EDGE_DRAG_CHANNEL, listener);
+  return () => {
+    ipcRenderer.removeListener(OVERLAY_EDGE_DRAG_CHANNEL, listener);
   };
 }
 
@@ -387,6 +417,7 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   // ADR-0201: only a boolean crosses; presses come back as a number from 1 to 5.
   setCompassQuickKeys: (on: boolean) => ipcRenderer.invoke(COMPASS_QUICK_KEYS_CHANNEL, on === true),
   onCompassQuick,
+  onOverlayEdgeDrag,
   setOverlayLayout: (layout: OverlayLayout) =>
     ipcRenderer.invoke(OVERLAY_LAYOUT_CHANNEL, {
       transcript: layout?.transcript === true,

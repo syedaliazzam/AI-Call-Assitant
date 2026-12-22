@@ -69,6 +69,7 @@ import {
   OVERLAY_POSITION_CHANNEL,
   OVERLAY_POSITION_EVENT,
   OVERLAY_PRESET_CHANNEL,
+  OVERLAY_EDGE_DRAG_CHANNEL,
   OVERLAY_RELEASE_FOCUS_CHANNEL,
   OVERLAY_RESIZE_CHANNEL,
   SHOW_CALL_WINDOW_CHANNEL,
@@ -227,6 +228,12 @@ export const OVERLAY_STEP = { small: 20, big: 100 };
 
 /** How long after the last move or resize the position is saved, in ms. */
 const SAVE_DELAY_MS = 500;
+
+/**
+ * ADR-0203: a resize by the window's own border (the system's) has ended after this long without a 'will-resize', in ms,
+ * when the system never says 'resized' (it normally does as the mouse button comes up).
+ */
+export const NATIVE_RESIZE_QUIET_MS = 1_500;
 
 /**
  * The compact view's URL for a session, or null when the id is not a plain id (so nothing but
@@ -1028,6 +1035,37 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
   let fullBounds: Bounds | null = null;
   /** The bounds when the current page-driven resize started; null when none is going on. */
   let resizeStart: Bounds | null = null;
+  /**
+   * ADR-0203: a resize by the window's own border is going on (from its first 'will-resize' to 'resized'): the
+   * timer that ends it if 'resized' never comes; null when none is.
+   */
+  let nativeResize: ReturnType<typeof setTimeout> | null = null;
+  /** ADR-0203: the bounds when that resize started, and its last step sent to the page (null: none sent). */
+  let nativeStart: Bounds | null = null;
+  let nativeStep: OverlayResizeStep | null = null;
+
+  /**
+   * ADR-0203: whether the person is resizing the window now, by a grip on the page or by the window's border.
+   *
+   * @returns True while a resize is going on.
+   */
+  const resizing = () => resizeStart !== null || nativeResize !== null;
+
+  /**
+   * v1.1.0: this set of panels keeps the height the user gave it (not while a menu is open). ADR-0203: after a resize
+   * by a grip or by the window's border alike.
+   */
+  const rememberHeight = () => {
+    if (!current || current.isDestroyed()) return;
+    if (layout && mode === 'full' && layout.popupHeight === 0) {
+      deps.store.write({
+        overlayHeights: {
+          ...deps.store.read().overlayHeights,
+          [layoutKey(layout)]: current.getBounds().height,
+        },
+      });
+    }
+  };
   /** True when the window moved since the last save (only a move snaps to the edges). */
   let movedSinceSave = false;
   /** v1.1.0: the panels the page says are open; null for a web app before 1.1.0. */
@@ -1135,6 +1173,11 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
    */
   const applyLayout = (): void => {
     if (!current || current.isDestroyed() || !layout || mode !== 'full') return;
+    // ADR-0203: never while the person resizes it. Each size change makes the page report a new content height, and
+    // refitting then put the window back to this set of panels' remembered height on every step: the window jumped
+    // between the pointer's height and the old one (the blink). The new height is remembered when the resize ends,
+    // and the layout is applied then (rememberHeight(), endNativeResize(), resize()).
+    if (resizing()) return;
     // v1.3.1: a panel opening mid-slide sizes the window at the slide's place.
     finishSlide();
     const bounds = current.getBounds();
@@ -1163,6 +1206,52 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
     current.setMinimumSize(COMPACT_MIN_SIZE.width, OVERLAY_LAYOUT_MIN_HEIGHTS.bars);
     const y = bottomRow ? Math.max(area.y, bounds.y + bounds.height - fitted) : bounds.y;
     current.setBounds({ ...bounds, ...sideways, y, height: fitted });
+  };
+
+  /**
+   * ADR-0203: ends a resize by the window's own border: the height is remembered as after a grip's resize, and the
+   * layout the page reported meanwhile is applied. Does nothing when none is going on.
+   */
+  const endNativeResize = () => {
+    if (nativeResize === null) return;
+    clearTimeout(nativeResize);
+    nativeResize = null;
+    nativeStart = null;
+    // The page ends its panel's resize too (it saves the panel's size, as after its own grip).
+    if (nativeStep && current && !current.isDestroyed()) {
+      current.webContents?.send?.(OVERLAY_EDGE_DRAG_CHANNEL, { ...nativeStep, phase: 'end' });
+    }
+    nativeStep = null;
+    rememberHeight();
+    applyLayout();
+  };
+
+  /**
+   * ADR-0203: one step of a resize by the window's own border. The system resizes the window; the page is told how far
+   * its top or bottom edge has moved, so the open panel follows (as with the page's own grip, without moving the
+   * window). Only with panels open in full mode; sideways the window's width is the bars' (nothing to tell the page).
+   *
+   * @param next The bounds the system is about to give the window.
+   */
+  const nativeResizeStep = (next: Bounds) => {
+    if (!current || current.isDestroyed()) return;
+    nativeStart ??= current.getBounds();
+    if (mode !== 'full' || !layout || layoutKey(layout) === 'bars') return;
+    const start = nativeStart;
+    const top = next.y !== start.y;
+    const dy = top ? next.y - start.y : next.height - start.height;
+    if (nativeStep === null && dy === 0) return;
+    const edge: OverlayEdge = top ? 'n' : 's';
+    if (nativeStep === null) {
+      current.webContents?.send?.(OVERLAY_EDGE_DRAG_CHANNEL, {
+        phase: 'start',
+        edge,
+        dx: 0,
+        dy: 0,
+      });
+    }
+    nativeStep = { phase: 'move', edge, dx: 0, dy };
+    current.webContents?.send?.(OVERLAY_EDGE_DRAG_CHANNEL, nativeStep);
   };
 
   /**
@@ -1563,7 +1652,17 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       });
       // Only a manual move fires this (Electron docs), so shortcuts and presets show no zones.
       window.on('will-move', () => deps.snap?.moving(window));
-      window.on('resized', later);
+      // ADR-0203: a resize by the window's own border (the system's) runs from its first 'will-resize' to 'resized';
+      // meanwhile applyLayout() leaves the size to the person. Only a manual resize fires 'will-resize' (Electron docs).
+      window.on('will-resize', (_event: unknown, next: Bounds) => {
+        if (nativeResize) clearTimeout(nativeResize);
+        nativeResize = setTimeout(endNativeResize, NATIVE_RESIZE_QUIET_MS);
+        if (next) nativeResizeStep(next);
+      });
+      window.on('resized', () => {
+        endNativeResize();
+        later();
+      });
       window.on('blur', refreshWindowState);
       window.on('focus', refreshWindowState);
       window.on('show', refreshWindowState);
@@ -1607,6 +1706,10 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
         mode = 'full';
         fullBounds = null;
         resizeStart = null;
+        if (nativeResize) clearTimeout(nativeResize);
+        nativeResize = null;
+        nativeStart = null;
+        nativeStep = null;
         layout = null;
         narrow = null;
         position = null;
@@ -1747,16 +1850,10 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       if (step.phase === 'end') {
         resizeStart = null;
         if (saveTimer) clearTimeout(saveTimer);
-        // v1.1.0: this set of panels keeps the height the user gave it (not while a menu is open).
-        if (layout && mode === 'full' && layout.popupHeight === 0) {
-          deps.store.write({
-            overlayHeights: {
-              ...deps.store.read().overlayHeights,
-              [layoutKey(layout)]: current.getBounds().height,
-            },
-          });
-        }
+        rememberHeight();
         save();
+        // ADR-0203: the layout the page reported during the resize, applied once at the height just remembered.
+        applyLayout();
       }
     },
   };

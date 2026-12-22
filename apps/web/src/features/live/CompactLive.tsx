@@ -434,6 +434,9 @@ export function CompactLive({ sessionId, closeOnEnd = true, email, cloudStt }: C
         {...(placement
           ? {
               onResize: (step: OverlayResizeStep) => getPlatform().resizeOverlay(step),
+              // ADR-0203: the window resized by its own border; the open panel follows.
+              onEdgeDrag: (handler: (step: OverlayResizeStep) => void) =>
+                getPlatform().onOverlayEdgeDrag(handler),
               onPlace: (preset: OverlayPreset) => getPlatform().placeOverlay(preset),
             }
           : {})}

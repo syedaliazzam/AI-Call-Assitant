@@ -318,6 +318,15 @@ export interface KiteDesktopApi {
    */
   onCompassQuick?: (handler: (number: number) => void) => () => void;
   /**
+   * ADR-0203: listens for the overlay being resized by the system's own top or bottom border (the window's edge, not
+   * the page's grips), so the open panel follows the window. Steps are 'n' or 's' with the distance since the resize
+   * started; the window itself is already being resized.
+   *
+   * @param handler Gets each checked step.
+   * @returns A function that removes the listener. Older shells (before Windows 1.7.28, Mac 1.8.25) have no such method.
+   */
+  onOverlayEdgeDrag?: (handler: (step: OverlayResizeStep) => void) => () => void;
+  /**
    * v1.3.0 (ADR-0052): the one-time sign-in code a paramountai:// link brought, given once to the
    * panel's link page and then forgotten (it never appears in an address). Optional: older shells have
    * none.
