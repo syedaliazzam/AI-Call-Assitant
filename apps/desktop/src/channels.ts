@@ -153,6 +153,11 @@ export const COMPASS_HOTKEY_CHANNEL = 'kite:compass-hotkey';
 export const COMPASS_QUICK_KEYS_CHANNEL = 'kite:compass-quick-keys';
 /** ADR-0201: a quick-question key was pressed (main → the overlay's page; the question's number, 1 to 5). */
 export const COMPASS_QUICK_CHANNEL = 'kite:compass-quick';
+/**
+ * ADR-0203: the overlay is being resized by the system's own top or bottom border (main → the overlay's page): resize
+ * steps (OverlayResizeStep, 'n' or 's', the distance in DIPs since it started), so the open panel follows the window.
+ */
+export const OVERLAY_EDGE_DRAG_CHANNEL = 'kite:overlay-edge-drag';
 
 /** 1.5.0 (ADR-0068): open a recording's files (invoke; a RecordingOpenRequest, answers RecordingOpenResult). */
 export const RECORDING_OPEN_CHANNEL = 'kite:recording-open';

@@ -316,6 +316,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     'onCompassQuick',
     'onDriveUploadProgress',
     'onHotkey',
+    // ADR-0203: the overlay resized by its own border.
+    'onOverlayEdgeDrag',
     'onOverlayPosition',
     'onSnapZone',
     'onUpdateState',

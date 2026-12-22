@@ -31,6 +31,7 @@ import {
   CLOSE_COMPACT_CHANNEL,
   GET_PROTECTION_CHANNEL,
   OPEN_COMPACT_CHANNEL,
+  OVERLAY_EDGE_DRAG_CHANNEL,
   OVERLAY_MODE_CHANNEL,
   OVERLAY_PLACE_CHANNEL,
   OVERLAY_PRESET_CHANNEL,
@@ -77,6 +78,7 @@ import {
   restoreBounds,
   SCRIPT_BAR_SIZE,
   slideFrames,
+  NATIVE_RESIZE_QUIET_MS,
   snapBounds,
   JUMP_SLIDE_MS,
   type OverlayDragWatcher,
@@ -135,7 +137,7 @@ class FakeWindow {
     this.focused = false;
   });
   /** Stands for the window's page (the click-through handler checks the sender is it). */
-  webContents = { id: 1 };
+  webContents = { id: 1, send: vi.fn() };
   show = vi.fn();
   loadURL = vi.fn(async () => undefined);
   setAlwaysOnTop = vi.fn();
@@ -166,15 +168,16 @@ class FakeWindow {
   constructor(public options: Record<string, unknown>) {
     FakeWindow.created.push(this);
   }
-  on(event: string, listener: () => void) {
+  on(event: string, listener: (...args: never[]) => void) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
     return this;
   }
   once(event: string, listener: () => void) {
     return this.on(event, listener);
   }
-  emit(event: string) {
-    for (const listener of this.listeners.get(event) ?? []) listener();
+  emit(event: string, ...args: unknown[]) {
+    for (const listener of this.listeners.get(event) ?? [])
+      (listener as (...a: unknown[]) => void)(...args);
   }
   isDestroyed() {
     return this.destroyed;
@@ -990,6 +993,104 @@ describe('the icon (v1.2.0, spec S13)', () => {
     expect(isOverlayMove({ dx: 1e6, dy: 0 })).toBe(false);
     expect(isOverlayMove({ dx: '1', dy: 0 })).toBe(false);
     expect(isOverlayMove(null)).toBe(false);
+  });
+});
+
+describe('ADR-0203: resizing never fights the layout', () => {
+  /** The overlay with the transcript open, as these tests start it. */
+  const BOUNDS = { x: 570, y: 24, width: 780, height: 360 };
+  /** The transcript open (its content reported). */
+  const TRANSCRIPT = { transcript: true, answer: false, popupHeight: 0, contentHeight: 360 };
+
+  /**
+   * An open overlay with the transcript panel at BOUNDS.
+   *
+   * @returns The controller, the window and the store.
+   */
+  function openTranscript() {
+    const made = setup({ compactBounds: BOUNDS, ...SIZED, overlayHeights: { transcript: 360 } });
+    made.compact.open('s1');
+    const window = FakeWindow.created.at(-1)!;
+    window.bounds = { ...BOUNDS };
+    made.compact.setLayout(TRANSCRIPT);
+    window.bounds = { ...BOUNDS };
+    window.setBounds.mockClear();
+    return { ...made, window };
+  }
+
+  it('a grip resize: the page reporting new content mid-drag never pulls the height back; the end remembers it', () => {
+    const { compact, window, store } = openTranscript();
+    compact.resize({ phase: 'start', edge: 's', dx: 0, dy: 0 });
+    compact.resize({ phase: 'move', edge: 's', dx: 0, dy: 60 });
+    expect(window.bounds.height).toBe(420);
+    // The panel grew with the drag, so the page reports more content: before ADR-0203 this put it back to 360.
+    compact.setLayout({ ...TRANSCRIPT, contentHeight: 420 });
+    expect(window.bounds.height).toBe(420);
+    compact.resize({ phase: 'move', edge: 's', dx: 0, dy: 120 });
+    compact.setLayout({ ...TRANSCRIPT, contentHeight: 480 });
+    expect(window.bounds.height).toBe(480);
+    const heights = window.setBounds.mock.calls.map(([bounds]) => bounds.height);
+    expect(heights).toEqual([420, 480]);
+    compact.resize({ phase: 'end', edge: 's', dx: 0, dy: 120 });
+    expect(store.read().overlayHeights?.transcript).toBe(480);
+    expect(window.bounds.height).toBe(480);
+  });
+
+  it("the window's own border: no refit from 'will-resize' to 'resized', the panel is told, the height is remembered", () => {
+    const { compact, window, store } = openTranscript();
+    window.emit('will-resize', {}, { ...BOUNDS, height: 400 });
+    window.bounds = { ...BOUNDS, height: 400 };
+    window.emit('resize');
+    compact.setLayout({ ...TRANSCRIPT, contentHeight: 400 });
+    window.emit('will-resize', {}, { ...BOUNDS, height: 450 });
+    window.bounds = { ...BOUNDS, height: 450 };
+    compact.setLayout({ ...TRANSCRIPT, contentHeight: 450 });
+    expect(window.setBounds).not.toHaveBeenCalled();
+    expect(window.webContents.send.mock.calls).toEqual([
+      [OVERLAY_EDGE_DRAG_CHANNEL, { phase: 'start', edge: 's', dx: 0, dy: 0 }],
+      [OVERLAY_EDGE_DRAG_CHANNEL, { phase: 'move', edge: 's', dx: 0, dy: 40 }],
+      [OVERLAY_EDGE_DRAG_CHANNEL, { phase: 'move', edge: 's', dx: 0, dy: 90 }],
+    ]);
+    window.emit('resized');
+    expect(window.webContents.send).toHaveBeenLastCalledWith(OVERLAY_EDGE_DRAG_CHANNEL, {
+      phase: 'end',
+      edge: 's',
+      dx: 0,
+      dy: 90,
+    });
+    expect(store.read().overlayHeights?.transcript).toBe(450);
+    // The content fills it: nothing to refit.
+    expect(window.bounds.height).toBe(450);
+  });
+
+  it('the top border sends the top edge (the window grows upward)', () => {
+    const { window } = openTranscript();
+    window.emit('will-resize', {}, { ...BOUNDS, y: BOUNDS.y - 30, height: 390 });
+    expect(window.webContents.send).toHaveBeenLastCalledWith(OVERLAY_EDGE_DRAG_CHANNEL, {
+      phase: 'move',
+      edge: 'n',
+      dx: 0,
+      dy: -30,
+    });
+  });
+
+  it("a border resize whose 'resized' never comes ends on its own, and the layout applies again", () => {
+    vi.useFakeTimers();
+    const { compact, window } = openTranscript();
+    window.emit('will-resize', {}, { ...BOUNDS, height: 500 });
+    compact.setLayout({ ...TRANSCRIPT, contentHeight: 300 });
+    expect(window.setBounds).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(NATIVE_RESIZE_QUIET_MS);
+    // The content is 300 tall now: the window fits it.
+    expect(window.bounds.height).toBe(300);
+  });
+
+  it('with no panels open nothing is sent to the page', () => {
+    const { compact, window } = openTranscript();
+    compact.setLayout({ transcript: false, answer: false, popupHeight: 0 });
+    window.webContents.send.mockClear();
+    window.emit('will-resize', {}, { ...window.bounds, width: window.bounds.width + 40 });
+    expect(window.webContents.send).not.toHaveBeenCalled();
   });
 });
 

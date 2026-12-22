@@ -660,6 +660,15 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
     onCompassQuick(handler: (number: number) => void) {
       return bridge.onCompassQuick?.(handler) ?? (() => undefined);
     },
+    /**
+     * ADR-0203: the overlay resized by its own border (older shells send nothing).
+     *
+     * @param handler Gets each resize step.
+     * @returns Stops listening.
+     */
+    onOverlayEdgeDrag(handler: (step: OverlayResizeStep) => void) {
+      return bridge.onOverlayEdgeDrag?.(handler) ?? (() => undefined);
+    },
 
     /**
      * ADR-0101: the desktop app holds the voice shortcut from every app: nothing to tell.

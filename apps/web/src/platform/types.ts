@@ -443,6 +443,14 @@ export interface Platform {
    * @returns A function that stops listening (does nothing in a browser or an older desktop app).
    */
   onCompassQuick(handler: (number: number) => void): () => void;
+  /**
+   * ADR-0203: listens for the overlay window being resized by its own top or bottom border (desktop), so the open
+   * panel follows the window.
+   *
+   * @param handler Gets each resize step ('n' or 's', the distance since it started).
+   * @returns A function that stops listening (does nothing in a browser or an older desktop app).
+   */
+  onOverlayEdgeDrag(handler: (step: OverlayResizeStep) => void): () => void;
 
   /**
    * ADR-0101: what to tell the user about where the voice shortcut (Ctrl+Shift+Space) works, or null when it

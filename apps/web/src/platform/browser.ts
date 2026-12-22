@@ -578,6 +578,16 @@ export const browserPlatform: Platform = {
   },
 
   /**
+   * ADR-0203: a browser tab has no overlay window.
+   *
+   * @param _handler Ignored.
+   * @returns A function that does nothing.
+   */
+  onOverlayEdgeDrag(_handler: (step: OverlayResizeStep) => void) {
+    return () => undefined;
+  },
+
+  /**
    * ADR-0101: a browser tab cannot hold a shortcut from other apps, so the user is told where it works.
    *
    * @returns VOICE_SHORTCUT_HINT.

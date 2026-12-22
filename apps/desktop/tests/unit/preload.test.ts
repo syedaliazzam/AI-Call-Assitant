@@ -101,6 +101,8 @@ describe('the exposed bridge', () => {
       'onCompassQuick',
       'onDriveUploadProgress',
       'onHotkey',
+      // ADR-0203: the overlay resized by its own border.
+      'onOverlayEdgeDrag',
       'onOverlayPosition',
       'onSnapZone',
       'onUpdateState',
@@ -262,6 +264,37 @@ describe('the exposed bridge', () => {
     expect(handler.mock.calls).toEqual([[1], [5]]);
     stop();
     emit(2);
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('ADR-0203: onOverlayEdgeDrag passes only checked top or bottom steps, until stopped', async () => {
+    const [, api] = exposeCalls[0]!;
+    const { OVERLAY_EDGE_DRAG_CHANNEL } = await import('../../src/channels');
+    const handler = vi.fn();
+    const stop = api.onOverlayEdgeDrag(handler);
+    const emit = (value: unknown) => {
+      for (const listener of listeners.get(OVERLAY_EDGE_DRAG_CHANNEL) ?? []) {
+        listener({ sender: 'x' }, value);
+      }
+    };
+    emit({ phase: 'move', edge: 's', dx: 0, dy: 12, extra: 'dropped' });
+    emit({ phase: 'end', edge: 'n', dx: 0, dy: -4 });
+    for (const value of [
+      null,
+      'move',
+      { phase: 'jump', edge: 's', dx: 0, dy: 1 },
+      { phase: 'move', edge: 'e', dx: 1, dy: 0 },
+      { phase: 'move', edge: 's', dx: 0, dy: Number.NaN },
+      { phase: 'move', edge: 's', dx: 0, dy: '5' },
+    ]) {
+      emit(value);
+    }
+    expect(handler.mock.calls).toEqual([
+      [{ phase: 'move', edge: 's', dx: 0, dy: 12 }],
+      [{ phase: 'end', edge: 'n', dx: 0, dy: -4 }],
+    ]);
+    stop();
+    emit({ phase: 'move', edge: 's', dx: 0, dy: 1 });
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
