@@ -721,6 +721,12 @@ export function floatOverFullScreen(
  * full-screen browser and meeting windows; macOS uses floating plus all Spaces/full-screen Spaces.
  * This never activates or focuses the overlay.
  *
+ * ADR-0202: on a Mac it sets the Spaces flags again WITHOUT Electron's process-type switch
+ * (skipTransformProcessType). That switch hides the window and the Dock icon for a moment every time it runs
+ * (Electron's docs), and this runs on every focus, blur, show, hide and restore and every 2 s: a drag starts with
+ * a click that focuses the overlay, so the overlay blinked as it was dragged (and every 2 s). The switch runs once,
+ * when the window is made (floatOverFullScreen()), as it did in 1.8.0 to 1.8.15.
+ *
  * @param window   The overlay window.
  * @param platform The operating system.
  * Called from: createCompactWindows() on lifecycle/display changes and while the overlay is visible.
@@ -730,7 +736,11 @@ export function assertOverlayTopmost(
   platform: NodeJS.Platform,
 ): void {
   window.setAlwaysOnTop(true, platform === 'win32' ? 'screen-saver' : 'floating');
-  floatOverFullScreen(window, platform);
+  if (platform !== 'darwin') return;
+  window.setVisibleOnAllWorkspaces(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true,
+  });
 }
 
 /**
@@ -1521,6 +1531,9 @@ export function createCompactWindows(deps: CompactDeps): CompactWindows {
       // Above normal and full-screen meeting/browser windows. Reasserted below because some Windows
       // focus/display transitions can demote a transparent frameless window.
       assertOverlayTopmost(window, platform);
+      // ADR-0202: the Mac's full-screen float with Electron's process-type switch, once per window (it hides the
+      // window for a moment, so the reasserts above and below skip it).
+      floatOverFullScreen(window, platform);
       deps.protection.attach(window);
       // Shown without focus: the meeting keeps the keyboard.
       window.once('ready-to-show', () => {
