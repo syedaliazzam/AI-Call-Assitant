@@ -97,6 +97,8 @@ describe('the exposed bridge', () => {
       // v1.2.0 (spec S13): dragging the icon.
       'moveOverlay',
       // 1.6.0 (ADR-0072): the progress of this page's Drive uploads.
+      // ADR-0201: Compass quick-question key presses.
+      'onCompassQuick',
       'onDriveUploadProgress',
       'onHotkey',
       'onOverlayPosition',
@@ -134,6 +136,8 @@ describe('the exposed bridge', () => {
       'setChatHotkey',
       // Manual Compass is gated by the live session.
       'setCompassHotkey',
+      // ADR-0201: the Compass quick-question keys while the panel is open.
+      'setCompassQuickKeys',
       'setHotkeysEnabled',
       // v1.3.0 (ADR-0055): click-through over the overlay's gaps.
       'setOverlayClickThrough',
@@ -235,6 +239,30 @@ describe('the exposed bridge', () => {
     stop();
     emit('next');
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('ADR-0201: setCompassQuickKeys sends only a boolean; onCompassQuick passes only 1 to 5, until stopped', async () => {
+    const [, api] = exposeCalls[0]!;
+    const { COMPASS_QUICK_CHANNEL, COMPASS_QUICK_KEYS_CHANNEL } =
+      await import('../../src/channels');
+    void api.setCompassQuickKeys(true);
+    void api.setCompassQuickKeys('yes');
+    expect(ipcRenderer.invoke.mock.calls).toEqual([
+      [COMPASS_QUICK_KEYS_CHANNEL, true],
+      [COMPASS_QUICK_KEYS_CHANNEL, false],
+    ]);
+    const handler = vi.fn();
+    const stop = api.onCompassQuick(handler);
+    const emit = (value: unknown) => {
+      for (const listener of listeners.get(COMPASS_QUICK_CHANNEL) ?? []) {
+        listener({ sender: 'x' }, value);
+      }
+    };
+    for (const value of [1, 5, 0, 6, 2.5, '3', { number: 3 }]) emit(value);
+    expect(handler.mock.calls).toEqual([[1], [5]]);
+    stop();
+    emit(2);
+    expect(handler).toHaveBeenCalledTimes(2);
   });
 
   it('the overlay methods send only plain values on their channels (v1.0.2, ADR-0035)', async () => {

@@ -146,6 +146,13 @@ export const VOICE_CANCEL_HOTKEY_CHANNEL = 'kite:voice-cancel-hotkey';
 export const TRANSCRIPT_HOTKEY_CHANNEL = 'kite:transcript-hotkey';
 /** Phase 2: holds or releases the manual Compass shortcut. */
 export const COMPASS_HOTKEY_CHANNEL = 'kite:compass-hotkey';
+/**
+ * ADR-0201: the overlay's page asks for the Compass quick-question keys (invoke; a boolean, answers true, false or
+ * null).
+ */
+export const COMPASS_QUICK_KEYS_CHANNEL = 'kite:compass-quick-keys';
+/** ADR-0201: a quick-question key was pressed (main → the overlay's page; the question's number, 1 to 5). */
+export const COMPASS_QUICK_CHANNEL = 'kite:compass-quick';
 
 /** 1.5.0 (ADR-0068): open a recording's files (invoke; a RecordingOpenRequest, answers RecordingOpenResult). */
 export const RECORDING_OPEN_CHANNEL = 'kite:recording-open';

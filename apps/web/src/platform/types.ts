@@ -425,6 +425,24 @@ export interface Platform {
    *          unknown (a browser, an older desktop app, a release).
    */
   setCompassHotkey(on: boolean): Promise<boolean | null>;
+  /**
+   * ADR-0201: asks the desktop app to hold the Compass quick-question keys (Ctrl+1 to Ctrl+5, ⌘1 to ⌘5) from every
+   * app, or releases them. The overlay's Compass panel asks while it is open and Compass is usable. The app holds them
+   * only during a call with the overlay shown, whatever is asked. A browser holds no global keys (the panel's own keys
+   * work while it has the focus).
+   *
+   * @param on True while the panel is open and Compass is usable.
+   * @returns True when all five are held, false when another app holds one or more, null when none is held or it is
+   *          unknown (a browser, an older desktop app).
+   */
+  setCompassQuickKeys(on: boolean): Promise<boolean | null>;
+  /**
+   * ADR-0201: listens for the Compass quick-question keys held by the desktop app.
+   *
+   * @param handler Gets the question's number, 1 to 5.
+   * @returns A function that stops listening (does nothing in a browser or an older desktop app).
+   */
+  onCompassQuick(handler: (number: number) => void): () => void;
 
   /**
    * ADR-0101: what to tell the user about where the voice shortcut (Ctrl+Shift+Space) works, or null when it

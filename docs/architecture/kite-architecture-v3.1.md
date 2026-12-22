@@ -1,6 +1,6 @@
 ---
 title: "Kite — Architecture and 7-Day Build Plan"
-version: "4.115.0"
+version: "4.116.0"
 status: "Current: the single document the team builds from"
 date: "2026-12-22"
 supersedes: "v3.0 (sign-in changed to admin-created email + password accounts, ADR-0022)"
@@ -16,7 +16,8 @@ page_breaks: "1,3,5,7,9,11,13"
 
 | Field | Value |
 |---|---|
-| Version | 4.115.0, **Current**: the only document to build from |
+| Version | 4.116.0, **Current**: the only document to build from |
+| Changes in 4.116.0 | **Compass quick-question keys work from any app during a call** (ADR-0201, amends ADR-0199 §5; desktop Windows 1.7.27, Mac 1.8.24; web feature-detects, older shells keep the focus-only keys). §6.4 / §7.3: Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) never reached the panel in a call (the overlay is shown without focus and gives the keyboard back after a click). The shell now holds them as global shortcuts (`COMPASS_QUICK_HOTKEYS`) only while the overlay page asks (Compass panel open and usable), the call's keys are on and the overlay is shown; the panel closing, Compass off, the overlay hiding or closing, the overlay page reloading, End and quit release them. A press goes to the overlay (`kite:compass-quick`), which asks that quick question through the same `send()`; ignored while a reply streams. No existing hotkey changed. |
 | Changes in 4.115.0 | **Opus 5.6 and Sonnet 5.6 in the Compass side chat; Opus 5.6 the default** (ADR-0200, amends ADR-0196; web only, desktop unchanged; no migration, no environment change). §6.4 / §7.2: two new choices, `'opus-5-6'` (`claude-opus-5-6`) and `'sonnet-5-6'` (`claude-sonnet-5-6`), both adaptive thinking at effort `low` (the API supports neither `disabled` nor `between_tools` for them), at Opus 800 and Sonnet 450 tokens. The old ids keep their models (`'opus'` Opus 5.5, `'sonnet'` Sonnet 5.5, `'haiku'` Haiku 5.5), so saved choices are unchanged. Selector order: Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5, Haiku 5.5. The default for accounts that never picked a model is Opus 5.6 (gates passed: 0 of 12 cut, first word p50 0.7 s). Admin → Compass prices both. Live answers, Compass prompts, quick questions, the status pill and access rules unchanged. |
 | Changes in 4.114.1 | **The Compass panel's messages are readable over any window** (ADR-0199, third amendment; web only, desktop unchanged). §6.4: messages have the quick buttons' pill behind them and the question box the chat bar's field colour; sizes and layout are the same. |
 | Changes in 4.114.0 | **Fact rules for the Compass side chat, and a Goals field in the session setup** (ADR-0199, second amendment; web only, desktop unchanged; no migration, no environment change). §7.2: every side-chat prompt carries a fixed block after the coach instruction (only given facts, a [placeholder] otherwise, no invented reasons, no line labels). §6.4: with Compass on, Preferences has an optional Goals field, one per line, saved as goals of the existing `Session.compass` format; older sessions show theirs in it. "Ask next" is reworded; the panel header's small text uses the quick buttons' pill. |
@@ -381,7 +382,7 @@ A read-only listener on the live transcript, desktop app only, off unless the se
 - **Panel** (ADR-0166, ADR-0171): the overlay's left side ("Compass | Transcript"), its own channel message and store. The call window shows the same card, and the plan's editor. The transcript button and key show or hide the whole left side (ADR-0173).
 - **Setup, templates, admin** (ADR-0167, ADR-0169). **Results** after the call, in the notes PDF and on both review pages, with actions and a follow-up draft; open items carry into the next plan (ADR-0168, ADR-0172). **Learning signals:** counts only (ADR-0173).
 - **Side chat on Claude** (ADR-0180, ADR-0196, ADR-0200): the overlay's Compass panel asks `/api/compass/chat`, which answers with the Claude model picked in the input bar's selector (Opus 5.6 by default; Opus 5.5, Sonnet 5.6, Sonnet 5.5, Haiku 5.5) through `server/claude.ts` (output limits Opus 800, Sonnet and Haiku 450), with the OpenAI chat (gpt-5.6-luna) as a hidden fallback when Claude fails before its first words. The only Compass code that talks to Claude; it imports `@/server/claude` and nothing else of the answers.
-- **The side chat's panel** (ADR-0199): header, messages, five quick questions (`core/compass/quickQuestions.ts`) and a one-row input bar, adapting to the panel's own size. Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) ask the quick questions only while the panel has the focus (`platform/keymap.ts`). The request's call details carry the goals saved in the session's plan, when it has any (`chatPlan()` in `core/compass/chatRequest.ts`).
+- **The side chat's panel** (ADR-0199): header, messages, five quick questions (`core/compass/quickQuestions.ts`) and a one-row input bar, adapting to the panel's own size. Ctrl+1 to Ctrl+5 (⌘1 to ⌘5) ask the quick questions: in the desktop app from any app during a call while the panel is open (global shortcuts, ADR-0201), otherwise while the panel has the focus (`platform/keymap.ts`). The request's call details carry the goals saved in the session's plan, when it has any (`chatPlan()` in `core/compass/chatRequest.ts`).
 - **Off means off:** no request, timer, message or held key in a session without Compass.
 
 ## 7. Component design
@@ -544,6 +545,8 @@ Default hotkeys (ADR-0029). The page's keys are in `platform/keymap.ts` and do n
 4.89.0 (ADR-0174): the jumps and previous / next moved. Windows 1.7.10 and 1.7.11 and Mac 1.8.6 and 1.8.7 hold ADR-0162's keys (`HOTKEYS_0162`) until they update.
 
 ADR-0166 (Windows 1.7.11, Mac 1.8.7): Transcript (Ctrl+Alt+T, ⌘⌥T) is held from any app only during a call with Compass on, while the page asks (`setTranscriptHotkey`), so it works with Click-through on (since 4.88.0 it shows or hides the overlay's whole left side); it is released when the page asks, at End and on quit, and tried again like the other taken keys. Without Compass it works only while the bars have focus, as before. The press arrives as the `transcript` action.
+
+ADR-0201 (Windows 1.7.27, Mac 1.8.24): the Compass quick-question keys Ctrl+1 to Ctrl+5 (⌘1 to ⌘5, `COMPASS_QUICK_HOTKEYS`) are held from any app only while the overlay page asks (`setCompassQuickKeys`: its Compass panel open and usable), the call's keys are on and the overlay is shown; any of those ending releases them (also the overlay page reloading, and quit). `check()` never takes them. A press is sent to the overlay window only (`onCompassQuick`), as the number 1 to 5.
 
 | Action | macOS (1.8.9, and the web app on a Mac) | Windows (1.7.13) | Works |
 |---|---|---|---|

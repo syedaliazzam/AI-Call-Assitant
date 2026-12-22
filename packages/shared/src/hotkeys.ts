@@ -358,6 +358,21 @@ export const TRANSCRIPT_HOTKEY = 'CommandOrControl+Alt+T';
 /** The global shortcuts, in the order the shell registers them. */
 export const GLOBAL_HOTKEYS = Object.keys(DEFAULT_GLOBAL_HOTKEYS) as readonly CallHotkey[];
 
+/**
+ * ADR-0201: the Compass panel's five quick questions (ADR-0199), in their order: Ctrl+1 to Ctrl+5 on Windows, ⌘1 to
+ * ⌘5 on a Mac (Electron reads CommandOrControl as ⌘ there). The desktop shell holds them from every app only while a
+ * call's keys are on, the overlay is shown and its page says the Compass panel is open with Compass usable; each
+ * press asks the matching question (number 1 to 5). They are not in GLOBAL_HOTKEYS or Settings: they are never held
+ * for a whole call.
+ */
+export const COMPASS_QUICK_HOTKEYS = [
+  'CommandOrControl+1',
+  'CommandOrControl+2',
+  'CommandOrControl+3',
+  'CommandOrControl+4',
+  'CommandOrControl+5',
+] as const;
+
 /** The shortcuts the page also handles itself while it has focus. */
 export type FocusedHotkey = 'clear' | 'clear-transcript' | 'prev' | 'next';
 

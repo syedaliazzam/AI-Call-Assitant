@@ -312,6 +312,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     // v1.2.0 (spec S13): dragging the icon.
     'moveOverlay',
     // 1.6.0 (ADR-0072): the progress of this page's Drive uploads.
+    // ADR-0201: Compass quick-question key presses.
+    'onCompassQuick',
     'onDriveUploadProgress',
     'onHotkey',
     'onOverlayPosition',
@@ -348,6 +350,8 @@ test('exposes window.kiteDesktop with exactly its bridge methods, frozen', async
     // v1.2.0 (spec S14): the chat bar's shortcut.
     'setChatHotkey',
     'setCompassHotkey',
+    // ADR-0201: the Compass quick-question keys while the panel is open.
+    'setCompassQuickKeys',
     'setHotkeysEnabled',
     // v1.3.0 (ADR-0055): click-through over the overlay's gaps.
     'setOverlayClickThrough',

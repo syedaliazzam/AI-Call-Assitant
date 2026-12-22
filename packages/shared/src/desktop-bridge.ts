@@ -300,6 +300,24 @@ export interface KiteDesktopApi {
    */
   setCompassHotkey?: (on: boolean) => Promise<HotkeyStatus | null | void>;
   /**
+   * ADR-0201 (Windows 1.7.27, Mac 1.8.24): asks the shell to hold the Compass quick-question keys (Ctrl+1 to Ctrl+5,
+   * ⌘1 to ⌘5) from every app, or to release them. The overlay's page asks while its Compass panel is open and Compass
+   * is usable; the shell holds them only while the call's keys are on and the overlay is shown, and releases them at
+   * End, when the overlay hides or closes, and on quit, whatever the page asked.
+   *
+   * @param on True while the panel is open and Compass is usable.
+   * @returns True when all five are held now, false when one or more could not be (another app holds them), null when
+   *          not held (released, no call, overlay hidden). Older shells have no such method.
+   */
+  setCompassQuickKeys?: (on: boolean) => Promise<boolean | null>;
+  /**
+   * ADR-0201: listens for presses of the Compass quick-question keys while the shell holds them.
+   *
+   * @param handler Gets the question's number, 1 to 5 (anything else is never passed on).
+   * @returns A function that removes the listener. Older shells have no such method.
+   */
+  onCompassQuick?: (handler: (number: number) => void) => () => void;
+  /**
    * v1.3.0 (ADR-0052): the one-time sign-in code a paramountai:// link brought, given once to the
    * panel's link page and then forgotten (it never appears in an address). Optional: older shells have
    * none.
