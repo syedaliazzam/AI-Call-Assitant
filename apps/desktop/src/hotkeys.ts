@@ -19,7 +19,11 @@
  *          a call a key another app held is tried again every RETRY_TAKEN_MS (on Windows it was never taken back), keys
  *          on, off, taken and regained go to the shell's log file, and on a Mac the running apps known to take global
  *          keys are named on the Answer key's status. ADR-0166 (Windows 1.7.11, Mac 1.8.7): the Transcript key is held
- *          only during a call and while the page asks (Compass on), so it works with Click-through on.
+ *          only during a call and while the page asks (Compass on), so it works with Click-through on. ADR-0201
+ *          (Windows 1.7.27, Mac 1.8.24): the Compass panel's quick-question keys (Ctrl+1 to Ctrl+5, ⌘1 to ⌘5) are held
+ *          only while the overlay's page asks (its Compass panel open and usable), the call's keys are on and the
+ *          overlay is shown; End, the overlay hiding or closing, and quitting release them. A press goes to the
+ *          overlay's page, which asks the matching question as its button would.
  * Used by: src/main.ts (installHotkeys)
  * Depends on: electron (globalShortcut, ipcMain types), @kite/shared (DEFAULT_GLOBAL_HOTKEYS,
  *             HOTKEY_ACTIONS, HotkeyStatus), src/channels.ts
@@ -34,6 +38,7 @@
  */
 import {
   ASK_KITE_HOTKEY,
+  COMPASS_QUICK_HOTKEYS,
   DEFAULT_GLOBAL_HOTKEYS,
   GLOBAL_HOTKEYS,
   LEGACY_CONFLICT_HOTKEYS,
@@ -48,6 +53,7 @@ import type { GlobalShortcut, IpcMain, IpcMainInvokeEvent } from 'electron';
 import {
   CHAT_HOTKEY_CHANNEL,
   CHECK_HOTKEYS_CHANNEL,
+  COMPASS_QUICK_KEYS_CHANNEL,
   HOTKEY_CHANNEL,
   SET_HOTKEYS_CHANNEL,
   TRANSCRIPT_HOTKEY_CHANNEL,
@@ -89,6 +95,28 @@ export interface HotkeyController {
   setTranscript(on: boolean): HotkeyStatus | null;
   /** Holds or releases Compass's native side-chat shortcut while manual Compass is enabled. */
   setCompass(on: boolean): HotkeyStatus | null;
+  /**
+   * ADR-0201: the overlay's page asks for (or gives up) the Compass quick-question keys (Ctrl+1 to Ctrl+5, ⌘1 to ⌘5),
+   * while its Compass panel is open and Compass is usable. They are held only while this is asked, the call's keys
+   * are on (enable() to disable()) and the overlay is shown (setOverlayShown); any one of those ending releases them.
+   *
+   * @param on True to ask for them, false to give them up.
+   * @returns True when all five are held now, false when another app holds one or more, null when none is held.
+   */
+  setCompassQuick(on: boolean): boolean | null;
+  /**
+   * ADR-0201: tells the controller whether the overlay is shown with its panels (main.ts, from the overlay window's
+   * show, hide, mode and close). Hidden or closed releases the Compass quick-question keys.
+   *
+   * @param shown True while the overlay is visible in its full (or script) mode.
+   */
+  setOverlayShown(shown: boolean): void;
+  /**
+   * ADR-0201: the Compass quick-question keys held now (for tests and the shell log).
+   *
+   * @returns Their accelerators; empty when none is held.
+   */
+  compassQuickHeld(): readonly string[];
   /** Releases every shortcut this controller registered. */
   disable(): void;
   /** True while the shortcuts are on. */
@@ -152,6 +180,8 @@ export interface OwnKeys {
  * @param askKiteWithCall ADR-0139 (Mac 1.8.3): true to hold Ask Kite's key only during a call: enable() registers it
  *                       with the call's keys and disable() releases it. False (Windows, default): enableAskKite()
  *                       holds it for as long as the app runs.
+ * @param sendQuick      ADR-0201: carries out a Compass quick-question key (its number, 1 to 5); absent in older
+ *                       tests, where the keys are never held.
  * @returns The controller.
  * Called from: installHotkeys(); tests
  */
@@ -164,6 +194,7 @@ export function createHotkeys(
     transcript: TRANSCRIPT_HOTKEY,
   },
   askKiteWithCall = false,
+  sendQuick?: (number: number) => void,
 ): HotkeyController {
   /** The Ask Kite shortcut, once the app has asked for it. */
   let askKite: HotkeyStatus | null = null;
@@ -177,6 +208,46 @@ export function createHotkeys(
   let transcript: HotkeyStatus | null = null;
   let compass: HotkeyStatus | null = null;
   let conflictKeysActive = true;
+  /** ADR-0201: the overlay's page asks for the Compass quick-question keys (its Compass panel is open and usable). */
+  let quickWanted = false;
+  /** ADR-0201: the overlay is shown with its panels (main.ts); it starts hidden, so nothing is held before it says. */
+  let overlayShown = false;
+  /** ADR-0201: the quick-question keys held now (accelerators). */
+  let quickHeld: string[] = [];
+  /** ADR-0201: whether every one of the five could be held, the last time they were asked for. */
+  let quickAll = false;
+
+  /** ADR-0201: releases the Compass quick-question keys, if held. */
+  const releaseQuick = () => {
+    for (const accelerator of quickHeld) globalShortcut.unregister(accelerator);
+    quickHeld = [];
+    quickAll = false;
+  };
+
+  /**
+   * ADR-0201: holds the Compass quick-question keys when all three hold (asked for, a call's keys on, the overlay
+   * shown) and releases them otherwise. Safe to call any number of times.
+   */
+  const syncQuick = () => {
+    const wanted = quickWanted && on && overlayShown && sendQuick !== undefined;
+    if (!wanted) {
+      releaseQuick();
+      return;
+    }
+    if (quickHeld.length > 0) return;
+    // On a Mac the accelerators' CommandOrControl is ⌘, as for every other key here.
+    COMPASS_QUICK_HOTKEYS.forEach((accelerator, index) => {
+      let ok = false;
+      try {
+        ok = globalShortcut.register(accelerator, () => sendQuick?.(index + 1));
+      } catch {
+        // An accelerator the OS cannot register at all counts as unavailable.
+        ok = false;
+      }
+      if (ok) quickHeld.push(accelerator);
+    });
+    quickAll = quickHeld.length === COMPASS_QUICK_HOTKEYS.length;
+  };
 
   /** Releases Escape, if held. */
   const releaseVoiceCancel = () => {
@@ -244,6 +315,8 @@ export function createHotkeys(
     // ADR-0166: nor does the Transcript key.
     releaseTranscript();
     releaseCompass();
+    // ADR-0201: the Compass quick-question keys never outlive the call's keys either.
+    releaseQuick();
     // ADR-0139 (Mac): Ask AI's key ends with the call too, so no key is held outside one.
     if (askKiteWithCall) releaseAskKite();
   };
@@ -251,9 +324,11 @@ export function createHotkeys(
   /**
    * Registers every shortcut.
    *
+   * @param withQuick ADR-0201: false for check()'s brief try outside a call, which must never take the Compass
+   *                  quick-question keys.
    * @returns Whether each one could be registered.
    */
-  const enable = () => {
+  const enable = (withQuick = true) => {
     disable();
     on = true;
     statuses = GLOBAL_HOTKEYS.map((action) => {
@@ -285,15 +360,34 @@ export function createHotkeys(
         }
       }
     }
+    // ADR-0201: the Compass quick-question keys come back with the call's keys when the panel already asked for them
+    // (the overlay's page may ask before the call page turns the call's keys on).
+    if (withQuick) syncQuick();
     // ADR-0139 (Mac): Ask AI's key is one of the call's keys (kept apart from statuses, which check() adds it to).
     const visibleStatuses = statuses.filter((status) => status.action !== 'compass');
     return askKiteWithCall ? [...visibleStatuses, holdAskKite()] : visibleStatuses;
   };
 
   return {
-    enable,
-    disable,
+    enable: () => enable(),
+    disable() {
+      disable();
+      // ADR-0201: the call is over (or the app quits): the page's request ends with it, so nothing can bring the
+      // quick-question keys back until a panel asks again during the next call.
+      quickWanted = false;
+    },
     enabled: () => on,
+    setCompassQuick(wanted) {
+      quickWanted = wanted;
+      syncQuick();
+      if (quickHeld.length === 0) return null;
+      return quickAll;
+    },
+    setOverlayShown(shown) {
+      overlayShown = shown;
+      syncQuick();
+    },
+    compassQuickHeld: () => [...quickHeld],
     setChatSend(wanted) {
       if (!wanted || !on) return null;
       return statuses.find((status) => status.action === 'screenshot-send') ?? null;
@@ -345,6 +439,7 @@ export function createHotkeys(
     enableAskKite: holdAskKite,
     releaseAll() {
       disable();
+      quickWanted = false;
       releaseAskKite();
     },
     check() {
@@ -372,7 +467,7 @@ export function createHotkeys(
       // Outside a call: each key for a moment (on a Mac Ask AI's too, which disable() releases again).
       const previousConflictState = conflictKeysActive;
       conflictKeysActive = true;
-      const found = enable();
+      const found = enable(false);
       disable();
       conflictKeysActive = previousConflictState;
       return [...found, tryTranscript(), ...(askKiteWithCall ? [] : always)];
@@ -479,6 +574,11 @@ export interface HotkeyDeps {
   keyApps?: () => Promise<string[]>;
   /** ADR-0149: how often a taken key is tried again during a call, ms (default RETRY_TAKEN_MS). */
   retryEveryMs?: number;
+  /**
+   * ADR-0201: sends a Compass quick-question key's number (1 to 5) to the overlay's page (does nothing when the overlay
+   * is closed). Absent in tests that do not need it: the keys are then never held.
+   */
+  sendCompassQuick?: (number: number) => void;
 }
 
 /** ADR-0149: during a call, keys another app holds are tried again this often, ms. */
@@ -506,6 +606,7 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
     deps.accelerators,
     deps.ownKeys,
     deps.askKiteDuringCallOnly === true,
+    deps.sendCompassQuick,
   );
   // ADR-0139: on a Mac nothing is held until a call starts.
   if (deps.askKiteDuringCallOnly !== true) {
@@ -552,6 +653,18 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
       });
     }
     return status;
+  });
+  // ADR-0201: the overlay's page asks for the Compass quick-question keys while its Compass panel is open and usable.
+  deps.ipcMain.handle(COMPASS_QUICK_KEYS_CHANNEL, (event, on: unknown) => {
+    if (!isKiteSender(event, deps.allowedOrigin)) {
+      throw new Error('Hotkeys can only be changed by the Kite page');
+    }
+    const before = controller.compassQuickHeld().length;
+    const held = controller.setCompassQuick(on === true);
+    const now = controller.compassQuickHeld().length;
+    // Counts only (no key text, nothing of the call), and only when something changed.
+    if (now !== before) deps.log?.('compass-quick-keys', { asked: on === true, held: now });
+    return held;
   });
   // ADR-0149: during a call, keys another app held are tried again; the page sees the change on its next check.
   const retry = setInterval(() => {

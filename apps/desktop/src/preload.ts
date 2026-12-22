@@ -14,7 +14,8 @@
  *          and Google Drive (1.6.0, ADR-0072: driveUpload, onDriveUploadProgress, showNotice; 1.6.2,
  *          ADR-0074: driveFileSize; 1.7.2, ADR-0106: reportDriveQueue), and the macOS permissions (1.8.0,
  *          ADR-0111: macPermissions, requestMacPermission, openMacPrivacySettings, relaunchApp), and the in-app
- *          update notice (ADR-0186: getUpdateState, onUpdateState, checkForUpdates, restartToUpdate) }
+ *          update notice (ADR-0186: getUpdateState, onUpdateState, checkForUpdates, restartToUpdate), and the
+ *          Compass quick-question keys (ADR-0201: setCompassQuickKeys, onCompassQuick) }
  *          (frozen). Nothing
  *          else is exposed: the two methods wrap two fixed IPC channels, never ipcRenderer.
  * Used by: src/security.ts secureWebPreferences() (loaded as the window's preload, dist/preload.js)
@@ -84,6 +85,8 @@ import {
   VOICE_CANCEL_HOTKEY_CHANNEL,
   TRANSCRIPT_HOTKEY_CHANNEL,
   COMPASS_HOTKEY_CHANNEL,
+  COMPASS_QUICK_CHANNEL,
+  COMPASS_QUICK_KEYS_CHANNEL,
   OVERLAY_LAYOUT_CHANNEL,
   OVERLAY_MOVE_CHANNEL,
   OVERLAY_MODE_CHANNEL,
@@ -153,6 +156,26 @@ export function toDesktopOs(platform: string): DesktopOs {
  */
 export function isHotkeyAction(value: unknown): value is HotkeyAction {
   return typeof value === 'string' && (HOTKEY_ACTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * ADR-0201: listens for the Compass quick-question keys (Ctrl+1 to Ctrl+5, ⌘1 to ⌘5) the main process holds while the
+ * overlay's Compass panel asks for them.
+ *
+ * @param handler The overlay page's handler; it receives only the question's number (1 to 5), never the IPC event.
+ * @returns A function that removes the listener.
+ * Called from: the page, as window.kiteDesktop.onCompassQuick(); tests
+ */
+export function onCompassQuick(handler: (number: number) => void): () => void {
+  const listener = (_event: IpcRendererEvent, number: unknown) => {
+    if (typeof number === 'number' && Number.isInteger(number) && number >= 1 && number <= 5) {
+      handler(number);
+    }
+  };
+  ipcRenderer.on(COMPASS_QUICK_CHANNEL, listener);
+  return () => {
+    ipcRenderer.removeListener(COMPASS_QUICK_CHANNEL, listener);
+  };
 }
 
 /**
@@ -361,6 +384,9 @@ const kiteDesktop: KiteDesktopApi = Object.freeze({
   // ADR-0166: only a boolean crosses.
   setTranscriptHotkey: (on: boolean) => ipcRenderer.invoke(TRANSCRIPT_HOTKEY_CHANNEL, on === true),
   setCompassHotkey: (on: boolean) => ipcRenderer.invoke(COMPASS_HOTKEY_CHANNEL, on === true),
+  // ADR-0201: only a boolean crosses; presses come back as a number from 1 to 5.
+  setCompassQuickKeys: (on: boolean) => ipcRenderer.invoke(COMPASS_QUICK_KEYS_CHANNEL, on === true),
+  onCompassQuick,
   setOverlayLayout: (layout: OverlayLayout) =>
     ipcRenderer.invoke(OVERLAY_LAYOUT_CHANNEL, {
       transcript: layout?.transcript === true,

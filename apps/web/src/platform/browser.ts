@@ -558,6 +558,24 @@ export const browserPlatform: Platform = {
     // A web page has no global shortcuts: the key works while a Kite window has focus (keymap.ts).
     return Promise.resolve(null);
   },
+  /**
+   * ADR-0201: a web page holds no global keys: the quick questions' keys work while the panel has the focus.
+   *
+   * @param _on Ignored.
+   * @returns null.
+   */
+  setCompassQuickKeys(_on: boolean) {
+    return Promise.resolve(null);
+  },
+  /**
+   * ADR-0201: nothing ever arrives in a browser.
+   *
+   * @param _handler Ignored.
+   * @returns A function that does nothing.
+   */
+  onCompassQuick(_handler: (number: number) => void) {
+    return () => undefined;
+  },
 
   /**
    * ADR-0101: a browser tab cannot hold a shortcut from other apps, so the user is told where it works.

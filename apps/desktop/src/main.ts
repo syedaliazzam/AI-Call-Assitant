@@ -93,6 +93,7 @@ import { installAccurate, type WorkerProcess } from './accurate/host';
 import { MODEL_FOLDER } from './accurate/model';
 import {
   CALL_ACTIVE_CHANNEL,
+  COMPASS_QUICK_CHANNEL,
   HOTKEY_CHANNEL,
   LINK_CODE_CHANNEL,
   OPEN_CALL_WINDOW_CHANNEL,
@@ -1004,6 +1005,9 @@ function start(): void {
       // ADR-0149: keys on, off, taken and regained go to the shell's log; on a Mac, the key apps running.
       log: (event, fields) => shellLog?.log(event, fields),
       ...(process.platform === 'darwin' ? { keyApps: macKeyApps } : {}),
+      // ADR-0201: a Compass quick-question key goes to the overlay, whose Compass panel asks the question.
+      sendCompassQuick: (number) =>
+        compact?.window()?.webContents.send(COMPASS_QUICK_CHANNEL, number),
     });
     // The compact live window and screen-share protection (Day 5); the shell remembers the
     // window's position and size and the protection setting in its own small file.
@@ -1118,11 +1122,17 @@ function start(): void {
       // The overlay is gone: never leave the user with the main window still minimised.
       onClosed: () => {
         snap.close();
+        // ADR-0201: the closed overlay's Compass panel no longer asks for its quick-question keys.
+        hotkeys?.setCompassQuick(false);
         // v1.3.0 (ADR-0055): a call from the panel's Connect card: the panel comes back instead, and
         // the main window closes itself once the notes are saved.
         if (mainWindow?.isMinimized() && !callWindowFromPanel) mainWindow.restore();
       },
-      onInteractiveChange: (active) => hotkeys?.setConflictKeysActive(active),
+      onInteractiveChange: (active) => {
+        hotkeys?.setConflictKeysActive(active);
+        // ADR-0201: the Compass quick-question keys only while the overlay is shown (hidden or closed releases them).
+        hotkeys?.setOverlayShown(active);
+      },
     });
     installCompactWindows(
       ipcMain,

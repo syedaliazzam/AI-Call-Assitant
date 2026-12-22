@@ -491,6 +491,47 @@ describe('createDesktopPlatform: the Compass key', () => {
   });
 });
 
+// ADR-0201: the Compass quick-question keys from any app, for the overlay's panel.
+describe('createDesktopPlatform: the Compass quick-question keys', () => {
+  it('asks the shell at once (no wait for the call keys) and passes its answer and presses on', async () => {
+    let listener: ((number: number) => void) | null = null;
+    const stopShell = vi.fn();
+    const setCompassQuickKeys = vi.fn(async (on: boolean) => (on ? true : null));
+    const platform = createDesktopPlatform({
+      version: '1.7.27',
+      os: 'windows',
+      setCompassQuickKeys,
+      onCompassQuick: (handler) => {
+        listener = handler;
+        return stopShell;
+      },
+    });
+    expect(await platform.setCompassQuickKeys(true)).toBe(true);
+    expect(setCompassQuickKeys).toHaveBeenCalledExactlyOnceWith(true);
+    expect(await platform.setCompassQuickKeys(false)).toBeNull();
+    const handler = vi.fn();
+    const stop = platform.onCompassQuick(handler);
+    listener!(3);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(3);
+    stop();
+    expect(stopShell).toHaveBeenCalledOnce();
+  });
+
+  it('an older shell (no methods) or a failing one holds nothing and sends nothing', async () => {
+    const old = createDesktopPlatform({ version: '1.7.26', os: 'windows' });
+    expect(await old.setCompassQuickKeys(true)).toBeNull();
+    expect(() => old.onCompassQuick(vi.fn())()).not.toThrow();
+    const failing = createDesktopPlatform({
+      version: '1.7.27',
+      os: 'windows',
+      setCompassQuickKeys: vi.fn(async () => {
+        throw new Error('ipc');
+      }),
+    });
+    expect(await failing.setCompassQuickKeys(true)).toBeNull();
+  });
+});
+
 describe("createDesktopPlatform: the link's one-time code (ADR-0052)", () => {
   it('passes a well-formed code from a 1.3.0 shell, and nothing else', async () => {
     const code = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';

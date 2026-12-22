@@ -636,6 +636,30 @@ export function createDesktopPlatform(bridge: KiteDesktopApi): DesktopPlatform {
         )
         .catch(() => null);
     },
+    /**
+     * ADR-0201: the Compass quick-question keys from every app, asked for by the overlay's Compass panel. Not chained
+     * to callKeysOn: the overlay's page never turns the call's keys on (the call page does), and the shell keeps the
+     * request until they are on. Older shells (no method) hold nothing.
+     *
+     * @param on True while the panel is open and Compass is usable.
+     * @returns True when all five are held, false when another app holds some, null when none is held or unknown.
+     */
+    setCompassQuickKeys(on: boolean) {
+      if (!bridge.setCompassQuickKeys) return Promise.resolve(null);
+      return bridge
+        .setCompassQuickKeys(on)
+        .then((held) => (typeof held === 'boolean' ? held : null))
+        .catch(() => null);
+    },
+    /**
+     * ADR-0201: presses of the Compass quick-question keys (older shells send none).
+     *
+     * @param handler Gets the question's number, 1 to 5.
+     * @returns Stops listening.
+     */
+    onCompassQuick(handler: (number: number) => void) {
+      return bridge.onCompassQuick?.(handler) ?? (() => undefined);
+    },
 
     /**
      * ADR-0101: the desktop app holds the voice shortcut from every app: nothing to tell.

@@ -10,11 +10,13 @@
  *          question. ADR-0199: from top to bottom the header, the messages (all the room that is left), the five quick
  *          questions (buttons, and Ctrl+1 to Ctrl+5 / ⌘1 to ⌘5 while the panel has the focus) and a one-line input bar
  *          that grows to three lines. The panel is a size container, so it tightens by its own width and height.
+ *          ADR-0201: in the desktop app the same keys work from any app while the panel is open and Compass is usable
+ *          (./useCompassQuickKeys.ts); a press asks as the button does, and nothing while a reply streams.
  * Used by: src/features/live/CompactView.tsx
  * Depends on: @kite/shared, React, src/core/compass/callStatus.ts, src/core/compass/quickQuestions.ts,
  *             src/platform/keymap.ts (compassQuickNumber), src/ui/Tooltip.tsx, ./CompassStatusPill.tsx (useStatusNow),
- *             ./CompassModelPicker.tsx, ./parts.tsx (ownResizeObserver)
- * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196, ADR-0199
+ *             ./CompassModelPicker.tsx, ./parts.tsx (ownResizeObserver), ./useCompassQuickKeys.ts
+ * Architecture: docs/decisions/ADR-0180-manual-compass-side-chat.md, ADR-0187, ADR-0196, ADR-0199, ADR-0201
  */
 'use client';
 
@@ -35,6 +37,7 @@ import { Tooltip } from '@/ui/Tooltip';
 import { CompassModelPicker } from './CompassModelPicker';
 import { useStatusNow } from './CompassStatusPill';
 import { ownResizeObserver } from './parts';
+import { useCompassQuickKeys } from './useCompassQuickKeys';
 
 /**
  * How long typing must pause before the draft is copied to the call window, ms. Each keystroke stays in this
@@ -42,6 +45,12 @@ import { ownResizeObserver } from './parts';
  * letters. The draft is also copied at once when the panel closes or swaps with Transcript.
  */
 export const DRAFT_SYNC_MS = 300;
+
+/**
+ * ADR-0201: the shortest time between two quick questions asked by key, ms. The reply's "streaming" state needs a
+ * moment to come back from the call page; a held key repeats faster than that.
+ */
+export const QUICK_KEY_GAP_MS = 800;
 
 /**
  * What the panel says for each failure (ADR-0180 fixes, C-05), and whether asking again can help: only a busy,
@@ -260,6 +269,21 @@ export function CompassChatPanel({
   const send = (text: string) => {
     if (text.trim() && state.status !== 'streaming') onMessage(text);
   };
+  // ADR-0201: when a quick question was last asked by key (performance.now()). The reply's "streaming" state comes
+  // back from the call page a moment later, so a second press (a held key, or the same press heard twice) in that
+  // moment is dropped here.
+  const lastQuickAt = useRef(-Infinity);
+  /**
+   * ADR-0201: whether a quick-question key comes too soon after the last one; records it when it does not.
+   *
+   * @returns True to drop this press.
+   */
+  const quickTooSoon = () => {
+    const now = performance.now();
+    if (now - lastQuickAt.current < QUICK_KEY_GAP_MS) return true;
+    lastQuickAt.current = now;
+    return false;
+  };
   /** Sends what is typed and empties the box and the call window's copy. */
   const sendDraft = () => {
     if (!draft.trim() || state.status === 'streaming' || !state.enabled) return;
@@ -300,11 +324,24 @@ export function CompassChatPanel({
     if (!quick) return;
     // Also for a held key or a busy panel: a browser would change tabs on it.
     event.preventDefault();
-    if (event.repeat) return;
+    if (event.repeat || quickTooSoon()) return;
     // A focused quick button is about to be disabled, which would drop the focus and, with it, these keys.
     input.current?.focus();
     send(quick.question);
   };
+  /**
+   * ADR-0201: a quick-question key held by the desktop app from any app (the meeting keeps the keyboard). It asks the
+   * same question the button does, through the same send(); nothing while a reply streams or Compass is not usable.
+   * The focus is left where it is: the meeting keeps the keyboard.
+   *
+   * @param number The question's number, 1 to 5.
+   */
+  const onGlobalQuick = (number: number) => {
+    const quick = COMPASS_QUICK_QUESTIONS[number - 1];
+    if (!quick || !state.enabled || state.status === 'streaming' || quickTooSoon()) return;
+    send(quick.question);
+  };
+  useCompassQuickKeys(state.enabled, onGlobalQuick);
   return (
     <section
       ref={panel}
