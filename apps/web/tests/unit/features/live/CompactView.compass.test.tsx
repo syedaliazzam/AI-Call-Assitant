@@ -29,6 +29,9 @@ vi.mock('@/platform', async (importOriginal) => ({
     hotkeyModifier: () => 'Ctrl',
     checkHotkeys: async () => [],
     releaseOverlayFocus: () => undefined,
+    // ADR-0201: the Compass panel asks for its quick-question keys (none held in these tests).
+    setCompassQuickKeys: async () => null,
+    onCompassQuick: () => () => undefined,
   }),
   isMacComputer: () => false,
 }));
