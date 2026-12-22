@@ -584,6 +584,17 @@ export interface HotkeyDeps {
 /** ADR-0149: during a call, keys another app holds are tried again this often, ms. */
 export const RETRY_TAKEN_MS = 10_000;
 
+/** ADR-0201: what the quick-key handler uses of the page that asked (its webContents). */
+interface AskingPage {
+  /**
+   * Listens for one of the page's events.
+   *
+   * @param name     The event ('did-navigate', 'destroyed').
+   * @param listener Called when it happens.
+   */
+  on(name: string, listener: () => void): unknown;
+}
+
 /**
  * Wires the global shortcuts: the page turns them on and off over IPC, presses are forwarded
  * to the page, and the caller releases them when the app quits.
@@ -654,10 +665,24 @@ export function installHotkeys(deps: HotkeyDeps): HotkeyController {
     }
     return status;
   });
+  // ADR-0201: pages that asked for the quick-question keys, each watched once for a reload or its end.
+  const quickAskers = new WeakSet<object>();
   // ADR-0201: the overlay's page asks for the Compass quick-question keys while its Compass panel is open and usable.
   deps.ipcMain.handle(COMPASS_QUICK_KEYS_CHANNEL, (event, on: unknown) => {
     if (!isKiteSender(event, deps.allowedOrigin)) {
       throw new Error('Hotkeys can only be changed by the Kite page');
+    }
+    // A reload, a navigation or the page's end drops its request: its panel's clean-up never runs then, and the keys
+    // must not stay held for a panel that is gone. A new page that shows the panel asks again.
+    const sender = (event as { sender?: Partial<AskingPage> }).sender;
+    if (on === true && sender && typeof sender.on === 'function' && !quickAskers.has(sender)) {
+      quickAskers.add(sender);
+      /** Releases the keys for the page that asked (it reloaded, navigated or ended). */
+      const drop = () => {
+        controller.setCompassQuick(false);
+      };
+      sender.on('did-navigate', drop);
+      sender.on('destroyed', drop);
     }
     const before = controller.compassQuickHeld().length;
     const held = controller.setCompassQuick(on === true);

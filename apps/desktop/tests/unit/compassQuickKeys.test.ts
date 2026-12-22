@@ -251,6 +251,31 @@ describe('installHotkeys: the Compass quick-question keys channel (ADR-0201)', (
     expect(quickKeysIn(held)).toEqual([]);
   });
 
+  it('releases the keys when the asking page reloads or ends (its clean-up never runs then)', () => {
+    const { handlers, held, controller } = install();
+    const listeners = new Map<string, (() => void)[]>();
+    const sender = {
+      on: vi.fn((name: string, listener: () => void) => {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+      }),
+    };
+    const asking = { ...page, sender };
+    controller.setOverlayShown(true);
+    handlers.get(SET_HOTKEYS_CHANNEL)!(page, true);
+    handlers.get(COMPASS_QUICK_KEYS_CHANNEL)!(asking, true);
+    expect(quickKeysIn(held)).toEqual([...COMPASS_QUICK_HOTKEYS]);
+    // Asking again does not add more listeners.
+    handlers.get(COMPASS_QUICK_KEYS_CHANNEL)!(asking, true);
+    expect(sender.on).toHaveBeenCalledTimes(2);
+    listeners.get('did-navigate')![0]!();
+    expect(quickKeysIn(held)).toEqual([]);
+    // The reloaded page shows the panel again and asks again.
+    handlers.get(COMPASS_QUICK_KEYS_CHANNEL)!(asking, true);
+    expect(quickKeysIn(held)).toEqual([...COMPASS_QUICK_HOTKEYS]);
+    listeners.get('destroyed')![0]!();
+    expect(quickKeysIn(held)).toEqual([]);
+  });
+
   it('takes only a true as asking, and refuses any other page', () => {
     const { handlers, held, controller } = install();
     controller.setOverlayShown(true);
