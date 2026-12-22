@@ -43,6 +43,7 @@ import {
   ANSWER_MAX_SHARE,
   ANSWER_TYPICAL_HEIGHT,
   answerMaxHeight,
+  assertOverlayTopmost,
   OVERLAY_ANSWER_FIT_VERSION,
   compactUrl,
   compactWindowOptions,
@@ -188,9 +189,14 @@ class FakeWindow {
  *
  * @param initial Store contents.
  * @param snap    The snap zones, where a test needs them (ADR-0197).
+ * @param platform The operating system (ADR-0202: a Mac where a test needs one).
  * @returns The controller, the store and the protection.
  */
-function setup(initial: ShellSettings = {}, snap?: OverlayDragWatcher) {
+function setup(
+  initial: ShellSettings = {},
+  snap?: OverlayDragWatcher,
+  platform: NodeJS.Platform = 'win32',
+) {
   const store = memoryStore(initial);
   const protection = createProtection(store, 'win32', '10.0.26200');
   const compact = createCompactWindows({
@@ -203,7 +209,7 @@ function setup(initial: ShellSettings = {}, snap?: OverlayDragWatcher) {
     kiteUrl: KITE,
     preloadPath: '/app/preload.js',
     appVersion: '0.1.0',
-    platform: 'win32',
+    platform,
     store,
     protection,
     ...(snap ? { snap } : {}),
@@ -379,6 +385,55 @@ describe('floatOverFullScreen (ADR-0111)', () => {
     });
     window.setVisibleOnAllWorkspaces.mockClear();
     floatOverFullScreen(window, 'win32');
+    expect(window.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('ADR-0202: no blink from the Mac full-screen float', () => {
+  it('assertOverlayTopmost: on a Mac the Spaces flags without the process-type switch; elsewhere none', () => {
+    const window = { setAlwaysOnTop: vi.fn(), setVisibleOnAllWorkspaces: vi.fn() };
+    assertOverlayTopmost(window, 'darwin');
+    expect(window.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating');
+    expect(window.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
+    window.setVisibleOnAllWorkspaces.mockClear();
+    assertOverlayTopmost(window, 'win32');
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+    expect(window.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('on a Mac the switch (which hides the window for a moment) runs once per overlay, not on focus or the timer', () => {
+    vi.useFakeTimers();
+    const { compact } = setup({}, undefined, 'darwin');
+    compact.open('s1');
+    const window = FakeWindow.created.at(-1)!;
+    window.emit('ready-to-show');
+    // A drag starts with a click that focuses the overlay; the 2 s reassert runs throughout.
+    window.emit('focus');
+    window.emit('blur');
+    window.emit('show');
+    vi.advanceTimersByTime(10_000);
+    const calls = window.setVisibleOnAllWorkspaces.mock.calls as unknown as [
+      boolean,
+      { visibleOnFullScreen?: boolean; skipTransformProcessType?: boolean },
+    ][];
+    const switching = calls.filter(([, options]) => options.skipTransformProcessType !== true);
+    expect(switching).toEqual([[true, { visibleOnFullScreen: true }]]);
+    // The reasserts still happened (the flags and the level), only without the switch.
+    expect(calls.length).toBeGreaterThan(5);
+    expect(calls.every(([visible, options]) => visible && options.visibleOnFullScreen)).toBe(true);
+  });
+
+  it('on Windows it never calls the Mac-only API', () => {
+    vi.useFakeTimers();
+    const { compact } = setup();
+    compact.open('s1');
+    const window = FakeWindow.created.at(-1)!;
+    window.emit('ready-to-show');
+    window.emit('focus');
+    vi.advanceTimersByTime(4_000);
     expect(window.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
   });
 });
