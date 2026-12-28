@@ -193,6 +193,7 @@ describe('open models for a listed account', () => {
   it.each([
     ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro', 'low'],
     ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214', 'none'],
+    ['qwen4-35b', 'qwen/qwen4-35b-a3b', 'none'],
   ])('answers questions, presses and screenshots with %s', async (choice, id, effort) => {
     fetchSpy.mockImplementation(async () => providerReply());
     for (const body of requestsFor(choice)) {

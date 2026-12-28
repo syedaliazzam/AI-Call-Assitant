@@ -66,7 +66,7 @@ export type AnswerModel =
  * choices.
  * - `kimi-k3.1-pro`: Moonshot's Kimi K3.1 Pro, through OpenRouter.
  * - `deepseek-v4.1-flash`: DeepSeek V4.1 Flash (the 14 Dec 2026 snapshot), through OpenRouter.
- * - `qwen4-35b`: Alibaba's Qwen4 35B A3B, through Alibaba Model Studio (Singapore).
+ * - `qwen4-35b`: Alibaba's Qwen4 35B A3B, through OpenRouter.
  */
 export type OpenLiveModel = 'kimi-k3.1-pro' | 'deepseek-v4.1-flash' | 'qwen4-35b';
 
@@ -232,8 +232,8 @@ export function isHiddenModel(model: AnswerModel): boolean {
  * third-party providers, each with its own usage count. ADR-0163: no answer was sent to 'openai' any more; the
  * value stayed so a stored GPT choice and the old usage counts still read. ADR-0191: the OpenAI live choices
  * (GptLiveModel) are served by 'openai' again, with their own key, for the rollout's accounts only. ADR-0204: the
- * open models are served by 'openrouter' (Kimi, DeepSeek) and 'alibaba' (Qwen); their answers count towards the
- * daily limit but have no usage column of their own.
+ * open models are served by 'openrouter'; their answers count towards the daily limit but have no usage column of
+ * their own. 'alibaba' (Alibaba Model Studio) serves no choice today: its account could not be activated.
  */
 export type AnswerProvider = 'claude' | 'groq' | 'gemini' | 'openai' | 'openrouter' | 'alibaba';
 
@@ -252,7 +252,6 @@ export function providerOf(model: AnswerModel): AnswerProvider {
   // ADR-0191: the OpenAI live choices.
   if (isGptLiveModel(model)) return 'openai';
   // ADR-0204: the open models.
-  if (model === 'qwen4-35b') return 'alibaba';
   if (isOpenLiveModel(model)) return 'openrouter';
   return 'claude';
 }

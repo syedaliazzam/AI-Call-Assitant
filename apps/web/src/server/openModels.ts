@@ -1,8 +1,9 @@
 /**
  * File: apps/web/src/server/openModels.ts
  * Purpose: The ONLY place live answers talk to the open models' providers (ADR-0204): OpenRouter (Kimi K3.1 Pro,
- *          DeepSeek V4.1 Flash) and Alibaba Model Studio (Qwen4 35B). Streams a live answer from the same prompt the
- *          Claude and GPT answers use, turned into OpenAI-style messages (both providers speak that format).
+ *          DeepSeek V4.1 Flash, Qwen4 35B). Streams a live answer from the same prompt the Claude and GPT answers
+ *          use, turned into OpenAI-style messages. Alibaba Model Studio speaks the same format and can serve a
+ *          choice by its `provider` alone; none uses it today (its account could not be activated).
  *          Also the table of what each choice sends and whether it is offered (OPEN_LIVE_SETTINGS).
  * Used by: app/api/answer/route.ts (through withFirstTokenFallback() in server/providerStream.ts),
  *          src/server/modelAccess.ts (which are offered), scripts/measure-open-models.ts
@@ -49,8 +50,8 @@ export const OPENROUTER_ROUTING = {
 
 /**
  * ADR-0204: each choice's exact model and settings, fixed here (as GPT_LIVE_SETTINGS) because each stored choice
- * names one measured model and setting. Kimi and DeepSeek are offered by the owner's decision of 29 Dec 2026, for
- * testing on live calls, although neither passed the ADR's gate; Qwen is not, because it could not be called.
+ * names one exact model and setting. All three are offered by the owner's decisions of 29 Dec 2026, for testing on
+ * live calls: Kimi and DeepSeek did not pass the ADR's gate, and Qwen was never measured against it.
  */
 export const OPEN_LIVE_SETTINGS: Readonly<Record<OpenLiveModel, OpenLiveSetting>> = {
   'kimi-k3.1-pro': {
@@ -70,12 +71,12 @@ export const OPEN_LIVE_SETTINGS: Readonly<Record<OpenLiveModel, OpenLiveSetting>
     offered: true,
   },
   'qwen4-35b': {
-    provider: 'alibaba',
-    model: 'qwen4-35b-a3b',
-    // Qwen4 thinks unless told not to (Alibaba's docs, "deep thinking").
-    extra: { enable_thinking: false },
+    provider: 'openrouter',
+    model: 'qwen/qwen4-35b-a3b',
+    // Qwen4 thinks unless told not to (OpenRouter lists its default effort as 'high').
+    extra: { reasoning: { effort: 'none' }, provider: OPENROUTER_ROUTING },
     firstTokenMs: FIRST_TOKEN_MS,
-    offered: false,
+    offered: true,
   },
 };
 
