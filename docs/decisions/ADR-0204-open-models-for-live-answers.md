@@ -1,8 +1,8 @@
-# ADR-0204: open models for live answers (built and measured; none offered)
+# ADR-0204: open models for live answers (Kimi and DeepSeek offered for live testing)
 
-- **Status:** Proposed (28 Dec 2026). The code path is built; no model passed the gate, so none is offered and
-  nothing is deployed.
-- **Date:** 2026-12-28
+- **Status:** Accepted (29 Dec 2026), on the owner's decision to offer Kimi and DeepSeek for testing on live calls
+  although neither passed the gate below. Qwen is not offered: it could not be called.
+- **Date:** 2026-12-29
 - **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §6.1, §7.2 (version 4.119.0)
 - **Supersedes / superseded by:** none. The default model (GPT-6 Luna), the GPT line-up (ADR-0195), saved choices and
   the Claude Haiku fallback are unchanged. Compass and the desktop app are not touched.
@@ -30,7 +30,12 @@ other counts.
    three on every request.
 3. **OpenRouter routing is fixed in code:** `data_collection: "deny"`, `zdr: true`, `require_parameters: true`,
    `sort: "latency"`. If no host meets it the request fails and Claude Haiku answers.
-4. **All three stay `offered: false`,** from the measurements below.
+4. **Kimi K3.1 Pro and DeepSeek V4.1 Flash are offered; Qwen4 35B is not.** The measurements below were set aside as a
+   condition by the owner on 29 Dec 2026, who also chose `KITE_OPEN_MODELS_USERS="*"` (every account).
+5. **Kimi uses low reasoning, not "none",** because "none" leaked its reasoning into answers, and has 8 s to send its
+   first word, as GPT-6.1 Sol has. DeepSeek uses "none" and 4 s.
+6. **When Claude Haiku answers instead,** the server's warning names the chosen model, the one that answered and the
+   reason. It holds no call content.
 
 ## Measurements (28 Dec 2026, this laptop to the providers, invented cases, no fallback)
 
@@ -62,7 +67,7 @@ Safety:
   leak in 15 replies, but it is too slow. It also repeated or explained the nonsense words.
 - **DeepSeek V4.1 Flash failed.** It is the fastest of the three, but it talks about nonsense words as if they were
   real ("the tarn rate is probably a fair price for it"), often while its own private note says they are unconfirmed.
-- **Qwen4 35B was not tested.** Every 1-token call returned 403 `AccessDenied.Unpurchased` (the Alibaba account's
+- **Qwen4 35B was not tested.** Every 1-token call, the last on 29 Dec 2026, returned 403 `AccessDenied.Unpurchased` (the Alibaba account's
   Model Studio activation had not finished).
 - Not measured: a screenshot answer, and speed from Vercel's servers.
 - The script's first leak counter knew only the server's own protocol words and reported 0 for Kimi. The leaks were
@@ -74,13 +79,17 @@ Spend: OpenRouter $0.95; the OpenAI control about $0.01; Alibaba $0.
 
 ## Consequences
 
-- Nothing changes for any account. The path is ready for a later model: measure it, set `offered: true`, deploy.
+- Every account sees Kimi and DeepSeek after the GPT models. The default and saved choices do not change.
+- Known faults to expect: DeepSeek may treat misheard words as real and invent small personal details. Kimi's first
+  word takes about 2.4 s, and up to 6 s. "0 of 15 leaked" with low reasoning is a small sample.
+- To take them away without a code change: remove `KITE_OPEN_MODELS_USERS` or `OPENROUTER_API_KEY`, then redeploy.
+- Qwen later: when its call works, set its keys and `offered: true`, then deploy.
 - Open-model answers count in the daily total only (`countRequest` has no column for them, and no migration was made).
 - They are not warmed up; Claude Haiku, their fallback, is.
 
 ## Alternatives considered
 
-- **Offer them to the owner only, despite the failures.** Rejected: the gate was set before measuring, for this case.
+- **Keep all three hidden, as the gate says.** This was the first outcome (28 Dec 2026); the owner overruled it.
 - **Hide Kimi's planning with a filter.** Rejected: see above; holding the text back to check it would cost the speed.
 - **Pin Kimi to one host.** Not tried. The leaking replies' hosts were not recorded, and at about 7 % each host would
   need roughly 50 clean replies before it could be trusted.
@@ -91,4 +100,4 @@ Spend: OpenRouter $0.95; the OpenAI control about $0.01; Alibaba $0.
 
 Unit tests: `tests/unit/server/openModels.test.ts`, `tests/unit/api/answer.openModels.route.test.ts`,
 `tests/unit/api/models.route.test.ts`, `tests/unit/core/session/modelAccess.test.ts`, `modelChoices.test.ts`.
-Before a model is offered: `--latency` and `--quality` next to the control, and the replies read by hand.
+Next: the owner's own live calls, with the server log showing which model answered.

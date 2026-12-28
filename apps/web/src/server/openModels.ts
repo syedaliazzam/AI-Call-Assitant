@@ -6,7 +6,7 @@
  *          Also the table of what each choice sends and whether it is offered (OPEN_LIVE_SETTINGS).
  * Used by: app/api/answer/route.ts (through withFirstTokenFallback() in server/providerStream.ts),
  *          src/server/modelAccess.ts (which are offered), scripts/measure-open-models.ts
- * Depends on: the server's fetch, src/server/providerStream.ts, src/server/openaiLive.ts (toOpenAIMessages() only),
+ * Depends on: the server's fetch, src/server/providerStream.ts, src/server/openaiLive.ts (toOpenAIMessages(), the longer wait),
  *             src/server/claude.ts (ReplyResult), @anthropic-ai/sdk (prompt types only), @kite/shared (OpenLiveModel)
  * Architecture: docs/decisions/ADR-0204-open-models-for-live-answers.md; architecture §6.1, §7.2
  *
@@ -17,8 +17,8 @@ import 'server-only';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { OpenLiveModel } from '@kite/shared';
 import type { ReplyResult } from './claude';
-import { toOpenAIMessages } from './openaiLive';
-import { postJson, readSseJson, toStopReason } from './providerStream';
+import { SLOW_GPT_FIRST_TOKEN_MS, toOpenAIMessages } from './openaiLive';
+import { FIRST_TOKEN_MS, postJson, readSseJson, toStopReason } from './providerStream';
 
 /** ADR-0204: what one open-model choice sends. */
 export interface OpenLiveSetting {
@@ -28,7 +28,9 @@ export interface OpenLiveSetting {
   model: string;
   /** The request fields only this choice needs: the lowest reasoning it takes and, on OpenRouter, the routing. */
   extra: Readonly<Record<string, unknown>>;
-  /** True once it passed ADR-0204's measurements. False: in no list, and never answered by it. */
+  /** How long it has to send its first text before Claude Haiku answers instead (ms), as for the GPT models. */
+  firstTokenMs: number;
+  /** True: listed for the accounts in KITE_OPEN_MODELS_USERS. False: in no list, and never answered by it. */
   offered: boolean;
 }
 
@@ -47,28 +49,32 @@ export const OPENROUTER_ROUTING = {
 
 /**
  * ADR-0204: each choice's exact model and settings, fixed here (as GPT_LIVE_SETTINGS) because each stored choice
- * names one measured model and setting. `offered` is set by the measurements in the ADR. On 28 Dec 2026 none passed:
- * Kimi wrote its private reasoning into 6 of 85 answers, DeepSeek treated garbled words as real, and Qwen could not
- * be called.
+ * names one measured model and setting. Kimi and DeepSeek are offered by the owner's decision of 29 Dec 2026, for
+ * testing on live calls, although neither passed the ADR's gate; Qwen is not, because it could not be called.
  */
 export const OPEN_LIVE_SETTINGS: Readonly<Record<OpenLiveModel, OpenLiveSetting>> = {
   'kimi-k3.1-pro': {
     provider: 'openrouter',
     model: 'moonshotai/kimi-k3.1-pro',
-    extra: { reasoning: { effort: 'none' }, provider: OPENROUTER_ROUTING },
-    offered: false,
+    // Not 'none': with it Kimi wrote its private reasoning into 6 of 85 answers. With 'low' the reasoning arrives in
+    // its own field, which is never read (0 of 15 leaked), but the first word takes up to 6.2 s: so the 8 s wait.
+    extra: { reasoning: { effort: 'low' }, provider: OPENROUTER_ROUTING },
+    firstTokenMs: SLOW_GPT_FIRST_TOKEN_MS,
+    offered: true,
   },
   'deepseek-v4.1-flash': {
     provider: 'openrouter',
     model: 'deepseek/deepseek-v4.1-flash-1214',
     extra: { reasoning: { effort: 'none' }, provider: OPENROUTER_ROUTING },
-    offered: false,
+    firstTokenMs: FIRST_TOKEN_MS,
+    offered: true,
   },
   'qwen4-35b': {
     provider: 'alibaba',
     model: 'qwen4-35b-a3b',
     // Qwen4 thinks unless told not to (Alibaba's docs, "deep thinking").
     extra: { enable_thinking: false },
+    firstTokenMs: FIRST_TOKEN_MS,
     offered: false,
   },
 };

@@ -192,7 +192,7 @@ interface ThirdParty {
   model: string;
   /** ADR-0191: the GPT live choice's reasoning setting (OpenAI only). */
   reasoning?: OpenAIReasoning;
-  /** ADR-0195: how long it may take to send its first text before Claude Haiku answers (OpenAI only). */
+  /** ADR-0195: how long it may take to send its first text before Claude Haiku answers (OpenAI; ADR-0204: the open models). */
   firstTokenMs?: number;
   /** ADR-0204: the open-model choice and its provider's address (OpenRouter and Alibaba only). */
   open?: {
@@ -275,6 +275,7 @@ function thirdPartyFor(
       provider: setting.provider,
       apiKey: env.apiKey,
       model: setting.model,
+      firstTokenMs: setting.firstTokenMs,
       open: { choice: chosen, baseUrl: env.baseUrl },
     };
   }
@@ -701,6 +702,9 @@ async function respond(
                   mode,
                   provider: third.provider,
                   model: third.model,
+                  // ADR-0204: the choice made and the model that answers instead, so the log shows both.
+                  chosen,
+                  answeredBy: model,
                   reason,
                   status: error instanceof ProviderError ? error.status : undefined,
                   error: error instanceof Error ? error.name : undefined,

@@ -96,11 +96,11 @@ describe('streamOpenModelReply', () => {
   });
 
   it.each([
-    ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
-    ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214'],
+    ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro', 'low'],
+    ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214', 'none'],
   ] as const)(
-    'sends %s to OpenRouter with thinking off and the privacy routing',
-    async (choice, id) => {
+    'sends %s to OpenRouter with its reasoning setting and the privacy routing',
+    async (choice, id, effort) => {
       const { url, init, body } = await ask(choice, reply());
       expect(url).toBe(`${OPENROUTER_BASE_URL}/chat/completions`);
       expect((init.headers as Record<string, string>).authorization).toBe('Bearer or-key');
@@ -108,7 +108,7 @@ describe('streamOpenModelReply', () => {
         model: id,
         max_tokens: 700,
         stream: true,
-        reasoning: { effort: 'none' },
+        reasoning: { effort },
         provider: { data_collection: 'deny', zdr: true },
         messages: [
           { role: 'system', content: 'RULES' },
@@ -159,9 +159,15 @@ describe('openModelsFor', () => {
     expect(getOpenProviderEnv('alibaba', { DASHSCOPE_API_KEY: 'k' })).toBeNull();
   });
 
-  it('offers none of the three until one passes its measurements (ADR-0204)', () => {
-    // Kimi and DeepSeek failed on 28 Dec 2026 and Qwen could not be called: change this only with new measurements.
-    expect(OFFERED).toEqual([]);
+  it('offers Kimi and DeepSeek (the owner’s decision, 29 Dec 2026) and not Qwen, which cannot be called', () => {
+    expect(OFFERED).toEqual(['kimi-k3.1-pro', 'deepseek-v4.1-flash']);
+  });
+
+  it('gives Kimi low reasoning, which kept its reasoning out of the answer, and the longer wait', () => {
+    const { extra, firstTokenMs } = OPEN_LIVE_SETTINGS['kimi-k3.1-pro'];
+    expect(extra).toMatchObject({ reasoning: { effort: 'low' } });
+    expect(firstTokenMs).toBe(8_000);
+    expect(OPEN_LIVE_SETTINGS['deepseek-v4.1-flash'].firstTokenMs).toBe(4_000);
   });
 });
 

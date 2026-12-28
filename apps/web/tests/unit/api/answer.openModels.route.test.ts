@@ -191,9 +191,9 @@ describe('open models for a listed account', () => {
   });
 
   it.each([
-    ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
-    ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214'],
-  ])('answers questions, presses and screenshots with %s', async (choice, id) => {
+    ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro', 'low'],
+    ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214', 'none'],
+  ])('answers questions, presses and screenshots with %s', async (choice, id, effort) => {
     fetchSpy.mockImplementation(async () => providerReply());
     for (const body of requestsFor(choice)) {
       const text = await (await POST(post(body))).text();
@@ -204,7 +204,7 @@ describe('open models for a listed account', () => {
       const sent = JSON.parse(init.body);
       expect(sent).toMatchObject({
         model: id,
-        reasoning: { effort: 'none' },
+        reasoning: { effort },
         provider: { data_collection: 'deny', zdr: true },
       });
       expect(init.body).not.toContain('acct-u1');
@@ -236,6 +236,35 @@ describe('open models for a listed account', () => {
     expect(text).toMatch(/"fallback":"error"/);
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).toContain('"status":429');
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('SECRET');
+    // Which model was chosen, which one answered, and why.
+    expect(console.warn).toHaveBeenCalledWith(
+      'answer: openrouter fallback to haiku',
+      expect.objectContaining({
+        chosen: 'kimi-k3.1-pro',
+        model: 'moonshotai/kimi-k3.1-pro',
+        answeredBy: 'claude-haiku-5-5',
+        reason: 'error',
+      }),
+    );
+  });
+
+  it.each([
+    ['kimi-k3.1-pro', false],
+    ['deepseek-v4.1-flash', true],
+  ])('after 5 s without a word, %s has fallen back: %s', async (choice, fellBack) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fetchSpy.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return providerReply();
+      });
+      streamMock.mockImplementation(() => fakeMessageStream());
+      const reading = (await POST(post(requestsFor(choice)[0]))).text();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect((await reading).includes('"fallback":"timeout"')).toBe(fellBack);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('warms Claude Haiku only (its fallback)', async () => {
