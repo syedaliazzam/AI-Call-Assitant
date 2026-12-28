@@ -1602,6 +1602,7 @@ export function CompactView(props: CompactViewProps) {
               geminiAllowed={modelChoice.geminiAllowed}
               gptAllowed={modelChoice.gptAllowed}
               moreModels={modelChoice.moreModels}
+              openModels={modelChoice.openModels}
               left={modelLeft}
               onSelect={pickModel}
               onClose={() => setPopup(null)}

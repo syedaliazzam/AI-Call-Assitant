@@ -50,7 +50,7 @@ import { AutoAnswerSetting } from './AutoAnswerSetting';
 import { CallTimingLog } from './CallTimingLog';
 import { CompanySuggestionsSetting } from './CompanySuggestionsSetting';
 import { CompassSetting } from './CompassSetting';
-import { COMPASS_MANUAL_MIGRATION } from '@kite/shared';
+import { COMPASS_MANUAL_MIGRATION, type OpenLiveModel } from '@kite/shared';
 import { DataTransfer } from './DataTransfer';
 import { HotkeyList } from './HotkeyList';
 import { LearnedLessons } from './LearnedLessons';
@@ -133,6 +133,8 @@ export function Settings({ isAdmin }: SettingsProps) {
   // ADR-0195: true once the server says this account may use the Gemini models (a saved Gemini default then
   // shows as itself).
   const [gemini, setGemini] = useState(false);
+  // ADR-0204: the open models the server names for this account (listed last).
+  const [openModels, setOpenModels] = useState<readonly OpenLiveModel[]>([]);
   // ADR-0101: in a browser, where the voice shortcut works (null on the desktop app).
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   // ADR-0167: true once the server says this account may use Compass.
@@ -155,6 +157,7 @@ export function Settings({ isAdmin }: SettingsProps) {
       setMoreModels(access.moreModels);
       setGptLive(access.openai);
       setGemini(access.gemini);
+      setOpenModels(access.openModels ?? []);
       // ADR-0101: read after the page is on screen (the platform is a browser thing).
       setVoiceHint(getPlatform().voiceShortcutHint());
     });
@@ -235,9 +238,9 @@ export function Settings({ isAdmin }: SettingsProps) {
             </p>
             <Select
               label="Model"
-              options={modelOptions(moreModels, gptLive)}
+              options={modelOptions(moreModels, gptLive, openModels)}
               // ADR-0195: a saved default the list no longer offers shows as GPT-6 Luna.
-              value={chosenModel(defaults.model, { openai: gptLive, gemini })}
+              value={chosenModel(defaults.model, { openai: gptLive, gemini, openModels })}
               onChange={(model) => change({ model })}
             />
             <div className="grid gap-5 sm:grid-cols-3">

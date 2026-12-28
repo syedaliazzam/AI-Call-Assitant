@@ -16,7 +16,8 @@
  *               day-04-answers.md Stage 3; ADR-0095 (Groq as a third answer model, with Claude Haiku as
  *               its fallback: src/server/groq.ts); ADR-0099 (Google's Gemini as an answer model for
  *               the accounts in the rollout, screenshots included, with the same Claude Haiku fallback:
- *               src/server/gemini.ts, src/server/providerStream.ts); ADR-0163 (the GPT models are retired: a
+ *               src/server/gemini.ts, src/server/providerStream.ts); ADR-0204 (the open models, for the accounts in
+ *               KITE_OPEN_MODELS_USERS: src/server/openModels.ts); ADR-0163 (the GPT models are retired: a
  *               request for one is answered by Claude Haiku, and nothing here calls OpenAI); ADR-0188 (today's date in
  *               the tail; a question about the latest things is looked up on the web first: server/freshFacts.ts);
  *               ADR-0191 (the GPT live choices for the rollout's accounts, with their own key and the same Claude
@@ -39,9 +40,10 @@ import type {
   AnswerRequest,
   AnswerTimings,
   ModelTier,
+  OpenLiveModel,
 } from '@kite/shared';
 import { createHash } from 'node:crypto';
-import { dailyLimitMessage, isGptLiveModel, providerOf } from '@kite/shared';
+import { dailyLimitMessage, isGptLiveModel, isOpenLiveModel, providerOf } from '@kite/shared';
 import { getCachedSession, type AuthSession } from '@/server/auth';
 import {
   CLAUDE_TIMEOUT_MS,
@@ -67,7 +69,13 @@ import {
   withFreshFacts,
   type FreshLog,
 } from '@/server/freshFacts';
-import { getClaudeEnv, getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from '@/server/env';
+import {
+  getClaudeEnv,
+  getGeminiEnv,
+  getGroqEnv,
+  getOpenAILiveEnv,
+  getOpenProviderEnv,
+} from '@/server/env';
 import { streamGeminiReply, warmGemini } from '@/server/gemini';
 import { streamGroqReply } from '@/server/groq';
 import {
@@ -76,6 +84,7 @@ import {
   warmOpenAILive,
   type OpenAIReasoning,
 } from '@/server/openaiLive';
+import { OPEN_LIVE_SETTINGS, streamOpenModelReply } from '@/server/openModels';
 import {
   FIRST_TOKEN_MS,
   ProviderError,
@@ -94,7 +103,12 @@ import {
 } from '@/server/liveProtocol';
 import { HELLO_MAX_TOKENS, HELLO_MESSAGES, HELLO_SYSTEM } from '@/server/prompts/hello';
 import { SSE_HEADERS, toEventStream } from '@/server/sse';
-import { allowedModel, getGptLiveEnabled, getProviderEnabled } from '@/server/modelAccess';
+import {
+  allowedModel,
+  getGptLiveEnabled,
+  getProviderEnabled,
+  openModelsFor,
+} from '@/server/modelAccess';
 import { countRequest } from '@/server/usage';
 import { MAX_REQUEST_BYTES, parseAnswerRequest } from '@/server/validate';
 import { readRequestText } from '@/server/requestBody';
@@ -180,6 +194,13 @@ interface ThirdParty {
   reasoning?: OpenAIReasoning;
   /** ADR-0195: how long it may take to send its first text before Claude Haiku answers (OpenAI only). */
   firstTokenMs?: number;
+  /** ADR-0204: the open-model choice and its provider's address (OpenRouter and Alibaba only). */
+  open?: {
+    /** Which choice. */
+    choice: OpenLiveModel;
+    /** The provider's base address. */
+    baseUrl: string;
+  };
 }
 
 /**
@@ -198,7 +219,8 @@ function gptCacheKey(userId: string): string {
 /**
  * ADR-0095 and ADR-0099: whether a request goes to a third-party model, and which. Groq answers text questions
  * only ('answer' and 'chat' without an image); Gemini answers those, screenshots (any request with
- * an image) and warm-ups; ADR-0191: a GPT live choice the same as Gemini. Everything else (the hello test, Ask AI)
+ * an image) and warm-ups; ADR-0191: a GPT live choice the same as Gemini; ADR-0204: an open model the same but for
+ * warm-ups, which warm Claude Haiku (its fallback) only. Everything else (the hello test, Ask AI)
  * stays on Claude.
  *
  * @param chosen The model the request may use (after the switches).
@@ -243,6 +265,19 @@ function thirdPartyFor(
       firstTokenMs: setting.firstTokenMs,
     };
   }
+  // ADR-0204: an open model this account may use (allowedModel() moved every other request to the default).
+  if (isOpenLiveModel(chosen)) {
+    if (mode !== 'answer' && mode !== 'chat' && mode !== 'screenshot') return null;
+    const setting = OPEN_LIVE_SETTINGS[chosen];
+    const env = getOpenProviderEnv(setting.provider);
+    if (!env) return null;
+    return {
+      provider: setting.provider,
+      apiKey: env.apiKey,
+      model: setting.model,
+      open: { choice: chosen, baseUrl: env.baseUrl },
+    };
+  }
   return null;
 }
 
@@ -274,7 +309,8 @@ async function* warmReply(
     signal: options.signal,
   });
   const third = options.thirdParty;
-  if (!third || third.provider === 'groq') {
+  // ADR-0204: an open model is never warmed (thirdPartyFor() returns null for its warm-up).
+  if (!third || third.provider === 'groq' || third.open) {
     const result = await claude;
     options.onResponse();
     return result;
@@ -425,6 +461,8 @@ async function respond(
               ? await getProviderEnabled('gemini', session.user.id)
               : false,
           openai: getGptLiveEnabled(),
+          // ADR-0204: only for an open-model request, and only for the accounts that may use it.
+          ...(isOpenLiveModel(wanted) ? { open: openModelsFor(session.user.id) } : {}),
         });
   // ADR-0095: Groq answers text questions only; screenshots and anything with an image, warm-ups and the hello
   // test use Claude (Haiku for a Groq session, which is also what a Groq answer falls back to, so the warm-up
@@ -639,6 +677,8 @@ async function respond(
                   cacheKey: openaiCacheKey,
                 });
               }
+              // ADR-0204: an open model, with its provider's address.
+              if (third.open) return streamOpenModelReply({ ...input, ...third.open });
               return streamGroqReply(input);
             },
             () => {

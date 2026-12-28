@@ -60,6 +60,10 @@ describe('modelChoices (ADR-0195)', () => {
       ['gpt-6-luna', 'GPT-6 Luna (Recommended)'],
       ['gpt-5.6-sol', 'GPT-5.6 Sol'],
       ['gpt-6.1-sol', 'GPT-6.1 Sol'],
+      // ADR-0204: named for every account, listed only for the ones that may use them.
+      ['kimi-k3.1-pro', 'Kimi K3.1 Pro'],
+      ['deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
+      ['qwen4-35b', 'Qwen4 35B'],
     ]);
   });
 });
@@ -121,5 +125,31 @@ describe('modelOff', () => {
     // Until the server answers, every third-party model is off.
     expect(modelOff('gemini-lite', DEFAULT_MODEL_ACCESS)).toBe(true);
     expect(modelOff('gpt-6-luna', DEFAULT_MODEL_ACCESS)).toBe(true);
+  });
+});
+
+describe('the open models (ADR-0204)', () => {
+  const open = ['kimi-k3.1-pro', 'deepseek-v4.1-flash'] as const;
+  const access = { ...DEFAULT_MODEL_ACCESS, openai: true, openModels: open };
+
+  it('follow the GPT models, only the ones named for this account', () => {
+    expect(modelChoices(false, true, open).map((choice) => choice.label)).toEqual([
+      'GPT-6 Luna (Recommended)',
+      'GPT-5.6 Sol',
+      'GPT-6.1 Sol',
+      'Kimi K3.1 Pro',
+      'DeepSeek V4.1 Flash',
+    ]);
+    // None named: the very same list as before.
+    expect(modelChoices(false, true, [])).toBe(GPT_LIVE_CHOICES);
+  });
+
+  it('are the saved choice only while the account may use them, else the default', () => {
+    expect(chosenModel('kimi-k3.1-pro', access)).toBe('kimi-k3.1-pro');
+    expect(chosenModel('qwen4-35b', access)).toBe('gpt-6-luna');
+    expect(chosenModel('kimi-k3.1-pro', { openai: true, gemini: false })).toBe('gpt-6-luna');
+    expect(modelOff('kimi-k3.1-pro', access)).toBe(false);
+    expect(modelOff('qwen4-35b', access)).toBe(true);
+    expect(modelEntry('qwen4-35b').title).toBe('Qwen4 35B');
   });
 });

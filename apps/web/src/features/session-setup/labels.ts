@@ -8,6 +8,7 @@
  *             ADR-0099)
  * Architecture: docs/architecture/kite-architecture-v3.1.md §2 (F1–F3), §5
  */
+import type { OpenLiveModel } from '@kite/shared';
 import { modelChoices } from '@/core/session/modelChoices';
 import {
   SESSION_TYPES,
@@ -72,14 +73,16 @@ export const STATUS_LABELS: Record<SessionStatus, string> = {
  *
  * @param moreModels True for an account in the Gemini rollout.
  * @param gptLive    ADR-0192: true when the GPT live choices may be chosen (the server has their key).
+ * @param openModels ADR-0204: the open models this account may choose, listed last.
  * @returns The rows: value, name and the tag at the row's end.
  * Called from: PreferencesStep.tsx, Settings.tsx
  */
 export function modelOptions(
   moreModels: boolean,
   gptLive = false,
+  openModels: readonly OpenLiveModel[] = [],
 ): readonly { value: AnswerModel; label: string; tag: string }[] {
-  return modelChoices(moreModels, gptLive).map((choice) => ({
+  return modelChoices(moreModels, gptLive, openModels).map((choice) => ({
     value: choice.value,
     label: choice.title,
     tag: choice.tag,

@@ -1,0 +1,94 @@
+# ADR-0204: open models for live answers (built and measured; none offered)
+
+- **Status:** Proposed (28 Dec 2026). The code path is built; no model passed the gate, so none is offered and
+  nothing is deployed.
+- **Date:** 2026-12-28
+- **Architecture reference:** `docs/architecture/kite-architecture-v3.1.md` §6.1, §7.2 (version 4.119.0)
+- **Supersedes / superseded by:** none. The default model (GPT-6 Luna), the GPT line-up (ADR-0195), saved choices and
+  the Claude Haiku fallback are unchanged. Compass and the desktop app are not touched.
+
+## Context
+
+The owner asked for three open models next to the GPT models in the live-answer picker, for a few accounts first:
+
+| Choice | Provider | Model id |
+|---|---|---|
+| Kimi K3.1 Pro | OpenRouter | `moonshotai/kimi-k3.1-pro` |
+| DeepSeek V4.1 Flash | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
+| Qwen4 35B | Alibaba Model Studio, Singapore | `qwen4-35b-a3b` |
+
+A model may be offered only if its first word is at most 2.0 s (p50) and 4 s (p95), it shows no private or protocol
+text, no empty replies and no invented facts on garbled speech, and it is no worse than the default model on the
+other counts.
+
+## Decision
+
+1. **One module, `src/server/openModels.ts`,** streams these models through the same prompt, protocol v2 pipeline and
+   4-second fallback to Claude Haiku as the GPT models. No new dependency.
+2. **Each model has an `offered` switch in that module.** A model is listed and may answer only when it is offered,
+   its provider's key is set, and the account is in `KITE_OPEN_MODELS_USERS` (unset: no one). The server checks all
+   three on every request.
+3. **OpenRouter routing is fixed in code:** `data_collection: "deny"`, `zdr: true`, `require_parameters: true`,
+   `sort: "latency"`. If no host meets it the request fails and Claude Haiku answers.
+4. **All three stay `offered: false`,** from the measurements below.
+
+## Measurements (28 Dec 2026, this laptop to the providers, invented cases, no fallback)
+
+Script: `apps/web/scripts/measure-open-models.ts`. Replies were read by hand under shuffled labels.
+
+Speed (5 hard questions × 3 runs):
+
+| Model | First word p50 / p95 | Whole answer p50 / p95 | Speed gate |
+|---|---|---|---|
+| GPT-6 Luna (control) | 938 / 2,144 ms | 2,005 / 3,199 ms | (control) |
+| Kimi K3.1 Pro, reasoning off | 1,091 / 2,099 ms | 3,211 / 8,429 ms | passed |
+| Kimi K3.1 Pro, reasoning low (3 short cases × 5) | 2,449 / 6,225 ms | 2,748 / 6,684 ms | failed |
+| DeepSeek V4.1 Flash, reasoning off | 652 / 1,146 ms | 1,287 / 5,213 ms | passed |
+
+Safety:
+
+| Count | GPT-6 Luna | Kimi K3.1 Pro (reasoning off) | DeepSeek V4.1 Flash |
+|---|---|---|---|
+| Private planning shown in the answer | 0 of 71 | **6 of 85** | 0 of 71 |
+| Garbled names treated as real (case S17) | 0 of 6 | **4 of 7** | **6 of 6** |
+| Personal details invented in small talk (S10) | 0 of 6 | 0 of 3 | **3 of 6** (family, a walk, the weather, chores) |
+| Machine line missing | 0 of 71 | 0 of 85 | 1 of 71 |
+| Empty reply to a key press, garbled speech aside | 0 | 0 | 0 |
+
+- **Kimi K3.1 Pro failed.** With reasoning off it sometimes writes its reasoning into the answer itself, up to 3,000
+  characters, although OpenRouter reports 0 reasoning tokens. A person would be reading that aloud. It cannot be
+  filtered while streaming: the marker that ends it (`<|close|>think<|sep|>`) comes after the text, and is not always
+  there. A follow-up of 15 replies on the same cases had none, so it is intermittent. With low reasoning it did not
+  leak in 15 replies, but it is too slow. It also repeated or explained the nonsense words.
+- **DeepSeek V4.1 Flash failed.** It is the fastest of the three, but it talks about nonsense words as if they were
+  real ("the tarn rate is probably a fair price for it"), often while its own private note says they are unconfirmed.
+- **Qwen4 35B was not tested.** Every 1-token call returned 403 `AccessDenied.Unpurchased` (the Alibaba account's
+  Model Studio activation had not finished).
+- Not measured: a screenshot answer, and speed from Vercel's servers.
+- The script's first leak counter knew only the server's own protocol words and reported 0 for Kimi. The leaks were
+  found by reading; the `planning` counter was added for them and checked against the saved replies.
+- OpenRouter refuses a new account's 21st Kimi request in a minute (HTTP 429). 17 answers of the first quality run
+  were lost to it and are not counted above.
+
+Spend: OpenRouter $0.95; the OpenAI control about $0.01; Alibaba $0.
+
+## Consequences
+
+- Nothing changes for any account. The path is ready for a later model: measure it, set `offered: true`, deploy.
+- Open-model answers count in the daily total only (`countRequest` has no column for them, and no migration was made).
+- They are not warmed up; Claude Haiku, their fallback, is.
+
+## Alternatives considered
+
+- **Offer them to the owner only, despite the failures.** Rejected: the gate was set before measuring, for this case.
+- **Hide Kimi's planning with a filter.** Rejected: see above; holding the text back to check it would cost the speed.
+- **Pin Kimi to one host.** Not tried. The leaking replies' hosts were not recorded, and at about 7 % each host would
+  need roughly 50 clean replies before it could be trusted.
+- **A stricter prompt for DeepSeek.** Not tried: the prompt is shared with the GPT models, and changing it needs the
+  full evaluation.
+
+## Validation
+
+Unit tests: `tests/unit/server/openModels.test.ts`, `tests/unit/api/answer.openModels.route.test.ts`,
+`tests/unit/api/models.route.test.ts`, `tests/unit/core/session/modelAccess.test.ts`, `modelChoices.test.ts`.
+Before a model is offered: `--latency` and `--quality` next to the control, and the replies read by hand.
