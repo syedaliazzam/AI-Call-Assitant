@@ -23,7 +23,7 @@
 
 import { Check, Sparkles } from 'lucide-react';
 import { forwardRef, type RefObject } from 'react';
-import { GPT_LIVE_DEFAULT } from '@kite/shared';
+import { GPT_LIVE_DEFAULT, type OpenLiveModel } from '@kite/shared';
 import type { CompactState } from '@/core/live/liveChannel';
 import { modelChoices, modelEntry, modelOff as modelOffFor } from '@/core/session/modelChoices';
 import type { AnswerModel } from '@/core/storage/types';
@@ -56,6 +56,8 @@ export interface ModelAllowed {
   gptAllowed?: boolean | undefined;
   /** ADR-0099: true for an account in the Gemini rollout (the list shows the Gemini rows). */
   moreModels?: boolean | undefined;
+  /** ADR-0204: the open models this account may pick (absent: none, and none listed). */
+  openModels?: readonly OpenLiveModel[] | undefined;
 }
 
 /**
@@ -73,6 +75,7 @@ export function modelOff(model: AnswerModel, allowed: ModelAllowed): boolean {
     gemini: allowed.geminiAllowed === true,
     openai: allowed.gptAllowed === true,
     moreModels: allowed.moreModels === true,
+    openModels: allowed.openModels,
   });
 }
 
@@ -131,6 +134,8 @@ export function modelOf(
     // ADR-0191: the GPT live choices the same way.
     gptAllowed: state.gptAllowed === true,
     moreModels: state.moreModels === true,
+    // ADR-0204: the open models, when the live page names some.
+    ...(state.openModels ? { openModels: state.openModels } : {}),
   };
 }
 
@@ -147,6 +152,7 @@ const FOCUS = 'focus-visible:outline-none focus-visible:[box-shadow:var(--k-focu
  * @param props.geminiAllowed ADR-0099: false when the Gemini models are off.
  * @param props.gptAllowed   ADR-0191: false when the GPT live choices are off (ADR-0192: then not listed).
  * @param props.moreModels   ADR-0099: true to show the Gemini rows (an account in their rollout).
+ * @param props.openModels   ADR-0204: the open models to list after the GPT models.
  * @param props.onSelect     Called with a different, allowed choice.
  * @param props.onClose      Called after any choice (the menu or popover closes).
  * @returns The group.
@@ -160,6 +166,7 @@ export function ModelOptions({
   geminiAllowed = false,
   gptAllowed = false,
   moreModels = false,
+  openModels,
   onSelect,
   onClose,
 }: {
@@ -177,6 +184,8 @@ export function ModelOptions({
   gptAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
+  /** ADR-0204: the open models to list. */
+  openModels?: readonly OpenLiveModel[] | undefined;
   /** Called with a different, allowed choice. */
   onSelect: (model: AnswerModel) => void;
   /** Called after any choice. */
@@ -184,7 +193,7 @@ export function ModelOptions({
 }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-col py-0.5">
-      {modelChoices(moreModels, gptAllowed).map((choice) => {
+      {modelChoices(moreModels, gptAllowed, openModels).map((choice) => {
         const checked = choice.value === model;
         const off = modelOff(choice.value, {
           smartAllowed,
@@ -192,6 +201,7 @@ export function ModelOptions({
           geminiAllowed,
           gptAllowed,
           moreModels,
+          openModels,
         });
         const row = (
           <button
@@ -318,6 +328,8 @@ export interface ModelPopoverProps {
   gptAllowed?: boolean | undefined;
   /** ADR-0099: true to show the Gemini rows. */
   moreModels?: boolean | undefined;
+  /** ADR-0204: the open models to list. */
+  openModels?: readonly OpenLiveModel[] | undefined;
   /** Its left edge inside bar 1's box, px (under the chip, kept inside the window). */
   left: number;
   /** Called with a different, allowed choice. */
@@ -343,6 +355,7 @@ export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(functi
     geminiAllowed,
     gptAllowed,
     moreModels,
+    openModels,
     left,
     onSelect,
     onClose,
@@ -367,6 +380,7 @@ export const ModelPopover = forwardRef<HTMLDivElement, ModelPopoverProps>(functi
         geminiAllowed={geminiAllowed}
         gptAllowed={gptAllowed}
         moreModels={moreModels}
+        openModels={openModels}
         onSelect={onSelect}
         onClose={onClose}
       />

@@ -212,12 +212,16 @@ export function PreferencesStep({ draft, onChange }: PreferencesStepProps) {
                 label="Select model"
                 hideLabel
                 align="end"
-                options={modelOptions(access.moreModels, access.openai).map((option) => ({
-                  ...option,
-                  icon: <Sparkles aria-hidden="true" size={16} className="text-ui-muted" />,
-                  // ADR-0099: any choice that is off for this account (modelOff()).
-                  ...(modelOff(option.value, access) ? { disabled: true, tag: 'Turned off' } : {}),
-                }))}
+                options={modelOptions(access.moreModels, access.openai, access.openModels).map(
+                  (option) => ({
+                    ...option,
+                    icon: <Sparkles aria-hidden="true" size={16} className="text-ui-muted" />,
+                    // ADR-0099: any choice that is off for this account (modelOff()).
+                    ...(modelOff(option.value, access)
+                      ? { disabled: true, tag: 'Turned off' }
+                      : {}),
+                  }),
+                )}
                 // ADR-0195: a saved choice the list no longer offers shows as the default (GPT-6 Luna).
                 value={chosenModel(preferences.model, access)}
                 onChange={(model) => onChange({ preferences: { ...preferences, model } })}

@@ -5,13 +5,13 @@
  *          it says yes to the deeper model and no to Groq (ADR-0095) and to the Gemini models
  *          (ADR-0099) and the GPT live choices (ADR-0191): the server enforces every switch on every answer
  *          anyway, and the third-party models need a server key (and, for Gemini, the rollout) this
- *          account may not have.
+ *          account may not have. ADR-0204: the open models the server names for this account, or none.
  * Used by: src/features/session-setup/PreferencesStep.tsx, src/features/settings/Settings.tsx,
  *          src/features/live/LiveAnswers.tsx (the overlay's model switch, ADR-0094)
  * Depends on: @kite/shared (response type), the browser's fetch
  * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0095; ADR-0099; ADR-0163; ADR-0191; ADR-0192
  */
-import type { ModelAccessResponse } from '@kite/shared';
+import { isOpenLiveModel, type ModelAccessResponse, type OpenLiveModel } from '@kite/shared';
 
 /** Which answer models may be chosen now. */
 export interface AnswerModelAccess {
@@ -25,6 +25,8 @@ export interface AnswerModelAccess {
   gemini: boolean;
   /** ADR-0191, ADR-0192: true when the GPT live choices may be chosen (the server has their key). */
   openai: boolean;
+  /** ADR-0204: the open models this account may choose. Absent: none. */
+  openModels?: readonly OpenLiveModel[] | undefined;
 }
 
 /** What is assumed until (or when) the server cannot say: Smart on, every third-party model off. */
@@ -50,6 +52,10 @@ export async function answerModelAccess(
     const response = await fetchImpl('/api/models');
     if (!response.ok) return { ...DEFAULT_MODEL_ACCESS };
     const body = (await response.json()) as ModelAccessResponse;
+    // ADR-0204: only the ones this page knows (a newer server may name more).
+    const openModels = Array.isArray(body.openModels)
+      ? body.openModels.filter(isOpenLiveModel)
+      : [];
     return {
       smart: body.deepModel !== false,
       groq: body.groq === true,
@@ -58,6 +64,7 @@ export async function answerModelAccess(
       gemini: body.gemini === true,
       // ADR-0192: sent to every account; absent (an older server): false.
       openai: body.gptLive === true,
+      ...(openModels.length > 0 ? { openModels } : {}),
     };
   } catch {
     return { ...DEFAULT_MODEL_ACCESS };

@@ -10,7 +10,8 @@
  *          account's list while the server has their key (and left out of every list without it). ADR-0195: the
  *          GPT live models are the only live-answer choices while the server has their key (GPT-6 Luna
  *          Recommended, the default); without it, Claude Haiku only. A saved choice the list does not offer is
- *          read as the default (chosenModel()).
+ *          read as the default (chosenModel()). ADR-0204: the open models after the GPT models, only the ones the
+ *          server names for this account.
  * Used by: src/features/session-setup/labels.ts, src/features/session-setup/PreferencesStep.tsx,
  *          src/features/settings/Settings.tsx, src/features/review/SessionReview.tsx,
  *          src/features/live/overlay/ModelChoice.tsx, src/features/live/LiveAnswers.tsx
@@ -24,10 +25,12 @@
  */
 import {
   isHiddenModel,
+  isOpenLiveModel,
   isRetiredModel,
   liveAnswerModel,
   providerOf,
   type AnswerModel,
+  type OpenLiveModel,
 } from '@kite/shared';
 import type { AnswerModelAccess } from './modelAccess';
 
@@ -77,6 +80,10 @@ export const ROLLOUT_MODEL_CHOICES: readonly ModelChoiceEntry[] = [
   entry('gpt-6-luna', 'Luna', 'GPT-6 Luna', 'Recommended'),
   entry('gpt-5.6-sol', '5.6 Sol', 'GPT-5.6 Sol'),
   entry('gpt-6.1-sol', '6.1 Sol', 'GPT-6.1 Sol'),
+  // ADR-0204: the open models, only for an account the server names them for (modelChoices()).
+  entry('kimi-k3.1-pro', 'Kimi', 'Kimi K3.1 Pro'),
+  entry('deepseek-v4.1-flash', 'DeepSeek', 'DeepSeek V4.1 Flash'),
+  entry('qwen4-35b', 'Qwen', 'Qwen4 35B'),
   // ADR-0121: Groq ("Groq (Fastest)") is hidden (HIDDEN_ANSWER_MODELS): no row, so no list offers it; a session
   // still set to it is named and answered as Claude Haiku until it is moved (retireModels.ts).
 ];
@@ -115,12 +122,18 @@ export const NO_GPT_CHOICES: readonly ModelChoiceEntry[] = [HAIKU_CHOICE];
  *                   comes first.
  * @param gptLive    True when the server has the GPT live models' key (ModelAccessResponse.gptLive): the GPT
  *                   models; false (also until the server has answered): Claude Haiku only.
+ * @param openModels ADR-0204: the open models this account may choose (ModelAccessResponse.openModels), shown last.
  * @returns The list.
  * Called from: PreferencesStep.tsx, Settings.tsx, ModelChoice.tsx (through labels.ts for the first two)
  */
-export function modelChoices(moreModels: boolean, gptLive = false): readonly ModelChoiceEntry[] {
+export function modelChoices(
+  moreModels: boolean,
+  gptLive = false,
+  openModels: readonly OpenLiveModel[] = [],
+): readonly ModelChoiceEntry[] {
   const live = gptLive ? GPT_LIVE_CHOICES : NO_GPT_CHOICES;
-  return moreModels ? [...GEMINI_CHOICES, ...live] : live;
+  const listed = moreModels ? [...GEMINI_CHOICES, ...live] : live;
+  return openModels.length > 0 ? [...listed, ...openModels.map(choiceOf)] : listed;
 }
 
 /**
@@ -129,15 +142,19 @@ export function modelChoices(moreModels: boolean, gptLive = false): readonly Mod
  * has the GPT key, Claude Haiku without it. The server makes the same choice on every answer (allowedModel()).
  *
  * @param saved  The stored model.
- * @param access What the server said (only openai and gemini are read).
+ * @param access What the server said (only openai, gemini and openModels are read).
  * @returns The model shown as chosen.
  * Called from: LiveAnswers.tsx, PreferencesStep.tsx, Settings.tsx; tests
  */
 export function chosenModel(
   saved: AnswerModel,
-  access: Pick<AnswerModelAccess, 'openai' | 'gemini'>,
+  access: Pick<AnswerModelAccess, 'openai' | 'gemini' | 'openModels'>,
 ): AnswerModel {
-  return liveAnswerModel(saved, { openai: access.openai, gemini: access.gemini });
+  return liveAnswerModel(saved, {
+    openai: access.openai,
+    gemini: access.gemini,
+    open: access.openModels,
+  });
 }
 
 /**
@@ -172,5 +189,7 @@ export function modelOff(model: AnswerModel, access: AnswerModelAccess): boolean
   if (provider === 'gemini') return !access.gemini;
   // ADR-0191: the GPT live choices (the retired GPT ids returned above).
   if (provider === 'openai') return !access.openai;
+  // ADR-0204: an open model the server does not name for this account.
+  if (isOpenLiveModel(model)) return !access.openModels?.includes(model);
   return false;
 }

@@ -84,3 +84,18 @@ describe('answerModelAccess (ADR-0095)', () => {
     ).toMatchObject({ openai: true, moreModels: false, gemini: false });
   });
 });
+
+describe('answerModelAccess: the open models (ADR-0204)', () => {
+  it('keeps the ones this page knows, and says nothing when there are none', async () => {
+    const some = await answerModelAccess(
+      reply(200, { deepModel: true, openModels: ['kimi-k3.1-pro', 'a-newer-model'] }),
+    );
+    expect(some.openModels).toEqual(['kimi-k3.1-pro']);
+    expect(await answerModelAccess(reply(200, { deepModel: true }))).not.toHaveProperty(
+      'openModels',
+    );
+    expect(
+      await answerModelAccess(reply(200, { deepModel: true, openModels: 'kimi-k3.1-pro' })),
+    ).not.toHaveProperty('openModels');
+  });
+});

@@ -26,6 +26,7 @@ import {
   RECORDING_KINDS,
   type AnswerMeta,
   type AnswerType,
+  type OpenLiveModel,
   type RecordingDisplay,
   type RecordingKind,
   type ScreenshotScreen,
@@ -294,6 +295,8 @@ export interface CompactState {
    * key). Absent or false: the overlay's model list leaves them out.
    */
   gptAllowed?: boolean;
+  /** ADR-0204: the open models this account may choose. Absent: the overlay's model list leaves them out. */
+  openModels?: readonly OpenLiveModel[];
   /** True while the overlay is the slim script bar (v1.0.2; Ctrl+Alt+S or the ⋮ menu). */
   scriptBar?: boolean;
   /**

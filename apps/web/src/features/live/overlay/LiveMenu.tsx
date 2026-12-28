@@ -327,6 +327,7 @@ export const LiveMenu = forwardRef<HTMLDivElement, LiveMenuProps>(function LiveM
                   geminiAllowed={modelChoice.geminiAllowed}
                   gptAllowed={modelChoice.gptAllowed}
                   moreModels={modelChoice.moreModels}
+                  openModels={modelChoice.openModels}
                   onSelect={props.onModel}
                   onClose={() => {
                     setModelOpen(false);

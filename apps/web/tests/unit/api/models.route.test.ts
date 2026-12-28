@@ -32,6 +32,8 @@ vi.mock('@/server/modelAccess', () => ({
   getProviderEnabled: providerMock,
   getGptLiveEnabled: gptLiveMock,
   moreModelsFor: (userId: string) => rollout.users.has(userId),
+  // ADR-0204: the open models, for one listed account.
+  openModelsFor: (userId: string) => (userId === 'open-user' ? ['kimi-k3.1-pro'] : []),
 }));
 
 import { GET } from '../../../app/api/models/route';
@@ -66,6 +68,13 @@ describe('GET /api/models', () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ deepModel: false, groq: false, gptLive: true });
+  });
+
+  it('ADR-0204: names the open models only for an account that may choose some', async () => {
+    getSessionMock.mockResolvedValue({ user: { id: 'open-user' } });
+    expect((await (await GET(request())).json()).openModels).toEqual(['kimi-k3.1-pro']);
+    getSessionMock.mockResolvedValue({ user: { id: 'u1' } });
+    expect(await (await GET(request())).json()).not.toHaveProperty('openModels');
   });
 
   it('says when Groq may be chosen (ADR-0095)', async () => {

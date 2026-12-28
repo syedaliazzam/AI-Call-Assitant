@@ -673,6 +673,8 @@ export function LiveAnswers(props: LiveAnswersProps) {
       gptAllowed: access.openai,
       // The Gemini rows and switch only for an account in the Gemini rollout (ADR-0099).
       ...(access.moreModels ? { moreModels: true, geminiAllowed: access.gemini } : {}),
+      // ADR-0204: the open models, only for an account the server names them for.
+      ...(access.openModels ? { openModels: access.openModels } : {}),
       scriptBar,
       clickThrough: clickThroughOn,
       ...(clickThroughKeyTaken ? { clickThroughKeyTaken: true } : {}),

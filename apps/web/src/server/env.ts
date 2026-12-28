@@ -297,6 +297,53 @@ export function getOpenAILiveEnv(source: EnvSource = process.env): OpenAILiveEnv
 }
 
 /**
+ * ADR-0204: the open models' provider keys. All optional: a model is offered only while its provider's key is set,
+ * so removing a key and redeploying takes its models away.
+ */
+const openModelsEnvSchema = z.object({
+  /** OpenRouter API key (Kimi, DeepSeek). Server-only; never logged or sent to the browser. */
+  OPENROUTER_API_KEY: z.string().min(1).optional(),
+  /** Alibaba Model Studio API key (Qwen). Server-only; never logged or sent to the browser. */
+  DASHSCOPE_API_KEY: z.string().min(1).optional(),
+  /** Alibaba's OpenAI-compatible address for the key's workspace, for example https://{id}.ap-southeast-1.…/v1. */
+  DASHSCOPE_BASE_URL: z.url().optional(),
+});
+
+/** ADR-0204: how to reach one open-model provider. */
+export interface OpenProviderEnv {
+  /** The provider's API key (never logged). */
+  apiKey: string;
+  /** Its OpenAI-compatible base address, with no slash at the end. */
+  baseUrl: string;
+}
+
+/** ADR-0204: OpenRouter's OpenAI-compatible base address. */
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+
+/**
+ * ADR-0204: reads an open-model provider's settings. Optional: without them its models are not offered, and a
+ * session set to one is answered by the default model.
+ *
+ * @param provider Which provider ('alibaba' needs both its key and its address).
+ * @param source   Variables to read; defaults to process.env (tests pass their own).
+ * @returns The OpenProviderEnv, or null when it is not configured.
+ * Called from: app/api/answer/route.ts, src/server/modelAccess.ts, scripts/measure-open-models.ts
+ */
+export function getOpenProviderEnv(
+  provider: 'openrouter' | 'alibaba',
+  source: EnvSource = process.env,
+): OpenProviderEnv | null {
+  const env = parseEnv(openModelsEnvSchema, source);
+  if (provider === 'openrouter') {
+    return env.OPENROUTER_API_KEY
+      ? { apiKey: env.OPENROUTER_API_KEY, baseUrl: OPENROUTER_BASE_URL }
+      : null;
+  }
+  if (!env.DASHSCOPE_API_KEY || !env.DASHSCOPE_BASE_URL) return null;
+  return { apiKey: env.DASHSCOPE_API_KEY, baseUrl: env.DASHSCOPE_BASE_URL.replace(/\/+$/, '') };
+}
+
+/**
  * Reads every server setting at once (sign-in and Claude).
  *
  * @param source Variables to read; defaults to process.env.

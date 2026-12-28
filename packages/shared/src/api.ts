@@ -51,7 +51,43 @@ export type ModelTier = 'fast' | 'smart';
  * Claude models (ModelTier).
  */
 export type AnswerModel =
-  ModelTier | 'groq' | 'gemini-lite' | 'gpt-luna' | 'gemini-flash' | 'gpt-terra' | GptLiveModel;
+  | ModelTier
+  | 'groq'
+  | 'gemini-lite'
+  | 'gpt-luna'
+  | 'gemini-flash'
+  | 'gpt-terra'
+  | GptLiveModel
+  | OpenLiveModel;
+
+/**
+ * ADR-0204: the open-model live-answer choices, for the accounts in KITE_OPEN_MODELS_USERS only. Each stored value
+ * is one exact model and one reasoning setting (the server's table in src/server/openModels.ts), as for the GPT
+ * choices.
+ * - `kimi-k3.1-pro`: Moonshot's Kimi K3.1 Pro, through OpenRouter.
+ * - `deepseek-v4.1-flash`: DeepSeek V4.1 Flash (the 14 Dec 2026 snapshot), through OpenRouter.
+ * - `qwen4-35b`: Alibaba's Qwen4 35B A3B, through Alibaba Model Studio (Singapore).
+ */
+export type OpenLiveModel = 'kimi-k3.1-pro' | 'deepseek-v4.1-flash' | 'qwen4-35b';
+
+/** ADR-0204: every open-model choice, in the order the model lists show them (after the GPT models). */
+export const OPEN_LIVE_MODELS: readonly OpenLiveModel[] = [
+  'kimi-k3.1-pro',
+  'deepseek-v4.1-flash',
+  'qwen4-35b',
+];
+
+/**
+ * ADR-0204: whether a value is one of the open-model choices (OPEN_LIVE_MODELS).
+ *
+ * @param model The answer model, or a received value.
+ * @returns True for an OpenLiveModel.
+ * Called from: liveAnswerModel(), providerOf(); apps/web/app/api/answer/route.ts;
+ *              apps/web/src/core/session/modelAccess.ts; tests
+ */
+export function isOpenLiveModel(model: unknown): model is OpenLiveModel {
+  return typeof model === 'string' && (OPEN_LIVE_MODELS as readonly string[]).includes(model);
+}
 
 /**
  * ADR-0191: the OpenAI live-answer choices. Each stored value is one exact model and one reasoning setting (the
@@ -88,12 +124,15 @@ export interface LiveModelAccess {
   openai: boolean;
   /** True when this account may use the Gemini models (the rollout, KITE_ANSWER_MODELS_USERS). */
   gemini: boolean;
+  /** ADR-0204: the open models this account may use (KITE_OPEN_MODELS_USERS). Absent: none. */
+  open?: readonly OpenLiveModel[] | undefined;
 }
 
 /**
  * ADR-0195: the live-answer model a saved choice stands for, decided when it is read (nothing stored is changed):
  * - an offered GPT model stays itself while the server has their key;
  * - a Gemini model stays itself for an account in the Gemini rollout (unless retired);
+ * - ADR-0204: an open model stays itself while this account may use it;
  * - anything else (Claude Haiku, Claude Sonnet, Groq, a retired model) is GPT_LIVE_DEFAULT while the key is
  *   there, and Claude Haiku ('fast') without it.
  * Claude Haiku still does the web search step, the moment classifier and the GPT fallback; it is only hidden as
@@ -108,6 +147,7 @@ export interface LiveModelAccess {
 export function liveAnswerModel(saved: AnswerModel, access: LiveModelAccess): AnswerModel {
   if (access.openai && isGptLiveModel(saved)) return saved;
   if (access.gemini && saved === 'gemini-lite') return saved;
+  if (isOpenLiveModel(saved) && access.open?.includes(saved)) return saved;
   return access.openai ? GPT_LIVE_DEFAULT : 'fast';
 }
 
@@ -135,6 +175,8 @@ export const ANSWER_MODELS: readonly AnswerModel[] = [
   'smart',
   'groq',
   ...GPT_LIVE_MODELS,
+  // ADR-0204: the open models last.
+  ...OPEN_LIVE_MODELS,
 ];
 
 /**
@@ -189,9 +231,11 @@ export function isHiddenModel(model: AnswerModel): boolean {
  * ADR-0099: who serves an answer model. 'claude' is Anthropic (Haiku and Sonnet); the other three are the
  * third-party providers, each with its own usage count. ADR-0163: no answer was sent to 'openai' any more; the
  * value stayed so a stored GPT choice and the old usage counts still read. ADR-0191: the OpenAI live choices
- * (GptLiveModel) are served by 'openai' again, with their own key, for the rollout's accounts only.
+ * (GptLiveModel) are served by 'openai' again, with their own key, for the rollout's accounts only. ADR-0204: the
+ * open models are served by 'openrouter' (Kimi, DeepSeek) and 'alibaba' (Qwen); their answers count towards the
+ * daily limit but have no usage column of their own.
  */
-export type AnswerProvider = 'claude' | 'groq' | 'gemini' | 'openai';
+export type AnswerProvider = 'claude' | 'groq' | 'gemini' | 'openai' | 'openrouter' | 'alibaba';
 
 /**
  * ADR-0099: the provider that serves a model.
@@ -207,6 +251,9 @@ export function providerOf(model: AnswerModel): AnswerProvider {
   if (model === 'gpt-luna' || model === 'gpt-terra') return 'openai';
   // ADR-0191: the OpenAI live choices.
   if (isGptLiveModel(model)) return 'openai';
+  // ADR-0204: the open models.
+  if (model === 'qwen4-35b') return 'alibaba';
+  if (isOpenLiveModel(model)) return 'openrouter';
   return 'claude';
 }
 
@@ -275,6 +322,11 @@ export interface ModelAccessResponse {
    * A new name, so a page from before ADR-0163 (which read `openai`) never shows the retired rows.
    */
   gptLive?: boolean;
+  /**
+   * ADR-0204: the open models this account may choose (it is in KITE_OPEN_MODELS_USERS and the server has each
+   * one's provider key). Absent for every other account: the lists leave them out.
+   */
+  openModels?: readonly OpenLiveModel[];
 }
 
 /** What the user is told when a job link cannot be read, whatever the reason (spec §6). */

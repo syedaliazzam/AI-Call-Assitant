@@ -3,7 +3,8 @@
  * Purpose: GET /api/models: whether sessions may choose the deeper model and (ADR-0095) Groq, so the wizard
  *          and the overlay can say so; ADR-0099: whether this account is in the Gemini rollout, and whether
  *          Gemini may be chosen (ADR-0163: nothing about OpenAI, whose models are retired); ADR-0191, ADR-0192:
- *          whether the GPT live choices may be chosen (`gptLive`, for every account). The answer route
+ *          whether the GPT live choices may be chosen (`gptLive`, for every account); ADR-0204: the open models this account may choose (`openModels`, only for
+ *          the accounts in KITE_OPEN_MODELS_USERS). The answer route
  *          enforces all of them either way; this is only for showing the choice.
  * Used by: src/core/session/modelAccess.ts (browser)
  * Depends on: src/server/auth.ts (getCachedSession), src/server/modelAccess.ts
@@ -17,6 +18,7 @@ import {
   getGroqEnabled,
   getProviderEnabled,
   moreModelsFor,
+  openModelsFor,
 } from '@/server/modelAccess';
 
 /** Next.js route setting: an admin's change must show, so never cache this. */
@@ -51,6 +53,9 @@ export async function GET(request: Request): Promise<Response> {
   const body: ModelAccessResponse = more
     ? { deepModel, groq, moreModels: true, gemini, gptLive }
     : { deepModel, groq, gptLive };
+  // ADR-0204: named only when there are some, so every other account's response is what it was.
+  const openModels = openModelsFor(userId);
+  if (openModels.length > 0) body.openModels = openModels;
   const response = Response.json(body);
   for (const cookie of setCookies) response.headers.append('set-cookie', cookie);
   return response;

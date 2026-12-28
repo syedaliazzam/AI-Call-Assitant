@@ -11,18 +11,27 @@
  *          ADR-0191: the GPT live choices, with their own key (env.ts getOpenAILiveEnv()); no admin switch.
  *          ADR-0192: for every account while that key is set (the key is the switch); the rollout list is
  *          Gemini's only again.
+ *          ADR-0204: the open models (Kimi, DeepSeek, Qwen), only for the accounts in KITE_OPEN_MODELS_USERS and
+ *          only while each one's provider key is set (openModelsFor()).
  * Used by: app/api/answer/route.ts, app/api/models/route.ts, app/(app)/admin/usage/page.tsx,
  *          app/(app)/admin/usage/actions.ts, src/server/freshFacts.ts
  * Depends on: drizzle-orm, src/server/db.ts, src/server/schema.ts (appSetting), src/server/env.ts (the provider
- *             keys), src/server/userList.ts (the rollout list)
+ *             keys), src/server/userList.ts (the rollout lists), src/server/openModels.ts (which open models are
+ *             offered)
  * Architecture: docs/design/paramount-ai-ui-spec.md §6; ADR-0036 (app_setting); ADR-0095 (Groq); ADR-0099
  *               (Gemini); ADR-0104 (Gemini 3.6 Flash retired); ADR-0163 (the GPT models retired)
  */
 import 'server-only';
-import { liveAnswerModel, type AnswerModel } from '@kite/shared';
+import {
+  liveAnswerModel,
+  OPEN_LIVE_MODELS,
+  type AnswerModel,
+  type OpenLiveModel,
+} from '@kite/shared';
 import { eq } from 'drizzle-orm';
 import { db } from './db';
-import { getGeminiEnv, getGroqEnv, getOpenAILiveEnv } from './env';
+import { getGeminiEnv, getGroqEnv, getOpenAILiveEnv, getOpenProviderEnv } from './env';
+import { OPEN_LIVE_SETTINGS } from './openModels';
 import { appSetting } from './schema';
 import { parseUserList } from './userList';
 
@@ -251,6 +260,28 @@ export function getGptLiveEnabled(env: Record<string, string | undefined> = proc
   return getOpenAILiveEnv(env) !== null;
 }
 
+/**
+ * ADR-0204: the open models an account may use now: the account is in KITE_OPEN_MODELS_USERS (account ids, or `*`
+ * for everyone; unset means no one), the model passed its measurements (OPEN_LIVE_SETTINGS `offered`), and the
+ * server has its provider's key. No database read.
+ *
+ * @param userId The signed-in account's id.
+ * @param env    The environment (default process.env; tests pass their own).
+ * @returns The models, in the lists' order; empty for everyone else.
+ * Called from: POST in app/api/answer/route.ts, GET in app/api/models/route.ts; tests
+ */
+export function openModelsFor(
+  userId: string,
+  env: Record<string, string | undefined> = process.env,
+): readonly OpenLiveModel[] {
+  const users = parseUserList(env.KITE_OPEN_MODELS_USERS);
+  if (users !== 'everyone' && !users.has(userId)) return [];
+  return OPEN_LIVE_MODELS.filter((model) => {
+    const setting = OPEN_LIVE_SETTINGS[model];
+    return setting.offered && getOpenProviderEnv(setting.provider, env) !== null;
+  });
+}
+
 /** ADR-0099: which models a session's request may use now. */
 export interface ModelAllowance {
   /** The deeper model (Sonnet). */
@@ -261,13 +292,16 @@ export interface ModelAllowance {
   gemini: boolean;
   /** ADR-0191: the GPT live choices (absent: off, so an older caller never gets them). */
   openai?: boolean;
+  /** ADR-0204: the open models this account may use (absent: none). */
+  open?: readonly OpenLiveModel[];
 }
 
 /**
  * The model a session's live request really uses. ADR-0195: the GPT live models only, while the server has their
  * key: an offered GPT model stays itself, and anything else (Claude Haiku, Claude Sonnet, Groq, a retired model,
  * or no model at all) is answered by the default GPT model (GPT_LIVE_DEFAULT). Without the key, everything is
- * Claude Haiku. A Gemini model stays itself for an account in the Gemini rollout (ADR-0099, ADR-0102). The admin's
+ * Claude Haiku. A Gemini model stays itself for an account in the Gemini rollout (ADR-0099, ADR-0102), and an open
+ * model for an account that may use it (ADR-0204). The admin's
  * Smart and Groq switches no longer matter here: neither is offered for live answers.
  *
  * @param requested The model the session asked for ('fast' when it named none).
@@ -276,7 +310,11 @@ export interface ModelAllowance {
  * Called from: POST in app/api/answer/route.ts; tests
  */
 export function allowedModel(requested: AnswerModel, allowed: ModelAllowance): AnswerModel {
-  return liveAnswerModel(requested, { openai: allowed.openai === true, gemini: allowed.gemini });
+  return liveAnswerModel(requested, {
+    openai: allowed.openai === true,
+    gemini: allowed.gemini,
+    open: allowed.open,
+  });
 }
 
 /**
