@@ -1,6 +1,6 @@
 /**
  * Tests apps/web/src/server/openModels.ts, openModelsFor() in src/server/modelAccess.ts and getOpenProviderEnv() in
- * src/server/env.ts (ADR-0204): each open model sends its exact id with thinking off, and OpenRouter's privacy routing;
+ * src/server/env.ts (ADR-0204): each open model sends its exact id with its reasoning setting, and OpenRouter's privacy routing;
  * a streamed reply yields its text only (never reasoning) and finishes with the usage; an error carries the HTTP
  * status only; a model is offered only to a listed account, while it is marked offered and its provider's key is
  * set. fetch is faked: no network.
@@ -98,6 +98,7 @@ describe('streamOpenModelReply', () => {
   it.each([
     ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro', 'low'],
     ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214', 'none'],
+    ['qwen4-35b', 'qwen/qwen4-35b-a3b', 'none'],
   ] as const)(
     'sends %s to OpenRouter with its reasoning setting and the privacy routing',
     async (choice, id, effort) => {
@@ -120,14 +121,6 @@ describe('streamOpenModelReply', () => {
       expect(String(init.body)).not.toContain('or-key');
     },
   );
-
-  it('sends Qwen to the workspace address with thinking off and no OpenRouter fields', async () => {
-    const { url, body } = await ask('qwen4-35b', reply());
-    expect(url).toBe('https://workspace.example/compatible-mode/v1/chat/completions');
-    expect(body).toMatchObject({ model: 'qwen4-35b-a3b', enable_thinking: false });
-    expect(body.provider).toBeUndefined();
-    expect(body.reasoning).toBeUndefined();
-  });
 
   it('throws a ProviderError with the status only', async () => {
     const failure = await ask('kimi-k3.1-pro', sse([{ error: 'QUESTION echoed' }], 429)).catch(
@@ -157,10 +150,15 @@ describe('openModelsFor', () => {
     expect(only.every((model) => OPEN_LIVE_SETTINGS[model].provider === 'openrouter')).toBe(true);
     // Alibaba needs its address as well as its key.
     expect(getOpenProviderEnv('alibaba', { DASHSCOPE_API_KEY: 'k' })).toBeNull();
+    expect(getOpenProviderEnv('alibaba', KEYS)?.baseUrl).toBe(
+      'https://workspace.example/compatible-mode/v1',
+    );
   });
 
-  it('offers Kimi and DeepSeek (the owner’s decision, 29 Dec 2026) and not Qwen, which cannot be called', () => {
-    expect(OFFERED).toEqual(['kimi-k3.1-pro', 'deepseek-v4.1-flash']);
+  it('offers all three, on the OpenRouter key alone (the owner’s decisions, 29 Dec 2026)', () => {
+    expect(OFFERED).toEqual(['kimi-k3.1-pro', 'deepseek-v4.1-flash', 'qwen4-35b']);
+    const env = { OPENROUTER_API_KEY: 'or-key', KITE_OPEN_MODELS_USERS: '*' };
+    expect(openModelsFor('u1', env)).toEqual(OFFERED);
   });
 
   it('gives Kimi low reasoning, which kept its reasoning out of the answer, and the longer wait', () => {
